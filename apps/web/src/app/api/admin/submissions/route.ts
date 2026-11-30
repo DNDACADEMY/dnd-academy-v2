@@ -47,7 +47,13 @@ export async function POST(request: Request) {
     }
     if (parsed.data.action === 'approve') {
       const approval = await approveSubmissions(actor, parsed.data.linkIds, parsed.data.acceptConflicts);
-      if (approval.jobId) await dispatchSubmissionPublication(approval.jobId);
+      if (approval.jobId) {
+        try {
+          await dispatchSubmissionPublication(approval.jobId);
+        } catch {
+          process.stderr.write(`Submission publication dispatch failed; pending job: ${approval.jobId}\n`);
+        }
+      }
       return Response.json(approval, { headers: submissionHeaders, status: approval.jobId ? 202 : 200 });
     }
     if (parsed.data.action === 'lookup') {
