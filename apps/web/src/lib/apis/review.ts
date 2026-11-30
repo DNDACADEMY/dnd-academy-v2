@@ -1,35 +1,37 @@
-import type { Review, ReviewPosition } from '@dnd-academy/core';
+import type { Review } from '@dnd-academy/core';
 
 import reviewsData from '@/lib/assets/data/reviews.json';
-import { cmsReviews, contentEnabled } from '@/lib/cms/content';
-import { ensureNumber, sortFlagsDescending } from '@/utils';
+import { listPublishedReviews } from '@/lib/cms/catalog-read-repository';
+import { contentEnabled } from '@/lib/cms/content';
+import { sortFlagsDescending } from '@/utils';
 
-export async function getReviews({ position, projectId }: { position?: string; projectId?: number } | undefined = {}) {
-  const reviews = [...(await loadReviews())].sort((a, b) => sortFlagsDescending(a.flag, b.flag));
+const legacyReviews = reviewsData as Review[];
 
-  if (projectId !== undefined) {
-    return reviews.filter((review) => review.projectId === projectId);
-  }
-
-  if (!position || position === 'all') {
-    return reviews;
-  }
-
-  return reviews.filter((review) => review.position === position);
+function sortedLegacyReviews() {
+  return [...legacyReviews].sort((a, b) => sortFlagsDescending(a.flag, b.flag));
 }
 
-export async function getReviewCount() {
-  const reviews = await loadReviews();
+export async function getReviewList(position?: string | string[]) {
+  const filter = !position || position === 'all' ? null : typeof position === 'string' ? position : '';
+  if (contentEnabled()) return listPublishedReviews(filter);
 
-  return reviews.reduce(
-    (acc, { position }) => ({
-      ...acc,
-      [position]: ensureNumber(acc[position]) + 1,
-    }),
-    {} as Record<ReviewPosition, number>,
-  );
+  const counts: Record<string, number> = {};
+  for (const { position } of legacyReviews) counts[position] = (counts[position] ?? 0) + 1;
+  return {
+    reviews: sortedLegacyReviews()
+      .filter((review) => filter === null || (typeof position === 'string' && review.position === filter))
+      .map(({ id, name, position, review, projectId, links }) => ({
+        id,
+        name,
+        position,
+        review,
+        projectId,
+        links: Object.fromEntries(Object.entries(links).filter(([kind]) => kind.toLowerCase() !== 'email')),
+      })),
+    counts,
+  };
 }
 
-async function loadReviews(): Promise<Review[]> {
-  return contentEnabled() ? cmsReviews() : (reviewsData as Review[]);
+export function getLegacyProjectReviews(projectId: number) {
+  return sortedLegacyReviews().filter((review) => review.projectId === projectId);
 }

@@ -1,7 +1,7 @@
 import { Metadata } from 'next';
 
 import ReviewsPage from '@/components/pages/ReviewsPage';
-import { getReviews } from '@/lib/apis/review';
+import { getReviewList } from '@/lib/apis/review';
 import METADATA from '@/lib/constants/metadata';
 import { PUBLIC_ORIGIN } from '@/lib/constants/origin';
 
@@ -22,14 +22,14 @@ export const metadata: Metadata = {
 };
 
 type SearchParams = {
-  position: string | undefined;
+  position?: string | string[];
 };
 
 async function Page({ searchParams }: { searchParams?: Promise<SearchParams> }) {
   const params = await searchParams;
-  const reviews = await getReviews({ position: params?.position });
+  const { reviews, counts } = await getReviewList(params?.position);
 
-  return <ReviewsPage reviews={reviews} />;
+  return <ReviewsPage reviews={reviews} counts={counts} />;
 }
 
 export default Page;

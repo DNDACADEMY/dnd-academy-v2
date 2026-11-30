@@ -1,8 +1,8 @@
 import 'server-only';
-import type { Organizer, OrganizerCard, OrganizerDirectory, Project, Review } from '@dnd-academy/core';
+import type { Organizer, OrganizerCard, OrganizerDirectory, Project } from '@dnd-academy/core';
 
 import { type ContentKind, type ContentRecord, type ContentSummary } from './content-contract';
-import { organizerPresentation, projectPresentation, reviewPresentation } from './content-presentation';
+import { organizerPresentation } from './content-presentation';
 import { publicMedia } from './media';
 import { projectReadRepository } from './project-read-repository';
 import { createProjectReader } from './project-reader';
@@ -43,11 +43,6 @@ export function contentWorkspace(actor: string, kind: ContentKind, id: number | 
     kind,
     selected_id: id,
   });
-}
-
-export async function cmsProjects(): Promise<Project[]> {
-  const { rows, media } = await publishedContent('project');
-  return rows.map((row) => projectPresentation(row, row.id, media));
 }
 
 export type ProjectCard = Pick<Project, 'id' | 'title' | 'thumbnail'>;
@@ -96,15 +91,4 @@ export async function cmsOrganizerDirectory(): Promise<OrganizerDirectory> {
       emoji: emoji ?? undefined,
     })),
   };
-}
-
-export async function cmsReviews(): Promise<Review[]> {
-  const [{ rows }, projects] = await Promise.all([
-    publishedContent('review'),
-    rpc<{ id: number; name: string }[]>('published_review_projects'),
-  ]);
-  const names = new Map(projects.map(({ id, name }) => [id, name]));
-  return rows.map((row) =>
-    reviewPresentation(row, row.id, row.projectId == null ? undefined : names.get(row.projectId)),
-  );
 }
