@@ -36,7 +36,9 @@ begin
   assert result#>>'{cards,0,legacyThumbnail}' = 'https://assets.dnd.ac/fixture.webp';
   assert not ((result#>'{cards,0}') ?| array['description','images','links','pdfId','revisionId']);
   assert public.published_project_ids() = array[0,9003,9001];
-  assert public.published_project_list('09002기')->'cards' = '[]'::jsonb;
+  assert public.published_project_list('09002기') =
+    '{"cards":[],"counts":{"9001기":1,"9002기":2}}'::jsonb;
+  assert result#>'{cards,1,skill}' = '[]'::jsonb;
 
   insert into public.reviews(id) values (9001),(9002),(9003),(9004);
   insert into public.review_revisions(parent_id,version,state,name,position,body,cohort_id,project_id)
@@ -60,12 +62,17 @@ begin
   assert result#>'{cards,1,links}' = '[{"kind":"github","url":"https://github.com/example"},{"kind":"blog","url":"https://example.com/"}]'::jsonb;
   assert not ((result#>'{cards,1}') ?| array['revisionId','originalProjectName']);
   assert public.published_review_list()#>'{cards,2,projectId}' = 'null'::jsonb;
-  assert public.published_review_list('invalid')->'cards' = '[]'::jsonb;
+  assert result#>'{cards,0,links}' = '[]'::jsonb;
+  assert public.published_review_list('invalid') =
+    '{"cards":[],"counts":{"백엔드 개발자":2,"프로덕트 디자이너":1}}'::jsonb;
 
   update public.project_revisions set state='archived' where parent_id=0;
   update public.review_revisions set state='published' where parent_id=9004;
   assert public.published_project_list('9002기')->'counts' = '{"9001기":1,"9002기":1}'::jsonb;
-  assert public.published_review_list('백엔드 개발자')#>'{cards,0,projectId}' = 'null'::jsonb;
+  assert not exists (
+    select 1 from jsonb_array_elements(public.published_review_list('백엔드 개발자')->'cards') as entry(card)
+    where card->'projectId' <> 'null'::jsonb
+  );
   assert public.published_review_list('백엔드 개발자')->'counts' = '{"백엔드 개발자":3,"프로덕트 디자이너":1}'::jsonb;
 
   assert not has_function_privilege('anon','public.published_project_list(text)','EXECUTE');
