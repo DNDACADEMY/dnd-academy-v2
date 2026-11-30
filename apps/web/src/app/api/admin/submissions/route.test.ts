@@ -23,7 +23,7 @@ it('returns the recorded approval job when its first queue send fails', async ()
   const jobId = '00000000-0000-4000-8000-000000000001';
   const actor = 'content-admin';
   const linkIds = ['00000000-0000-4000-8000-000000000002'];
-  const report = vi.spyOn(console, 'warn').mockImplementation(() => {});
+  const report = vi.spyOn(process.stderr, 'write').mockImplementationOnce(() => true);
   vi.mocked(submissionsEnabled).mockReturnValue(true);
   vi.mocked(canAdmin).mockResolvedValue(actor);
   vi.mocked(approveSubmissions).mockResolvedValue({ jobId });
@@ -41,6 +41,7 @@ it('returns the recorded approval job when its first queue send fails', async ()
     await expect(response.json()).resolves.toEqual({ jobId });
     expect(approveSubmissions).toHaveBeenCalledExactlyOnceWith(actor, linkIds, undefined);
     expect(dispatchSubmissionPublication).toHaveBeenCalledExactlyOnceWith(jobId);
+    expect(report).toHaveBeenCalledWith(expect.stringContaining(jobId));
   } finally {
     report.mockRestore();
   }

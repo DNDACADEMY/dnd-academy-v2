@@ -51,7 +51,7 @@ export async function POST(request: Request) {
         try {
           await dispatchSubmissionPublication(approval.jobId);
         } catch {
-          console.warn('Submission publication dispatch failed; job is pending recovery', { jobId: approval.jobId });
+          process.stderr.write(`Submission publication dispatch failed; pending job: ${approval.jobId}\n`);
         }
       }
       return Response.json(approval, { headers: submissionHeaders, status: approval.jobId ? 202 : 200 });
