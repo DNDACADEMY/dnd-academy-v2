@@ -5,6 +5,7 @@ declare
   same_cohort bigint;
   other_cohort bigint;
   card_revision bigint;
+  review_revision bigint;
   first_skill bigint;
   second_skill bigint;
   data jsonb;
@@ -34,6 +35,11 @@ begin
     (9984,1,'draft','draft','개발','ignored',same_cohort,0),
     (9985,1,'published','no cohort','개발','preserved',null,0);
 
+  select id into strict review_revision from public.review_revisions where parent_id=9982;
+  insert into public.review_revision_links(revision_id,ordinal,kind,url)
+  values (review_revision,2,'blog','https://example.com/blog'),
+    (review_revision,0,'github','https://github.com/example');
+
   data := public.published_project_related(0);
   assert (select array_agg((card->>'id')::integer order by ord)
     from jsonb_array_elements(data->'projects') with ordinality as entries(card,ord)) = array[9981,9984];
@@ -41,9 +47,16 @@ begin
   assert not ((data#>'{projects,0}') ? 'description');
   assert (select array_agg((review->>'id')::integer order by ord)
     from jsonb_array_elements(data->'reviews') with ordinality as entries(review,ord)) = array[9982,9981,9985];
+  assert data#>'{reviews,0}' = public.content_data('review',review_revision);
+  assert data#>'{reviews,0,links}' =
+    '[{"kind":"github","url":"https://github.com/example"},{"kind":"blog","url":"https://example.com/blog"}]'::jsonb;
+  assert data#>'{reviews,2,cohort}' = 'null'::jsonb;
+  assert data#>'{reviews,2,links}' = '[]'::jsonb;
+  assert data#>'{projects,1,skill}' = '[]'::jsonb;
   assert public.published_project_related(9983) is null;
   assert public.published_project_related(1101) is null;
   assert public.published_project_related(9982)->'projects' = '[]'::jsonb;
+  assert public.published_project_related(9984)->'reviews' = '[]'::jsonb;
 
   update public.project_revisions set state='published' where parent_id=9983;
   update public.review_revisions set state='archived' where parent_id=9981;
