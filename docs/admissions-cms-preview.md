@@ -42,3 +42,14 @@ S3 모드에서는 기존 `assets.dnd.ac`가 연결된 S3와 CloudFront를 사�
 [`infra/dnd-cms-media-preview.yml`](../infra/dnd-cms-media-preview.yml)의 IAM 역할은 지정한 Vercel 프로젝트의 Preview OIDC 주체와 두 접두어만 허용합니다. Preview 환경에 `DND_CMS_UPLOAD_PROVIDER=s3`, `DND_CMS_S3_BUCKET`, `DND_CMS_S3_REGION`, `DND_CMS_AWS_ROLE_ARN`, `DND_CMS_MEDIA_CDN_ORIGIN=https://assets.dnd.ac` 및 해당 환경의 `DND_CMS_UPLOAD_LIMIT_BYTES`를 설정합니다. AWS에는 Vercel OIDC 제공자를 등록합니다. 장기 AWS 키는 Vercel에 등록할 필요가 없습니다.
 
 콘텐츠 권한이 있는 운영자만 `POST /api/admin/media`의 `upload` 요청으로 UUID 기반 초안 키와 만료되는 서명 URL을 받습니다. 소형 파일은 선언한 길이·MIME·캐시 헤더를 서명한 단일 PUT을 사용합니다. 6 MiB를 초과하면 같은 API의 `resume`으로 누락 조각의 URL을 받아 전송을 재개합니다. `verify`는 예약 소유자와 실제 크기·형식·해시를 검사합니다. PNG·JPEG는 브라우저에서 WebP로 변환한 다음 전송하고, WebP의 실제 형식은 서버에서도 확인합니다. 초안 응답은 `private, no-store`이며, 게시 파일은 새 객체 키로 복사해 `public, max-age=31536000, immutable`을 적용합니다. 기존 Supabase 미디어는 원래 키에서 계속 읽습니다.
+
+## 제출 게시 자동 복구
+
+Vercel Queue는 정상 승인 직후 작업을 전달한다. 첫 전달에 실패해도 DB에 저장된 작업 ID를 관리자에게 반환한다. Supabase Cron은 1분마다 30초 이상 대기 중이거나 점유가 만료된 작업을 확인하고, 처리할 작업이 있을 때만 내부 워커를 호출한다. 큐 소비자와 내부 워커는 같은 DB 작업 점유를 사용한다.
+
+1. 배포 환경의 서버 변수 `DND_SUBMISSION_WORKER_SECRET`을 설정한다. 해당 환경의 Supabase Vault에 같은 값을 `dnd_submission_recovery_worker_secret`으로 저장한다. 다른 환경과 값을 공유하지 않는다.
+2. 같은 Vault에 해당 배포의 HTTPS `/api/internal/submission-publications` 전체 주소를 `dnd_submission_recovery_url`로 등록한다. 프리뷰를 보호하는 환경에는 별도로 승인된 자동화 접근 토큰을 `dnd_submission_recovery_preview_bypass`로 넣을 수 있다.
+3. 환경의 Supabase SQL Editor에서 [스케줄 등록 SQL](../infra/submission-publication-recovery.sql)을 실행한다. 같은 이름으로 다시 실행하면 스케줄을 갱신한다.
+4. 별도 테스트 데이터로 첫 전송 없이 DB에 대기 작업이 저장된 상황을 확인한다. 수동 재전송 없이 작업이 게시로 끝나는지, 같은 작업에 승인 결정이 1건인지 확인한다. 문제가 있으면 Supabase의 Cron 실행 이력과 HTTP 응답 상태, 관리자 게시 상태를 대조한다.
+
+스케줄만 중지할 때는 대상 Supabase에서 `select cron.unschedule('dnd-submission-publication-recovery');`를 실행한다.
