@@ -1,38 +1,35 @@
-import type { Project, ProjectFlag } from '@dnd-academy/core';
+import type { Project } from '@dnd-academy/core';
 
 import projectsData from '@/lib/assets/data/projects.json';
-import {
-  cmsProject,
-  cmsProjectCards,
-  cmsProjectPdf,
-  cmsProjectRelated,
-  cmsProjects,
-  contentEnabled,
-} from '@/lib/cms/content';
-import { ensureNumber, sortFlagsDescending } from '@/utils';
+import { listPublishedProjectIds, listPublishedProjects } from '@/lib/cms/catalog-read-repository';
+import { cmsProject, cmsProjectCards, cmsProjectPdf, cmsProjectRelated, contentEnabled } from '@/lib/cms/content';
+import { sortFlagsDescending } from '@/utils';
 
-import { getReviews } from './review';
+import { getLegacyProjectReviews } from './review';
 
-export async function getProjects({ ordinal }: { ordinal?: string } | undefined = {}): Promise<Project[]> {
-  const sortedProject = [...(await loadProjects())].sort((a, b) => sortFlagsDescending(a.flag, b.flag));
+const legacyProjects = projectsData as Project[];
 
-  if (!ordinal || ordinal === 'all') {
-    return sortedProject;
-  }
-
-  return sortedProject.filter(({ flag }) => flag === ordinal);
+function sortedLegacyProjects() {
+  return [...legacyProjects].sort((a, b) => sortFlagsDescending(a.flag, b.flag));
 }
 
-export async function getProjectCount() {
-  const projects = await loadProjects();
+export async function getProjectList(ordinal?: string | string[]) {
+  const filter = !ordinal || ordinal === 'all' ? null : typeof ordinal === 'string' ? ordinal : '';
+  if (contentEnabled()) return listPublishedProjects(filter);
 
-  return projects.reduce(
-    (acc, { flag }) => ({
-      ...acc,
-      [flag]: ensureNumber(acc[flag]) + 1,
-    }),
-    {} as Record<ProjectFlag, number>,
-  );
+  const counts: Record<string, number> = {};
+  for (const { flag } of legacyProjects) counts[flag] = (counts[flag] ?? 0) + 1;
+  return {
+    projects: sortedLegacyProjects()
+      .filter(({ flag }) => filter === null || (typeof ordinal === 'string' && flag === filter))
+      .map(({ id, flag, name, title, thumbnail, skill }) => ({ id, flag, name, title, thumbnail, skill })),
+    counts,
+  };
+}
+
+export async function getProjectIds() {
+  if (contentEnabled()) return listPublishedProjectIds();
+  return sortedLegacyProjects().map(({ id }) => id);
 }
 
 function validProjectId(id: number) {
@@ -41,31 +38,28 @@ function validProjectId(id: number) {
 
 export async function getProject({ id }: { id: number }) {
   if (!validProjectId(id)) return;
-  return contentEnabled() ? cmsProject(id) : (projectsData.find((project) => project.id === id) as Project | undefined);
+  return contentEnabled() ? cmsProject(id) : legacyProjects.find((project) => project.id === id);
 }
 
 export async function getProjectPdf({ id }: { id: number }) {
   if (!validProjectId(id)) return;
-  return contentEnabled() ? cmsProjectPdf(id) : projectsData.find((project) => project.id === id)?.pdf;
+  return contentEnabled() ? cmsProjectPdf(id) : legacyProjects.find((project) => project.id === id)?.pdf;
 }
 
 export async function getProjectRelated(project: Pick<Project, 'id' | 'name' | 'flag'>) {
   if (contentEnabled()) return cmsProjectRelated(project);
-  const [projects, reviews] = await Promise.all([
-    getProjects({ ordinal: project.flag }),
-    getReviews({ projectId: project.id }),
-  ]);
-  return { projects: projects.filter(({ id }) => id !== project.id), reviews };
+  return {
+    projects: sortedLegacyProjects().filter(
+      ({ id, flag }) => id !== project.id && (!project.flag || flag === project.flag),
+    ),
+    reviews: getLegacyProjectReviews(project.id),
+  };
 }
 
 export async function getProjectCards(ids?: number[]) {
   if (contentEnabled()) return cmsProjectCards(ids);
-  const eligible = (await getProjects()).filter(({ thumbnail }) => thumbnail);
+  const eligible = sortedLegacyProjects().filter(({ thumbnail }) => thumbnail);
   if (!ids) return eligible.slice(0, 20);
   const byId = new Map(eligible.map((project) => [project.id, project]));
   return ids.flatMap((id) => byId.get(id) ?? []).slice(0, 20);
-}
-
-async function loadProjects(): Promise<Project[]> {
-  return contentEnabled() ? cmsProjects() : (projectsData as Project[]);
 }

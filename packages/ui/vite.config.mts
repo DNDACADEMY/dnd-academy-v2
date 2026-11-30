@@ -39,7 +39,6 @@ export default defineConfig({
     lib: {
       entry: {
         index: resolve(import.meta.dirname, 'src/index.ts'),
-        server: resolve(import.meta.dirname, 'src/server.ts'),
         client: resolve(import.meta.dirname, 'src/client.ts'),
       },
       formats: ['es', 'cjs'],

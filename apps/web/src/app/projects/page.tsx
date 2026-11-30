@@ -3,7 +3,7 @@ import { Metadata } from 'next';
 
 import ShareAlarmSection from '@/components/organisms/ShareAlarmSection';
 import ProjectsPage from '@/components/pages/ProjectsPage';
-import { getProjects } from '@/lib/apis/project';
+import { getProjectList } from '@/lib/apis/project';
 import METADATA from '@/lib/constants/metadata';
 import { PUBLIC_ORIGIN } from '@/lib/constants/origin';
 
@@ -24,17 +24,17 @@ export const metadata: Metadata = {
 };
 
 type SearchParams = {
-  ordinal: string | undefined;
+  ordinal?: string | string[];
 };
 
 async function Page({ searchParams }: { searchParams?: Promise<SearchParams> }) {
   const params = await searchParams;
-  const projects = await getProjects({ ordinal: params?.ordinal });
+  const { projects, counts } = await getProjectList(params?.ordinal);
 
   return (
     <>
       <PageTitle title="프로젝트" subTitle="참가자들의 다양한 프로젝트를 확인해 보세요!" />
-      <ProjectsPage projects={projects} />
+      <ProjectsPage projects={projects} counts={counts} />
       <ShareAlarmSection />
     </>
   );

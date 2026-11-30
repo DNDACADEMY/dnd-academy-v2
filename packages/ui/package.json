@@ -11,11 +11,6 @@
       "import": "./dist/index.mjs",
       "require": "./dist/index.js"
     },
-    "./server": {
-      "types": "./server.d.ts",
-      "import": "./dist/server.mjs",
-      "require": "./dist/server.js"
-    },
     "./client": {
       "types": "./client.d.ts",
       "import": "./dist/client.mjs",
@@ -27,9 +22,6 @@
   },
   "typesVersions": {
     "*": {
-      "server": [
-        "./server.d.ts"
-      ],
       "client": [
         "./client.d.ts"
       ]
@@ -38,7 +30,6 @@
   "files": [
     "dist",
     "src/styles",
-    "server.d.ts",
     "client.d.ts",
     "index.d.ts"
   ],
