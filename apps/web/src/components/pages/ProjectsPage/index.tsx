@@ -1,19 +1,17 @@
-import type { Project } from '@dnd-academy/core';
+import type { ProjectListCard } from '@dnd-academy/core';
 
 import Tags from '@/components/molecules/Tags';
 import ProjectCards from '@/components/organisms/ProjectCards';
-import { getProjectCount } from '@/lib/apis/project';
 
 type Props = {
-  projects: Project[];
+  projects: ProjectListCard[];
+  counts: Record<string, number>;
 };
 
-async function ProjectsPage({ projects }: Props) {
-  const projectCount = await getProjectCount();
-
+function ProjectsPage({ projects, counts }: Props) {
   return (
     <>
-      <Tags paramKey="ordinal" route="/projects" tagCount={projectCount} />
+      <Tags paramKey="ordinal" route="/projects" tagCount={counts} />
       <ProjectCards projects={projects} />
     </>
   );

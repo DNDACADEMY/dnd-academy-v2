@@ -1,4 +1,4 @@
-import type { Review } from '@dnd-academy/core';
+import type { ReviewListCard } from '@dnd-academy/core';
 import clsx from 'clsx';
 import Link from 'next/link';
 
@@ -10,7 +10,7 @@ import { getEntries } from '@/utils';
 import styles from './index.module.scss';
 
 type Props = {
-  reviews: Review[];
+  reviews: ReviewListCard[];
   hasProjectLink: boolean;
 };
 
@@ -24,7 +24,7 @@ function ReviewList({ reviews, hasProjectLink }: Props) {
   );
 }
 
-export function ReviewCard({ value, hasProjectLink }: { value: Review; hasProjectLink: boolean }) {
+export function ReviewCard({ value, hasProjectLink }: { value: ReviewListCard; hasProjectLink: boolean }) {
   const { name, position, review, projectId, links } = value;
   return (
     <div className={styles.reviewCardWrapper}>

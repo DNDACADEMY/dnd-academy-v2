@@ -1,7 +1,7 @@
 import { MetadataRoute } from 'next';
 
 import { getOrganizerDirectory } from '@/lib/apis/organizer';
-import { getProjects } from '@/lib/apis/project';
+import { getProjectIds } from '@/lib/apis/project';
 import { PUBLIC_ORIGIN } from '@/lib/constants/origin';
 
 export const dynamic = 'force-dynamic';
@@ -24,7 +24,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     lastModified,
   }));
 
-  const projectEntries: MetadataRoute.Sitemap = (await getProjects()).map(({ id }) => ({
+  const projectEntries: MetadataRoute.Sitemap = (await getProjectIds()).map((id) => ({
     url: `${PUBLIC_ORIGIN}/projects/${id}`,
     lastModified,
   }));

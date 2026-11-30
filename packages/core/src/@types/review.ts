@@ -18,3 +18,5 @@ export type ReviewPosition =
   | '프로덕트 디자이너'
   | 'Android Developer'
   | 'iOS Developer';
+
+export type ReviewListCard = Pick<Review, 'id' | 'name' | 'position' | 'review' | 'projectId' | 'links'>;
