@@ -1,5 +1,5 @@
 import 'server-only';
-import type { ApplicationCounts, CountResult } from './application-count-contract';
+import type { ApplicationCountHistoryRow, ApplicationCounts, CountResult } from './application-count-contract';
 import { rpc } from './supabase';
 
 type Snapshot = {
@@ -33,4 +33,8 @@ export async function readApplicationCounts(actor: string, ordinal: number): Pro
     },
     development: developer ? { positions: developer.positions, unclassified: developer.unclassified } : undefined,
   };
+}
+
+export function readApplicationCountHistory(actor: string, ordinal: number, day: string) {
+  return rpc<ApplicationCountHistoryRow[]>('read_application_count_history', { actor, ordinal, selected_day: day });
 }

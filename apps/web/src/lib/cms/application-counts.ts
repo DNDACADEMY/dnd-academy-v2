@@ -3,8 +3,6 @@ import { JWT } from 'google-auth-library';
 import { z } from 'zod';
 
 import { type ApplicationCounts, type DeveloperPosition, developerPositions } from './application-count-contract';
-import { type ApplicationHistory, readResponseTimestamp } from './application-count-history';
-
 const baseSource = z.object({
   spreadsheetId: z.string().regex(/^[A-Za-z0-9_-]{20,100}$/),
   tab: z.string().trim().min(1).max(100),
@@ -133,43 +131,4 @@ export async function collectApplicationCounts(cohort: number) {
   };
   if (!observation.designer && !observation.developer) throw new Error('No sheet could be counted');
   return observation;
-}
-
-async function readTimeZone(source: SheetSource) {
-  const { data } = await client().request<{ properties?: { timeZone?: string } }>({
-    url: 'https://sheets.googleapis.com/v4/spreadsheets/' + source.spreadsheetId + '?fields=properties(timeZone)',
-    timeout: 8000,
-  });
-  if (!data.properties?.timeZone) throw new Error('Sheet time zone unavailable');
-  return data.properties.timeZone;
-}
-
-export async function collectApplicationHistory(cohort: number): Promise<ApplicationHistory | null> {
-  const sources = configuredSources(cohort);
-  if (!sources?.designer || !sources.developer) return null;
-  const [designer, developer, designerZone, developerZone] = await Promise.all([
-    readRows(sources.designer),
-    readRows(sources.developer, sources.developer.positionHeader),
-    readTimeZone(sources.designer),
-    readTimeZone(sources.developer),
-  ]);
-  const mapping = new Map(
-    Object.entries(sources.developer.positionValues).map(([label, role]) => [normalized(label), role]),
-  );
-  return {
-    designer: designer.timestamps.flatMap(([timestamp]) =>
-      hasTimestamp(timestamp) ? [readResponseTimestamp(timestamp, designerZone)] : [],
-    ),
-    developer: developer.timestamps.flatMap(([timestamp], index) =>
-      hasTimestamp(timestamp)
-        ? [
-            {
-              timestamp: readResponseTimestamp(timestamp, developerZone),
-              position: mapping.get(normalized(developer.positions[index]?.[0])) ?? null,
-            },
-          ]
-        : [],
-    ),
-    configuredPositions: [...new Set(mapping.values())],
-  };
 }

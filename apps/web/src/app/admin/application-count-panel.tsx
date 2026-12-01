@@ -10,7 +10,7 @@ import {
   type DeveloperPosition,
 } from '@/lib/cms/application-count-contract';
 
-import { ApplicationCountBackfill } from './application-count-backfill';
+import { ApplicationCountHistory } from './application-count-history';
 
 import styles from './application-count-panel.module.scss';
 import adminStyles from './styles.module.scss';
@@ -172,7 +172,7 @@ function Counts({ ordinal }: { ordinal: number }) {
           '모집 기간 중 매시 정각에 집계합니다.'
         )}
       </p>
-      <ApplicationCountBackfill ordinal={ordinal} onSaved={() => setRefresh((value) => value + 1)} />
+      {data?.hourAt && <ApplicationCountHistory ordinal={ordinal} latestHour={data.hourAt} refresh={refresh} />}
     </>
   );
 }

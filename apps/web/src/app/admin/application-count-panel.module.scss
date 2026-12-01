@@ -62,3 +62,31 @@
     font-weight: 700;
   }
 }
+
+.history {
+  border-top: 1px solid #cad4e4;
+  margin-top: 24px;
+  padding-top: 16px;
+}
+
+.historyScroll {
+  overflow-x: auto;
+  margin-top: 12px;
+
+  table {
+    border-collapse: collapse;
+    width: 100%;
+    white-space: nowrap;
+  }
+
+  th,
+  td {
+    padding: 8px 12px;
+    border-bottom: 1px solid #cad4e4;
+    text-align: left;
+  }
+
+  td {
+    font-variant-numeric: tabular-nums;
+  }
+}

@@ -86,4 +86,4 @@ Supabase Cron은 `0 * * * *`에 내부 워커 `/api/internal/admission-applicati
 3. Vault의 `dnd_application_counts_url`에 해당 환경의 HTTPS 워커 주소를 저장한다. Vercel 보호 프리뷰에는 필요 시 `dnd_application_counts_preview_bypass`를 설정한다.
 4. [Cron 등록 SQL](../infra/admission-application-count-snapshots.sql)을 해당 Supabase 프로젝트에 적용한다.
 
-16기처럼 시트에 먼저 접수된 응답이 있으면 접수 현황 → 과거 집계 채우기에서 미리보기로 비어 있는 정각과 마지막 대상 시각의 건수를 확인한다. 시트의 시간대에 따라 접수 시각을 변환하고, 모집 시작부터 해당 정각까지의 응답을 누적한다. 접수가 0건인 정각도 저장한다. 미리보기 뒤 시트 집계나 모집 일정이 바뀌면 다시 미리본다. 저장은 `20261201000200_application_count_backfill.sql` 적용 후 가능하며 동일 기수·시각의 기존 행을 보존한다.
+과거 집계는 접수 현황에서 한국시간 날짜별로 조회한다. `20261201000200_application_count_history.sql`은 관측 출처와 조회에 필요한 DB 함수를 추가한다. 이전 응답의 일회 이관은 운영 SQL로 수행하고, 관리자 화면은 저장된 기록을 읽는다.

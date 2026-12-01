@@ -27,11 +27,10 @@ export type ApplicationCounts = {
   };
 };
 
-export type ApplicationCountBackfillPreview = {
-  receipt: string | null;
-  pending: number;
-  existing: number;
-  from: string | null;
-  to: string | null;
-  latest: { designer: number; positions: Partial<Record<DeveloperPosition, number>>; unclassified: number } | null;
+export type ApplicationCountHistoryRow = {
+  hourAt: string;
+  origin: NonNullable<ApplicationCounts['origin']>;
+  designer: number | null;
+  positions: Partial<Record<DeveloperPosition, number>>;
+  unclassified: number | null;
 };
