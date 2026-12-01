@@ -1,6 +1,10 @@
 import { z } from 'zod';
 
-import { readApplicationCountHistory, readApplicationCounts } from '@/lib/cms/application-count-snapshots';
+import {
+  readApplicationCountDailyHistory,
+  readApplicationCountHistory,
+  readApplicationCounts,
+} from '@/lib/cms/application-count-snapshots';
 import { canAdmin } from '@/lib/cms/permissions';
 import { DatabaseError } from '@/lib/cms/supabase';
 
@@ -18,14 +22,17 @@ export async function GET(request: Request) {
   }
 
   const day = params.get('day');
-  if (day !== null && !z.iso.date().safeParse(day).success) {
+  const through = params.get('through');
+  const date = day ?? through;
+  if ((day !== null && through !== null) || (date !== null && !z.iso.date().safeParse(date).success)) {
     return Response.json({ message: '조회 날짜를 확인해 주세요.' }, { status: 422, headers });
   }
 
   try {
-    const result = day
-      ? await readApplicationCountHistory(actor, Number(cohort), day)
-      : await readApplicationCounts(actor, Number(cohort));
+    const ordinal = Number(cohort);
+    if (day) return Response.json(await readApplicationCountHistory(actor, ordinal, day), { headers });
+    if (through) return Response.json(await readApplicationCountDailyHistory(actor, ordinal, through), { headers });
+    const result = await readApplicationCounts(actor, ordinal);
     return Response.json(result, { headers });
   } catch (error) {
     if (error instanceof DatabaseError && error.code === '42501') {
