@@ -38,6 +38,13 @@ function countFor(row: ApplicationCountHistoryRow | undefined, series: Series): 
   return Object.values(row.positions).reduce((sum, count) => sum + count, row.designer + row.unclassified);
 }
 
+function axisStep(peak: number) {
+  const target = Math.max(1, peak / 4);
+  const magnitude = 10 ** Math.floor(Math.log10(target));
+  const factor = [1, 2, 2.5, 5, 10].find((candidate) => candidate * magnitude >= target) ?? 10;
+  return Math.ceil(factor * magnitude);
+}
+
 export function ApplicationCountChart({ points, title }: { points: CountChartPoint[]; title: string }) {
   const [hidden, setHidden] = useState<Series[]>(['total']);
   const [focused, setFocused] = useState<string>();
@@ -57,10 +64,12 @@ export function ApplicationCountChart({ points, title }: { points: CountChartPoi
 
   const activeSeries = trends.map(({ key }) => key);
   const peak = Math.max(0, ...trends.flatMap(({ values }) => values.map((value) => value ?? 0)));
-  const ceiling = Math.max(4, Math.ceil(peak / 4) * 4);
+  const step = axisStep(peak);
+  const ceiling = step * 4;
   const selected =
     points.find(({ key }) => key === focused) ?? points.findLast(({ row }) => row) ?? points[points.length - 1];
-  const tickStep = Math.ceil(points.length / 8);
+  const total = countFor(selected.row, 'total');
+  const tickStep = Math.max(1, Math.ceil((points.length - 1) / 8));
   const last = points.length - 1;
 
   function toggleSeries(key: Series) {
@@ -69,7 +78,15 @@ export function ApplicationCountChart({ points, title }: { points: CountChartPoi
 
   return (
     <figure className={styles.chart} aria-label={title}>
-      <figcaption>{title}</figcaption>
+      <figcaption className={styles.chartHeader}>
+        <span>{title}</span>
+        <span className={styles.chartReading}>
+          <span>{selected.label}</span>
+          <strong>
+            {total === null ? (selected.row ? '부분 집계' : '집계 없음') : `누적 ${number.format(total)}건`}
+          </strong>
+        </span>
+      </figcaption>
       <div className={styles.chartLegend} role="group" aria-label="그래프 직군">
         {available.map((key) => (
           <button key={key} type="button" aria-pressed={!hidden.includes(key)} onClick={() => toggleSeries(key)}>
@@ -80,19 +97,21 @@ export function ApplicationCountChart({ points, title }: { points: CountChartPoi
       </div>
       {trends.length ? (
         <div className={styles.chartFrame}>
-          <div className={styles.chartAxis} aria-hidden="true">
-            {[4, 3, 2, 1, 0].map((step) => (
-              <span key={step}>{number.format((ceiling * step) / 4)}</span>
+          <div className={styles.chartAxis} aria-label="접수 건수">
+            {[4, 3, 2, 1, 0].map((tick) => (
+              <span key={tick}>{number.format(step * tick)}</span>
             ))}
           </div>
           <div className={styles.chartScroll}>
             <div
               className={styles.chartColumns}
-              style={{ gridTemplateColumns: `repeat(${points.length}, minmax(30px, 1fr))` }}
+              style={{ gridTemplateColumns: `repeat(${points.length}, minmax(0, 1fr))` }}
             >
               <TrendLines trends={trends} ceiling={ceiling} />
               {points.map(({ key, label, row }, index) => {
-                const showTick = index === 0 || index === last || (index % tickStep === 0 && last - index >= tickStep);
+                const edge = index === 0 || index === last;
+                const showTick = edge || (index % tickStep === 0 && last - index >= tickStep);
+                const smallScreenTick = edge || (index % (tickStep * 2) === 0 && last - index >= tickStep * 2);
                 const counts = activeSeries.map((series) => {
                   const count = countFor(row, series);
                   const absent = row && series === 'total' ? '부분 집계' : '집계 없음';
@@ -109,7 +128,27 @@ export function ApplicationCountChart({ points, title }: { points: CountChartPoi
                       onFocus={() => setFocused(key)}
                       onPointerEnter={() => setFocused(key)}
                     />
-                    <span className={styles.chartTick} aria-hidden="true">
+                    {selected.key === key && (
+                      <div className={styles.chartMarkers} aria-hidden="true">
+                        {trends.map(({ key: series, values }) => {
+                          const count = values[index];
+                          return count === null ? null : (
+                            <span
+                              key={series}
+                              style={{
+                                top: `${(1 - count / ceiling) * 100}%`,
+                                backgroundColor: seriesAppearance[series].color,
+                              }}
+                            />
+                          );
+                        })}
+                      </div>
+                    )}
+                    <span
+                      className={styles.chartTick}
+                      data-small-screen={smallScreenTick || undefined}
+                      aria-hidden="true"
+                    >
                       {showTick ? label : ''}
                     </span>
                   </div>
@@ -121,7 +160,7 @@ export function ApplicationCountChart({ points, title }: { points: CountChartPoi
       ) : (
         <p>그래프에 표시할 직군을 선택해 주세요.</p>
       )}
-      <SelectedPoint point={selected} available={available} />
+      {selected.row && <SelectedValues row={selected.row} activeSeries={activeSeries} />}
     </figure>
   );
 }
@@ -143,7 +182,7 @@ function TrendLines({ trends, ceiling }: { trends: Trend[]; ceiling: number }) {
       target.width = Math.round(width * pixelRatio);
       target.height = Math.round(height * pixelRatio);
       ctx.scale(pixelRatio, pixelRatio);
-      ctx.lineWidth = 2;
+      ctx.lineWidth = 2.5;
       ctx.lineCap = 'round';
       ctx.lineJoin = 'round';
 
@@ -154,7 +193,7 @@ function TrendLines({ trends, ceiling }: { trends: Trend[]; ceiling: number }) {
             ? null
             : {
                 x: ((index + 0.5) * width) / values.length,
-                y: 4 + (1 - value / ceiling) * (height - 8),
+                y: 8 + (1 - value / ceiling) * (height - 16),
               },
         );
 
@@ -172,12 +211,12 @@ function TrendLines({ trends, ceiling }: { trends: Trend[]; ceiling: number }) {
         ctx.stroke();
 
         ctx.fillStyle = color;
-        for (const point of positions) {
-          if (!point) continue;
+        positions.forEach((point, index) => {
+          if (!point || positions[index - 1] || positions[index + 1]) return;
           ctx.beginPath();
-          ctx.arc(point.x, point.y, 2.4, 0, 2 * Math.PI);
+          ctx.arc(point.x, point.y, 2.5, 0, 2 * Math.PI);
           ctx.fill();
-        }
+        });
       }
     }
 
@@ -201,28 +240,24 @@ function SeriesSwatch({ series }: { series: Series }) {
   );
 }
 
-function SelectedPoint({ point, available }: { point: CountChartPoint; available: Series[] }) {
-  const { label, row } = point;
-  const counted = available.filter((key) => key !== 'total' && countFor(row, key) !== null);
-  const total = countFor(row, 'total');
+function SelectedValues({ row, activeSeries }: { row: ApplicationCountHistoryRow; activeSeries: Series[] }) {
+  const positions = activeSeries.filter((key) => key !== 'total');
+  if (!positions.length) return null;
+
   return (
-    <div className={styles.chartSelection}>
-      <strong>
-        {label} · {total === null ? (row ? '부분 집계' : '저장된 집계 없음') : `누적 ${number.format(total)}건`}
-      </strong>
-      {row && (
-        <dl className={styles.breakdown}>
-          {counted.map((key) => (
-            <div key={key}>
-              <dt>
-                <SeriesSwatch series={key} />
-                {seriesLabels[key]}
-              </dt>
-              <dd>{number.format(countFor(row, key) ?? 0)}건</dd>
-            </div>
-          ))}
-        </dl>
-      )}
-    </div>
+    <dl className={styles.chartValues} aria-label="선택한 시점의 직군별 접수">
+      {positions.map((key) => {
+        const count = countFor(row, key);
+        return (
+          <div key={key}>
+            <dt>
+              <SeriesSwatch series={key} />
+              {seriesLabels[key]}
+            </dt>
+            <dd>{count === null ? '—' : number.format(count) + '건'}</dd>
+          </div>
+        );
+      })}
+    </dl>
   );
 }
