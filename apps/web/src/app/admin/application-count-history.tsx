@@ -137,7 +137,7 @@ export function ApplicationCountHistory({
         state={selected}
         empty={period === '일별' ? '조회 기간에 저장된 기록이 없습니다.' : '이 날짜에 저장된 기록이 없습니다.'}
       />
-      {points.length > 0 && <ApplicationCountChart points={points} title={title} />}
+      <ApplicationCountChart points={points} title={title} />
       <details className={styles.historyDetails} onToggle={(event) => setDetailsOpen(event.currentTarget.open)}>
         <summary>상세 기록</summary>
         {detailsOpen && (

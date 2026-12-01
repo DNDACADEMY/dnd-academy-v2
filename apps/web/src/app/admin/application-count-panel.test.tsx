@@ -47,6 +47,7 @@ it('reads persisted counts hourly and clears displayed results if permission is 
 });
 
 it('shows a daily chart first and loads the hourly graph and detailed table for a Korean date', async () => {
+  const canvas = vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
   const hourAt = '2026-12-01T07:00:00Z';
   const previous = '2026-11-29T14:00:00Z';
   const summary = {
@@ -78,16 +79,23 @@ it('shows a daily chart first and loads the hourly graph and detailed table for 
   try {
     render(<ApplicationCountPanel cohorts={[{ id: 42, ordinal: 16 }]} current={16} />);
     expect(await screen.findByRole('figure', { name: '일별 누적 접수' })).toBeVisible();
-    expect(screen.getByRole('button', { name: /11\. 30\. 전체 집계 없음/ })).toBeVisible();
+    const designer = screen.getByRole('button', { name: '디자이너' });
+    const backend = screen.getByRole('button', { name: '백엔드' });
+    expect(designer).toHaveAttribute('aria-pressed', 'true');
+    expect(backend).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByRole('button', { name: /11\. 30\., 디자이너 집계 없음, 백엔드 집계 없음/ })).toBeVisible();
+    expect(screen.getByRole('button', { name: '전체' })).toHaveAttribute('aria-pressed', 'false');
     expect(screen.queryByRole('table')).not.toBeInTheDocument();
     expect(request.mock.calls.some(([url]) => String(url).includes('&day='))).toBe(false);
 
     fireEvent.click(screen.getByRole('button', { name: '시간별' }));
     expect(await screen.findByRole('figure', { name: '시간별 누적 접수' })).toBeVisible();
-    expect(screen.getByRole('button', { name: '14:00 전체 부분 집계' })).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: '전체' }));
+    expect(screen.getByRole('button', { name: /14:00, .*백엔드 0건.*전체 부분 집계/ })).toBeVisible();
     expect(screen.queryByRole('button', { name: /17:00/ })).not.toBeInTheDocument();
-    fireEvent.change(screen.getByRole('combobox', { name: '직군' }), { target: { value: 'backend' } });
-    expect(screen.getByRole('button', { name: '14:00 백엔드 0건' })).toBeVisible();
+    fireEvent.click(screen.getByRole('button', { name: '디자이너' }));
+    expect(screen.getByRole('button', { name: '디자이너' })).toHaveAttribute('aria-pressed', 'false');
+    expect(screen.getByRole('button', { name: /14:00, 백엔드 0건/ })).toBeVisible();
 
     const details = screen.getByText('상세 기록').closest('details')!;
     details.open = true;
@@ -104,6 +112,7 @@ it('shows a daily chart first and loads the hourly graph and detailed table for 
       signal: expect.any(AbortSignal),
     });
   } finally {
+    canvas.mockRestore();
     vi.unstubAllGlobals();
   }
 });

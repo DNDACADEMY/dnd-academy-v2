@@ -164,6 +164,7 @@
 }
 
 .chartColumns {
+  position: relative;
   display: grid;
   background-image: repeating-linear-gradient(to bottom, #dfe7f3 0 1px, transparent 1px 25%);
   background-repeat: no-repeat;
@@ -201,20 +202,51 @@
   }
 }
 
-.chartBar {
-  width: min(66%, 28px);
-  min-height: 2px;
-  border-radius: 4px 4px 0 0;
-  background: #4a70b2;
+.chartLines {
+  position: absolute;
+  z-index: 1;
+  inset: 0 0 auto;
+  width: 100%;
+  height: var(--plot-height);
+  pointer-events: none;
 }
 
-.chartColumn[aria-pressed='true'] .chartBar {
-  background: #173f7f;
+.chartLegend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 12px;
 }
 
-.chartGap {
-  line-height: 1;
-  font-weight: 700;
+.chart .chartLegend button {
+  gap: 7px;
+  min-height: 34px;
+  padding: 4px 10px;
+  border-radius: 6px;
+  font-size: 0.8125rem;
+  font-weight: 600;
+
+  &[aria-pressed='true'] {
+    border-color: #cad4e4;
+    background: #f1f5fb;
+  }
+
+  &[aria-pressed='false'] {
+    border-style: dashed;
+    color: #536278;
+  }
+
+  &[aria-pressed='false'] .seriesSwatch {
+    opacity: 0.55;
+  }
+}
+
+.seriesSwatch {
+  display: inline-block;
+  flex: 0 0 16px;
+  width: 16px;
+  border-top-width: 3px;
+  border-top-color: currentColor;
 }
 
 .chartTick {
@@ -235,6 +267,12 @@
   dl {
     margin-top: 6px;
     font-size: 0.875rem;
+  }
+
+  dt {
+    display: flex;
+    align-items: center;
+    gap: 6px;
   }
 }
 
