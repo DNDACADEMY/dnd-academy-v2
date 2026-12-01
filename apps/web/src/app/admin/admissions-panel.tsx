@@ -6,11 +6,13 @@ import { type AdmissionsState, positions, statuses } from '@/lib/cms/admissions-
 import type { RecruitmentControls } from '@/lib/cms/recruitment-contract';
 
 import { adminRequest } from './admin-request';
+import { ApplicationCountPanel } from './application-count-panel';
 import { RecruitmentControlsPanel } from './recruitment-controls-panel';
 
 import styles from './styles.module.scss';
 
 const tabs = [
+  ['counts', '접수 현황'],
   ['results', '결과 관리'],
   ['schedule', '발표 일정'],
   ['homepage', '홈페이지 버튼'],
@@ -227,6 +229,7 @@ export default function AdmissionsPanel({
         </p>
       )}
 
+      {active === 'counts' && <ApplicationCountPanel cohorts={state.cohorts} current={recruitment?.cohort} />}
       <div hidden={active !== 'homepage'}>
         <RecruitmentControlsPanel initial={recruitment} cohorts={state.cohorts} />
       </div>
