@@ -53,3 +53,35 @@ Vercel Queue는 정상 승인 직후 작업을 전달한다. 첫 전달에 실�
 4. 별도 테스트 데이터로 첫 전송 없이 DB에 대기 작업이 저장된 상황을 확인한다. 수동 재전송 없이 작업이 게시로 끝나는지, 같은 작업에 승인 결정이 1건인지 확인한다. 문제가 있으면 Supabase의 Cron 실행 이력과 HTTP 응답 상태, 관리자 게시 상태를 대조한다.
 
 스케줄만 중지할 때는 대상 Supabase에서 `select cron.unschedule('dnd-submission-publication-recovery');`를 실행한다.
+
+### 관리자 접수 현황 시트 연결
+
+`/admin`의 모집 관리 → 접수 현황은 현재 기수를 기본으로 선택하고 저장된 최신 시간별 집계를 조회한다. 탭이 열려 있으면 매시 01분에 저장값을 다시 조회한다. `GOOGLE_CLIENT_EMAIL`, `GOOGLE_PRIVATE_KEY`와 다음 JSON을 서버 환경 변수 `DND_APPLICATION_COUNT_SOURCES`에 설정한다. 기수 번호는 화면에 표시하는 기수 값이다.
+
+```json
+{
+  "16": {
+    "designer": { "spreadsheetId": "replace_with_designer_sheet_id", "tab": "설문지 응답 시트1" },
+    "developer": {
+      "spreadsheetId": "replace_with_developer_sheet_id",
+      "tab": "설문지 응답 시트1",
+      "positionHeader": "9. 본인의 포지션을 선택해주세요.",
+      "positionValues": {
+        "백엔드": "backend",
+        "프론트엔드": "frontend",
+        "Android 앱": "android",
+        "iOS 앱": "ios"
+      }
+    }
+  }
+}
+```
+
+응답 탭 첫 행의 질문 제목과 선택지를 정확히 사용한다. 접수 시각 열의 기본 제목은 `타임스탬프`이며 시트에 따라 `timestampHeader`로 지정할 수 있다. 개발자 직군을 별도로 받는 기수는 실제 선택지를 `reactNative` 또는 `flutter`에 매핑할 수 있다. Google 서비스 계정에는 두 응답 파일의 뷰어 권한을 부여한다. 서버는 읽기 전용 범위를 요청하고 집계값만 브라우저에 반환한다.
+
+Supabase Cron은 `0 * * * *`에 내부 워커 `/api/internal/admission-application-counts`를 호출한다. 한국 시각도 매시 00분이다. 워커는 모집 시작·마감 사이의 정각만 처리하며, 마감과 정각이 같으면 마지막 집계에 포함한다. 기수 및 정각당 관측값은 한 건만 저장한다.
+
+1. 해당 환경에 `20261201000100_admission_application_count_snapshots.sql` 마이그레이션을 적용한다.
+2. Vercel 서버 환경 변수 `DND_APPLICATION_COUNTS_WORKER_SECRET`와 Supabase Vault의 `dnd_application_counts_worker_secret`에 같은 값을 설정한다.
+3. Vault의 `dnd_application_counts_url`에 해당 환경의 HTTPS 워커 주소를 저장한다. Vercel 보호 프리뷰에는 필요 시 `dnd_application_counts_preview_bypass`를 설정한다.
+4. [Cron 등록 SQL](../infra/admission-application-count-snapshots.sql)을 해당 Supabase 프로젝트에 적용한다.
