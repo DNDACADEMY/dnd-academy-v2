@@ -1,0 +1,178 @@
+'use client';
+
+import { useEffect, useState } from 'react';
+
+import {
+  type ApplicationCounts,
+  type ApplicationTrack,
+  applicationTracks,
+  developerPositions,
+  type DeveloperPosition,
+} from '@/lib/cms/application-count-contract';
+
+import { ApplicationCountHistory } from './application-count-history';
+
+import styles from './application-count-panel.module.scss';
+import adminStyles from './styles.module.scss';
+
+const hourMs = 60 * 60 * 1000;
+const refreshOffsetMs = 60 * 1000;
+const number = new Intl.NumberFormat('ko-KR');
+const time = new Intl.DateTimeFormat('ko-KR', {
+  timeZone: 'Asia/Seoul',
+  dateStyle: 'short',
+  timeStyle: 'medium',
+});
+const tracks = Object.entries(applicationTracks) as [ApplicationTrack, string][];
+
+type Cohort = { id: number; ordinal: number };
+
+export function ApplicationCountPanel({ cohorts, current }: { cohorts: Cohort[]; current?: number | null }) {
+  const [chosen, setChosen] = useState<number>();
+  const cohort = cohorts.find(({ ordinal }) => ordinal === (chosen ?? current)) ?? cohorts[0];
+
+  return (
+    <section className={adminStyles.card} aria-labelledby="application-count-heading">
+      <div className={styles.heading}>
+        <h2 id="application-count-heading">접수 현황</h2>
+        {cohort && (
+          <label>
+            기수
+            <select value={cohort.ordinal} onChange={(event) => setChosen(Number(event.target.value))}>
+              {cohorts.map(({ id, ordinal }) => (
+                <option key={id} value={ordinal}>
+                  {ordinal}기
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
+      </div>
+      {cohort ? <Counts key={cohort.ordinal} ordinal={cohort.ordinal} /> : <p>등록된 기수가 없습니다.</p>}
+    </section>
+  );
+}
+
+function Counts({ ordinal }: { ordinal: number }) {
+  const [data, setData] = useState<ApplicationCounts>();
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(true);
+  const [refresh, setRefresh] = useState(0);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    let timer: ReturnType<typeof setTimeout>;
+    async function load() {
+      setBusy(true);
+      try {
+        const response = await fetch('/api/admin/admissions/counts?cohort=' + ordinal, {
+          cache: 'no-store',
+          signal: controller.signal,
+        });
+        if (controller.signal.aborted) return;
+        if (!response.ok) {
+          if (response.status === 403) {
+            setData(undefined);
+            setError('모집 담당 권한이 필요합니다.');
+            return;
+          }
+          throw new Error();
+        }
+        const result: ApplicationCounts = await response.json();
+        if (!controller.signal.aborted) {
+          setData(result);
+          setError('');
+        }
+      } catch {
+        if (!controller.signal.aborted) setError('접수 현황을 가져오지 못했습니다. 다시 조회해 주세요.');
+      } finally {
+        if (!controller.signal.aborted) {
+          setBusy(false);
+          // Query the stored snapshot after the hourly collector has had time to write it.
+          const now = Date.now();
+          const next = (Math.floor((now - refreshOffsetMs) / hourMs) + 1) * hourMs + refreshOffsetMs;
+          timer = setTimeout(load, next - now);
+        }
+      }
+    }
+
+    void load();
+    return () => {
+      controller.abort();
+      clearTimeout(timer);
+    };
+  }, [ordinal, refresh]);
+
+  const available = Object.values(data?.tracks ?? {}).filter((result) => typeof result === 'object');
+  const unclassified = data?.development?.unclassified ?? 0;
+  const total = available.reduce((sum, item) => sum + item.count, unclassified);
+  const development = Object.entries(data?.development?.positions ?? {}).filter(([role]) => role !== 'backend') as [
+    DeveloperPosition,
+    number,
+  ][];
+
+  return (
+    <>
+      <div className={styles.summary}>
+        <div>
+          <p>{available.length === tracks.length ? '전체 접수' : '확인된 접수'}</p>
+          <strong>{available.length ? number.format(total) + '건' : '—'}</strong>
+        </div>
+        <button type="button" disabled={busy} onClick={() => setRefresh((previous) => previous + 1)}>
+          다시 조회
+        </button>
+      </div>
+      {error && (
+        <p role="alert" className={adminStyles.error}>
+          {error}
+        </p>
+      )}
+      <dl className={styles.tracks} aria-busy={busy}>
+        {tracks.map(([track, label]) => {
+          const result = data?.tracks[track];
+          return (
+            <div key={track}>
+              <dt>{label}</dt>
+              <dd>{typeof result === 'object' ? number.format(result.count) + '건' : '—'}</dd>
+              <small>
+                {typeof result === 'object' ? (
+                  <time dateTime={result.readAt}>{time.format(new Date(result.readAt))} 확인</time>
+                ) : result === 'unconfigured' ? (
+                  '저장된 집계 없음'
+                ) : result === 'unavailable' ? (
+                  '이번 집계 누락'
+                ) : (
+                  '집계 대기'
+                )}
+              </small>
+            </div>
+          );
+        })}
+      </dl>
+      {development.length > 0 && (
+        <dl className={styles.breakdown} aria-label="프론트엔드와 모바일 세부 직군">
+          {development.map(([role, count]) => (
+            <div key={role}>
+              <dt>{developerPositions[role]}</dt>
+              <dd>{number.format(count)}건</dd>
+            </div>
+          ))}
+        </dl>
+      )}
+      {unclassified > 0 && (
+        <p className={adminStyles.muted}>개발자 미분류 {number.format(unclassified)}건은 전체에만 포함했습니다.</p>
+      )}
+      <p className={adminStyles.muted}>
+        {data?.hourAt ? (
+          <>
+            <time dateTime={data.hourAt}>{time.format(new Date(data.hourAt))}</time>{' '}
+            {data.origin === 'backfill' ? ' 시트에서 복원한 집계 (KST)' : ' 정각 집계 (KST)'}
+          </>
+        ) : (
+          '모집 기간 중 매시 정각에 집계합니다.'
+        )}
+      </p>
+      {data?.hourAt && <ApplicationCountHistory ordinal={ordinal} latestHour={data.hourAt} refresh={refresh} />}
+    </>
+  );
+}
