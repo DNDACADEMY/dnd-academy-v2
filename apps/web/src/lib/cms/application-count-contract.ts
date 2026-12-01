@@ -19,9 +19,19 @@ export type CountResult = { count: number; readAt: string } | 'unconfigured' | '
 
 export type ApplicationCounts = {
   hourAt: string | null;
+  origin?: 'scheduled' | 'backfill';
   tracks: Record<ApplicationTrack, CountResult>;
   development?: {
     positions: Partial<Record<DeveloperPosition, number>>;
     unclassified: number;
   };
+};
+
+export type ApplicationCountBackfillPreview = {
+  receipt: string | null;
+  pending: number;
+  existing: number;
+  from: string | null;
+  to: string | null;
+  latest: { designer: number; positions: Partial<Record<DeveloperPosition, number>>; unclassified: number } | null;
 };

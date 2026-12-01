@@ -10,6 +10,8 @@ import {
   type DeveloperPosition,
 } from '@/lib/cms/application-count-contract';
 
+import { ApplicationCountBackfill } from './application-count-backfill';
+
 import styles from './application-count-panel.module.scss';
 import adminStyles from './styles.module.scss';
 
@@ -163,12 +165,14 @@ function Counts({ ordinal }: { ordinal: number }) {
       <p className={adminStyles.muted}>
         {data?.hourAt ? (
           <>
-            <time dateTime={data.hourAt}>{time.format(new Date(data.hourAt))}</time> 정각 집계 (KST)
+            <time dateTime={data.hourAt}>{time.format(new Date(data.hourAt))}</time>{' '}
+            {data.origin === 'backfill' ? ' 시트에서 복원한 집계 (KST)' : ' 정각 집계 (KST)'}
           </>
         ) : (
           '모집 기간 중 매시 정각에 집계합니다.'
         )}
       </p>
+      <ApplicationCountBackfill ordinal={ordinal} onSaved={() => setRefresh((value) => value + 1)} />
     </>
   );
 }

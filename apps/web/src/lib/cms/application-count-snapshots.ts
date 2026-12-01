@@ -4,6 +4,7 @@ import { rpc } from './supabase';
 
 type Snapshot = {
   hourAt: string;
+  origin: NonNullable<ApplicationCounts['origin']>;
   designer: Exclude<CountResult, string> | null;
   developer: (NonNullable<ApplicationCounts['development']> & { readAt: string }) | null;
 };
@@ -13,11 +14,12 @@ export async function readApplicationCounts(actor: string, ordinal: number): Pro
   if (!snapshot) {
     return { hourAt: null, tracks: { designer: 'unconfigured', backend: 'unconfigured', frontend: 'unconfigured' } };
   }
-  const { hourAt, designer, developer } = snapshot;
+  const { hourAt, origin, designer, developer } = snapshot;
   const frontendCounts = Object.entries(developer?.positions ?? {}).filter(([role]) => role !== 'backend');
   const pending = developer ? 'unconfigured' : 'unavailable';
   return {
     hourAt,
+    origin,
     tracks: {
       designer: designer ?? 'unavailable',
       backend:
