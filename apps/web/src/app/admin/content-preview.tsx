@@ -83,9 +83,6 @@ export default function ContentPreview({
     ...input,
     name: input.name.trim() || `새 ${names[kind]}`,
     links: input.links.filter(({ kind, url }) => safeContentLink(kind, url)),
-    details: input.details?.filter(
-      ({ kind, body }) => kind !== 'share' || body.startsWith('/') || safeContentLink('link', body),
-    ),
   };
   const loading =
     request.success && (request.data.mediaIds.length > 0 || request.data.projectId !== null) && !resources && !error;
