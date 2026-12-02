@@ -39,6 +39,9 @@ const nextConfig: NextConfig = {
       { key: 'Cache-Control', value: 'private, no-store' },
     ];
     return [
+      { source: '/admin/:path*', headers },
+      { source: '/api/admin/:path*', headers },
+      { source: '/api/internal/:path*', headers },
       { source: '/submit-content/:path*', headers },
       { source: '/api/submissions/:path*', headers },
     ];

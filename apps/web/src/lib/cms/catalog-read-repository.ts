@@ -42,3 +42,16 @@ export async function listPublishedReviews(position: string | null) {
 export function listPublishedProjectIds() {
   return rpc<number[]>('published_project_ids');
 }
+
+type SitemapItem = { id: number; lastModified: string | null };
+
+export function readPublishedSitemapEntries() {
+  return rpc<{
+    home: string | null;
+    projectList: string | null;
+    organizerList: string | null;
+    reviewList: string | null;
+    projects: SitemapItem[];
+    organizers: SitemapItem[];
+  }>('published_sitemap_entries');
+}

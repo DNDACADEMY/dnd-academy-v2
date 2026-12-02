@@ -125,3 +125,34 @@
     }
   }
 }
+
+.schedule {
+  padding-block: 4px;
+  text-align: left;
+
+  h2 {
+    margin: 0 0 8px;
+    @include text('body1/Bold', 'gray01');
+  }
+
+  h2 span {
+    font-weight: 400;
+  }
+
+  dl {
+    display: grid;
+    gap: 4px;
+    margin: 0;
+    @include text('body2/Regular', 'gray02');
+  }
+
+  dl div {
+    display: grid;
+    grid-template-columns: max-content 1fr;
+    column-gap: 12px;
+  }
+
+  dd {
+    margin: 0;
+  }
+}

@@ -1,27 +1,17 @@
 import { PageTitle } from '@dnd-academy/ui';
-import { Metadata } from 'next';
 
 import ShareAlarmSection from '@/components/organisms/ShareAlarmSection';
 import ProjectsPage from '@/components/pages/ProjectsPage';
 import { getProjectList } from '@/lib/apis/project';
-import METADATA from '@/lib/constants/metadata';
-import { PUBLIC_ORIGIN } from '@/lib/constants/origin';
+import { publicPageMetadata } from '@/lib/constants/metadata';
 
 const title = '프로젝트 - DND';
 
-export const metadata: Metadata = {
-  metadataBase: METADATA.metadataBase,
+export const metadata = publicPageMetadata(
+  '/projects',
   title,
-  openGraph: {
-    title,
-    url: `${PUBLIC_ORIGIN}/projects`,
-    images: METADATA.images,
-  },
-  twitter: {
-    title,
-    images: METADATA.images,
-  },
-};
+  'DND 개발자와 디자이너가 기수별로 만든 사이드 프로젝트를 둘러보세요. 프로젝트 소개와 기술 스택, 참여 후기를 확인할 수 있습니다.',
+);
 
 type SearchParams = {
   ordinal?: string | string[];
