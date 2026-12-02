@@ -2,6 +2,7 @@ import { z } from 'zod';
 
 import {
   type ContentInput,
+  type MediaItem,
   contentInput,
   contentKinds,
   linkKinds,
@@ -17,6 +18,13 @@ const positive = z.number().int().positive().safe();
 const uuid = z.uuid();
 const label = z.string().trim().min(1).max(160);
 const deadline = z.iso.datetime({ offset: true });
+
+const approvalFingerprint = z.string().regex(/^[a-f0-9]{64}$/);
+const approvalLinks = z
+  .array(uuid)
+  .min(1)
+  .max(101)
+  .refine((ids) => new Set(ids).size === ids.length);
 
 export const grantRequest = z.union([
   z.object({ action: z.literal('teams'), cohortId: positive, count: z.number().int().min(1).max(100) }),
@@ -51,6 +59,7 @@ export const grantRequest = z.union([
     archived: z.boolean(),
   }),
   z.object({ action: z.literal('inspect'), linkId: uuid }),
+  z.object({ action: z.literal('reviewApproval'), linkIds: approvalLinks }),
   z.object({
     action: z.literal('lookup'),
     kind: z.enum(contentKinds),
@@ -62,11 +71,12 @@ export const grantRequest = z.union([
   z.object({ action: z.literal('reject'), linkId: uuid }),
   z.object({
     action: z.literal('approve'),
-    linkIds: z.array(uuid).min(1).max(101),
-    acceptConflicts: z
+    linkIds: approvalLinks,
+    reviewedFingerprint: z
       .string()
       .regex(/^[a-f0-9]{64}$/)
       .optional(),
+    acceptConflicts: z.union([z.boolean(), approvalFingerprint]).optional(),
   }),
 ]);
 
@@ -190,6 +200,19 @@ export type Submission = SubmissionLink & {
     emoji: string | null;
     shares: string[];
   };
+};
+
+export type SubmissionReview = {
+  submission: Submission;
+  draft: ContentInput;
+  changes: { field: string; before: unknown; after: unknown }[];
+};
+
+export type ApprovalReview = {
+  fingerprint: string;
+  conflicts: { id: string; field: string }[];
+  reviews: SubmissionReview[];
+  media: MediaItem[];
 };
 
 export type SubmissionJob = {

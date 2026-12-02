@@ -1,7 +1,12 @@
 import { contentAssets } from './content';
 import type { ContentRecord } from './content-contract';
 import type { mediaAssets, previewMedia } from './media';
-import { approveSubmissions, inspectSubmission, processSubmissionPublication } from './submission-approval';
+import {
+  approveSubmissions,
+  inspectSubmission,
+  processSubmissionPublication,
+  reviewApproval,
+} from './submission-approval';
 import { type Submission, organizerProfileFrom } from './submission-contract';
 import { rpc } from './supabase';
 
@@ -88,27 +93,46 @@ it('shows only effective publication changes and keeps unrelated edits to the li
   expect(result.draft).toMatchObject({ name: '수정한 이름', description: current.description, links: [] });
 });
 
-it('requires renewed confirmation when the same field is edited again before approval', async () => {
+it('rejects a stale review even when the concurrent edit does not conflict with the submission', async () => {
+  const row = review({ name: '새 이름' });
+  const updated = { ...row, current: { ...base, revisionId: 2, description: '별도로 바뀐 소개' } };
+  vi.mocked(rpc).mockResolvedValueOnce([row]).mockResolvedValueOnce([updated]);
+
+  const original = await reviewApproval(actor, [row.submission.id]);
+  expect(original.conflicts).toEqual([]);
+  await expect(approveSubmissions(actor, [row.submission.id], original.fingerprint)).rejects.toMatchObject({
+    code: '40001',
+  });
+  expect(rpc).toHaveBeenCalledTimes(2);
+});
+
+it('requires acknowledgement for conflicts and rejects acknowledgement of an older review', async () => {
   const current = { ...base, revisionId: 2, description: '관리자가 게시한 소개' };
   const row = review({ description: '링크에서 제출한 소개' }, current);
   const updated = { ...row, current: { ...current, revisionId: 3, description: '다시 변경한 소개' } };
-  vi.mocked(rpc).mockResolvedValueOnce([row]).mockResolvedValueOnce([updated]).mockResolvedValueOnce([updated]);
+  vi.mocked(rpc).mockResolvedValueOnce([row]).mockResolvedValueOnce([row]).mockResolvedValueOnce([updated]);
 
-  const first = await approveSubmissions(actor, [row.submission.id]);
-  expect(first).toMatchObject({ conflicts: [{ id: row.submission.id, field: 'description' }] });
-  const renewed = await approveSubmissions(actor, [row.submission.id], first.confirmation);
-  expect(renewed.conflicts).toEqual(first.conflicts);
-  expect(renewed.confirmation).not.toBe(first.confirmation);
+  const first = await reviewApproval(actor, [row.submission.id]);
+  expect(first.conflicts).toEqual([{ id: row.submission.id, field: 'description' }]);
+  await expect(approveSubmissions(actor, [row.submission.id], first.fingerprint)).rejects.toMatchObject({
+    code: '40001',
+  });
+  await expect(approveSubmissions(actor, [row.submission.id], first.fingerprint, true)).rejects.toMatchObject({
+    code: '40001',
+  });
 
-  vi.mocked(rpc).mockResolvedValueOnce('job-id');
-  await expect(approveSubmissions(actor, [row.submission.id], renewed.confirmation)).resolves.toEqual({
+  vi.mocked(rpc).mockResolvedValueOnce([updated]).mockResolvedValueOnce([updated]).mockResolvedValueOnce('job-id');
+  const currentReview = await reviewApproval(actor, [row.submission.id]);
+  await expect(approveSubmissions(actor, [row.submission.id], currentReview.fingerprint, true)).resolves.toEqual({
     jobId: 'job-id',
   });
-  expect(rpc).toHaveBeenCalledTimes(4);
-  expect(rpc).toHaveBeenLastCalledWith('queue_submission_publication', {
+  expect(rpc).toHaveBeenCalledTimes(6);
+  expect(rpc).toHaveBeenLastCalledWith('queue_reviewed_submission_publication', {
     actor,
+    selected_team: null,
     link_ids: [row.submission.id],
-    fingerprint: renewed.confirmation,
+    fingerprint: currentReview.fingerprint,
+    expected_versions: { [row.submission.id]: [3, null, null] },
   });
 });
 
@@ -128,7 +152,7 @@ it('passes the previewed values to publication and preserves independent and con
   );
   vi.mocked(rpc).mockResolvedValueOnce([row]).mockResolvedValueOnce([row]);
   const preview = await inspectSubmission(actor, row.submission.id);
-  const { confirmation, conflicts } = await approveSubmissions(actor, [row.submission.id]);
+  const { fingerprint: confirmation, conflicts } = await reviewApproval(actor, [row.submission.id]);
 
   expect(preview.changes).toEqual([
     { field: 'now', before: ['기존 이력'], after: [] },

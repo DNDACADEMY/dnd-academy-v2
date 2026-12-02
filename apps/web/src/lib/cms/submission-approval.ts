@@ -5,7 +5,9 @@ import { contentAssets } from './content';
 import { type ContentInput, type ContentRecord, contentRequest, detailKinds } from './content-contract';
 import { mediaAssets, previewMedia, publishWithMedia } from './media';
 import {
+  type ApprovalReview,
   type OrganizerProfileInput,
+  type SubmissionReview,
   type Submission,
   type SubmissionJob,
   organizerProfileDetails,
@@ -45,14 +47,30 @@ async function readReview(actor: string, ids: string[]) {
 }
 
 export async function inspectSubmission(actor: string, id: string) {
-  const [row] = await readReview(actor, [id]);
+  const {
+    reviews: [review],
+    media,
+  } = await reviewApproval(actor, [id]);
+  return { ...review, media };
+}
+
+export async function reviewApproval(actor: string, ids: string[]): Promise<ApprovalReview> {
+  const { prepared, conflicts, confirmation } = await prepareApproval(actor, ids);
+  const reviews = prepared.map(({ row, item }) => describeReview(row, item.input));
+  return {
+    fingerprint: confirmation,
+    conflicts,
+    reviews,
+    media: await previewMedia(reviews.flatMap(({ draft }) => contentAssets(draft))),
+  };
+}
+
+function describeReview(row: ReviewRow, input: ContentInput): SubmissionReview {
   const { submission } = row;
-  const { item } = prepare(row);
-  const draft = { ...item.input, links: item.input.links.filter(({ kind }) => kind !== 'email') };
+  const draft = { ...input, links: input.links.filter(({ kind }) => kind !== 'email') };
   return {
     submission,
     draft,
-    media: await previewMedia(contentAssets(draft)),
     changes: [
       ...fields[submission.kind].flatMap((field) => {
         const before = editableValue(row.current, field);
@@ -233,20 +251,33 @@ async function prepareApproval(actor: string, ids: string[]) {
   const team = rows[0]?.submission.teamId;
   if (rows.some(({ submission }) => submission.teamId !== team) || (!team && rows.length !== 1))
     throw new DatabaseError('22023');
-  const prepared = rows.map(prepare);
+  const prepared = rows.map((row) => ({ row, ...prepare(row) }));
   const items = prepared.map(({ item }) => item);
   const conflicts = prepared.flatMap(({ item, conflicts }) => conflicts.map((field) => ({ id: item.linkId, field })));
   const confirmation = createHash('sha256')
     .update(JSON.stringify(items.map(({ restoreDraft: _draft, ...item }) => item)))
     .digest('hex');
-  return { items, conflicts, confirmation };
+  return { prepared, team, items, conflicts, confirmation };
 }
 
-export async function approveSubmissions(actor: string, ids: string[], accepted?: string) {
-  const { conflicts, confirmation } = await prepareApproval(actor, ids);
-  if (conflicts.length && confirmation !== accepted) return { conflicts, confirmation };
-  if (accepted && accepted !== confirmation) throw new DatabaseError('40001');
-  const jobId = await rpc<string>('queue_submission_publication', { actor, link_ids: ids, fingerprint: confirmation });
+export async function approveSubmissions(actor: string, ids: string[], reviewed: string, acceptConflicts = false) {
+  const { conflicts, confirmation, team, items } = await prepareApproval(actor, ids);
+  if (reviewed !== confirmation || (conflicts.length > 0 && !acceptConflicts)) {
+    throw new DatabaseError('40001');
+  }
+  const jobId = await rpc<string>('queue_reviewed_submission_publication', {
+    actor,
+    selected_team: team,
+    link_ids: ids,
+    fingerprint: confirmation,
+    // The RPC compares the live revision, submitted revision, and edit number under lock.
+    expected_versions: Object.fromEntries(
+      items.map(({ linkId, expectedLive, expectedRevision, expectedEdit }) => [
+        linkId,
+        [expectedLive, expectedRevision, expectedEdit],
+      ]),
+    ),
+  });
   return { jobId };
 }
 
