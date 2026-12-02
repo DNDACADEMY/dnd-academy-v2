@@ -1,30 +1,15 @@
-'use client';
-
-import { FAQ } from '@dnd-academy/core';
-import { AccordionItem } from '@dnd-academy/ui';
-import { useState } from 'react';
+import type { FAQ } from '@dnd-academy/core';
 
 import styles from './index.module.scss';
 
-type Props = {
-  faqItems: FAQ[];
-};
-
-function FAQSection({ faqItems }: Props) {
-  const [activeIndex, setActiveIndex] = useState<number>();
-
+function FAQSection({ faqItems }: { faqItems: FAQ[] }) {
   return (
     <div className={styles.faqWrapper}>
       {faqItems.map(({ answer, question }, index) => (
-        <AccordionItem
-          key={`${index}:${question}`}
-          title={`Q : ${question}`}
-          onClick={setActiveIndex}
-          currentIndex={index}
-          activeIndex={activeIndex}
-        >
-          {`A : ${answer}`}
-        </AccordionItem>
+        <details key={`${index}:${question}`} name="home-faq" className={styles.item}>
+          <summary className={styles.question}>Q : {question}</summary>
+          <p className={styles.answer}>A : {answer}</p>
+        </details>
       ))}
     </div>
   );
