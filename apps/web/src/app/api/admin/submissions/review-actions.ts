@@ -8,19 +8,28 @@ export async function rejectSubmission(actor: string, linkId: string) {
   return { rejected: true };
 }
 
-export async function readSubmissionPublication(actor: string, jobId: string, redispatch: boolean) {
-  const job = await rpc<SubmissionPublication | null>('read_submission_publication', {
+export async function readSubmissionPublication(actor: string, jobId: string) {
+  return rpc<SubmissionPublication | null>('read_submission_publication', {
     actor,
     selected_job: jobId,
   });
-  if (redispatch && (job?.state === 'queued' || job?.state === 'processing')) {
+}
+
+export async function redispatchSubmissionPublication(actor: string, jobId: string) {
+  const job = await readSubmissionPublication(actor, jobId);
+  if (job?.state === 'queued' || job?.state === 'processing') {
     await dispatchSubmissionPublication(jobId);
   }
   return job;
 }
 
-export async function approveAndDispatch(actor: string, linkIds: string[], acceptConflicts?: string) {
-  const approval = await approveSubmissions(actor, linkIds, acceptConflicts);
+export async function approveAndDispatch(
+  actor: string,
+  linkIds: string[],
+  reviewedFingerprint: string,
+  acceptConflicts?: boolean,
+) {
+  const approval = await approveSubmissions(actor, linkIds, reviewedFingerprint, acceptConflicts);
   if (approval.jobId) {
     try {
       await dispatchSubmissionPublication(approval.jobId);

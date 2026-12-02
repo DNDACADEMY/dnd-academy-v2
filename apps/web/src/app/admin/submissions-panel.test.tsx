@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { SubmissionLink, SubmissionWorkspace } from '@/lib/cms/submission-contract';
 
-import { adminRequest } from './admin-request';
+import { AdminRequestError, adminRequest } from './admin-request';
 import SubmissionsPanel from './submissions-panel';
 
 const router = vi.hoisted(() => ({ push: vi.fn<(href: string) => void>(), refresh: vi.fn<() => void>() }));
@@ -11,7 +11,10 @@ vi.mock('next/navigation', () => ({
   useRouter: () => router,
   useSearchParams: () => new URLSearchParams(window.location.search),
 }));
-vi.mock('./admin-request');
+vi.mock('./admin-request', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('./admin-request')>()),
+  adminRequest: vi.fn<typeof adminRequest>(),
+}));
 vi.mock('@/components/pages/SubmissionPreview', () => ({ default: () => null }));
 
 const submitted: SubmissionLink = {
@@ -86,6 +89,43 @@ describe('submission workspace', () => {
     );
     expect(screen.queryByRole('button', { name: '게시 요청 다시 보내기' })).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: '제출안 검토' })).not.toBeInTheDocument();
+  });
+
+  it('reviews the team once, gates conflicts, and closes a stale proposal without retrying approval', async () => {
+    const data = workspace();
+    data.teams[0].projectId = 0;
+    const fingerprint = 'a'.repeat(64);
+    vi.mocked(adminRequest)
+      .mockResolvedValueOnce({
+        fingerprint,
+        conflicts: [{ id: submitted.id, field: 'description' }],
+        reviews: [{ submission: submitted, draft: {}, changes: [] }],
+        media: [],
+      })
+      .mockRejectedValueOnce(new AdminRequestError('다시 검토해 주세요.', 'REVIEW_REQUIRED'));
+
+    render(<SubmissionsPanel workspace={data} />);
+    expect(screen.queryByRole('button', { name: '확인한 1건 승인 및 게시' })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: '1건 검토 및 승인' }));
+    const approve = await screen.findByRole('button', { name: '확인한 1건 승인 및 게시' });
+    expect(adminRequest).toHaveBeenCalledExactlyOnceWith('submissions', {
+      action: 'reviewApproval',
+      linkIds: [submitted.id],
+    });
+    expect(approve).toBeDisabled();
+    fireEvent.click(screen.getByRole('checkbox', { name: /충돌한 필드/ }));
+    fireEvent.click(approve);
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('다시 검토해 주세요.');
+    expect(screen.queryByRole('button', { name: '확인한 1건 승인 및 게시' })).not.toBeInTheDocument();
+    expect(adminRequest).toHaveBeenLastCalledWith('submissions', {
+      action: 'approve',
+      linkIds: [submitted.id],
+      reviewedFingerprint: fingerprint,
+      acceptConflicts: true,
+    });
+    expect(adminRequest).toHaveBeenCalledTimes(2);
+    expect(router.refresh).toHaveBeenCalledOnce();
   });
 
   it('keeps the team view across cohort selection and blocks issuing to the wrong connected project', () => {
