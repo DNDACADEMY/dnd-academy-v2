@@ -22,6 +22,13 @@ begin
     (cohort,'2026-12-02 00:00:00+09',4,now(),now(),0,0,'scheduled'),
     (other_cohort,'2026-12-01 00:00:00+09',9,now(),now(),9,0,'backfill');
 
+  -- PostgREST must run each RPC in a transaction that permits the permission lock.
+  assert (select provolatile = 'v' from pg_proc
+          where oid = 'public.read_application_count_snapshot(uuid,integer)'::regprocedure);
+  assert (select provolatile = 'v' from pg_proc
+          where oid = 'public.read_application_count_history(uuid,integer,date)'::regprocedure);
+  assert public.read_application_count_snapshot(actor,9910)->>'origin' = 'scheduled';
+
   result := public.read_application_count_history(actor,9910,'2026-12-01');
   assert jsonb_array_length(result) = 2;
   assert result#>>'{0,origin}' = 'scheduled';
