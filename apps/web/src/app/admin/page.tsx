@@ -29,6 +29,7 @@ type Props = {
     kind?: string;
     id?: string;
     section?: string;
+    tab?: string;
     cohort?: string;
     target?: string;
   }>;
@@ -173,7 +174,12 @@ export default async function Admin({ searchParams }: Props) {
         </header>
         <div className={styles.canvas}>
           {admissions ? (
-            <AdmissionsPanel initial={admissions[0]} recruitment={admissions[1]} />
+            <AdmissionsPanel
+              key={query.tab}
+              initial={admissions[0]}
+              recruitment={admissions[1]}
+              initialTab={query.tab}
+            />
           ) : submissions ? (
             <SubmissionsPanel
               key={submissions.cohortId}

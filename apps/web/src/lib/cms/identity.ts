@@ -11,7 +11,9 @@ export function blindIndex(field: 'name' | 'email' | 'visitor', value: string) {
   return createHmac('sha256', secret('DND_APP_SEARCH_KEY')).update(field).update('\0').update(value).digest('hex');
 }
 
-export function encryptIdentity(field: 'name' | 'email', value: string) {
+type IdentityField = 'name' | 'email' | 'organizer-applicant-name';
+
+export function encryptIdentity(field: IdentityField, value: string) {
   const nonce = randomBytes(12);
   const cipher = createCipheriv('aes-256-gcm', secret('DND_APP_ENCRYPTION_KEY'), nonce);
   cipher.setAAD(Buffer.from(field));
@@ -19,7 +21,7 @@ export function encryptIdentity(field: 'name' | 'email', value: string) {
   return Buffer.concat([nonce, cipher.getAuthTag(), ciphertext]).toString('base64url');
 }
 
-export function decryptIdentity(field: 'name' | 'email', value: string) {
+export function decryptIdentity(field: IdentityField, value: string) {
   const ciphertext = Buffer.from(value, 'base64url');
   const decipher = createDecipheriv('aes-256-gcm', secret('DND_APP_ENCRYPTION_KEY'), ciphertext.subarray(0, 12));
   decipher.setAAD(Buffer.from(field));

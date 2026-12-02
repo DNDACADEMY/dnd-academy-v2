@@ -7,12 +7,14 @@ import type { RecruitmentControls } from '@/lib/cms/recruitment-contract';
 
 import { adminRequest } from './admin-request';
 import { ApplicationCountPanel } from './application-count-panel';
+import { OrganizerApplicationPanel } from './organizer-application-panel';
 import { RecruitmentControlsPanel } from './recruitment-controls-panel';
 
 import styles from './styles.module.scss';
 
 const tabs = [
   ['counts', '접수 현황'],
+  ['organizer-applications', '운영진 지원현황'],
   ['results', '결과 관리'],
   ['schedule', '발표 일정'],
   ['homepage', '홈페이지 버튼'],
@@ -98,9 +100,11 @@ function parseResultCsv(text: string) {
 export default function AdmissionsPanel({
   initial,
   recruitment,
+  initialTab,
 }: {
   initial: AdmissionsState;
   recruitment: RecruitmentControls | null;
+  initialTab?: string;
 }) {
   const [state, setState] = useState(initial);
   const [cohortId, setCohortId] = useState(initial.cohorts[0]?.id ?? 0);
@@ -110,7 +114,7 @@ export default function AdmissionsPanel({
   const [match, setMatch] = useState<AdmissionsState['match']>();
   const [message, setMessage] = useState('');
   const [failed, setFailed] = useState(false);
-  const [active, setActive] = useState<(typeof tabs)[number][0]>('results');
+  const [active, setActive] = useState(tabs.find(([tab]) => tab === initialTab)?.[0] ?? 'results');
   const [editingNewEvent, setEditingNewEvent] = useState(false);
   const [busy, setBusy] = useState(false);
 
@@ -230,6 +234,7 @@ export default function AdmissionsPanel({
       )}
 
       {active === 'counts' && <ApplicationCountPanel cohorts={state.cohorts} current={recruitment?.cohort} />}
+      {active === 'organizer-applications' && <OrganizerApplicationPanel />}
       <div hidden={active !== 'homepage'}>
         <RecruitmentControlsPanel initial={recruitment} cohorts={state.cohorts} />
       </div>
