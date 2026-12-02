@@ -136,7 +136,7 @@ function ShareAlarmSection() {
               친구에게 공유하기
             </Button>
           </ShareClipBoardCTA>
-          <ApplyNotifyButtonGroup eventStatus={eventStatus}>
+          <ApplyNotifyButtonGroup eventStatus={eventStatus} placement="share_section">
             <Button fullWidth size="xLarge" buttonType="primary" />
           </ApplyNotifyButtonGroup>
         </div>

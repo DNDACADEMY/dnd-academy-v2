@@ -64,7 +64,7 @@ function HomePage({ tab, applicantTotalCount, eventStatus, faqItems, content }: 
             )}
           </div>
           <div className={styles.buttonWrapper}>
-            <ApplyNotifyButtonGroup eventStatus={eventStatus}>
+            <ApplyNotifyButtonGroup eventStatus={eventStatus} placement="home_hero">
               <Button size="xLarge" buttonType="primary" />
             </ApplyNotifyButtonGroup>
             <PassboardButton eventStatus={eventStatus} />

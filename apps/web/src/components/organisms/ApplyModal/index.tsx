@@ -4,17 +4,22 @@ import { Button, ButtonProps } from '@dnd-academy/ui';
 import { cloneElement, isValidElement, type ReactElement, type ReactNode } from 'react';
 
 import Modal from '@/components/molecules/Modal';
+import sendGA4Event from '@/lib/apis/analytics';
+import { GA_EVENT } from '@/lib/constants/gaEvent';
 
 import styles from './index.module.scss';
+
+export type ApplyButtonPlacement = 'home_hero' | 'organizers_hero' | 'footer' | 'share_section';
 
 type Props = {
   children?: ReactElement<ButtonProps>;
   cohort: number;
+  placement: ApplyButtonPlacement;
   designerUrl: string | null;
   developerUrl: string | null;
 };
 
-function ApplyModal({ children: child, cohort, designerUrl, developerUrl }: Props) {
+function ApplyModal({ children: child, cohort, placement, designerUrl, developerUrl }: Props) {
   if (!isValidElement<ButtonProps>(child)) {
     return null;
   }
@@ -28,6 +33,14 @@ function ApplyModal({ children: child, cohort, designerUrl, developerUrl }: Prop
   ) : (
     label
   );
+
+  const trackFormClick = (formType: 'designer' | 'developer') => {
+    sendGA4Event(GA_EVENT.APPLICATION_FORM_CLICK, {
+      recruitment_cohort: String(cohort),
+      form_type: formType,
+      button_placement: placement,
+    });
+  };
 
   return (
     <Modal>
@@ -43,12 +56,26 @@ function ApplyModal({ children: child, cohort, designerUrl, developerUrl }: Prop
           </div>
           <div className={styles.buttonWrapper}>
             {designerUrl && (
-              <Button isExternalLink href={designerUrl} size="large" buttonType="purple" fullWidth>
+              <Button
+                isExternalLink
+                href={designerUrl}
+                onClick={() => trackFormClick('designer')}
+                size="large"
+                buttonType="purple"
+                fullWidth
+              >
                 디자이너
               </Button>
             )}
             {developerUrl && (
-              <Button isExternalLink href={developerUrl} size="large" buttonType="primary" fullWidth>
+              <Button
+                isExternalLink
+                href={developerUrl}
+                onClick={() => trackFormClick('developer')}
+                size="large"
+                buttonType="primary"
+                fullWidth
+              >
                 개발자
               </Button>
             )}
