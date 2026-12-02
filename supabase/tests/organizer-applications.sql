@@ -26,6 +26,20 @@ begin
   assert (result->>'successfulSlot')::timestamptz = slot;
   assert public.read_organizer_application_dashboard(actor, source, 2)->'rows' = '[]'::jsonb;
 
+  update public.organizer_application_sync set visible_after = '2026-12-02T15:00:00+09:00'
+  where source_key = source;
+  insert into public.organizer_application_snapshot (source_key, source_row, submitted_at, position)
+    values (source, 3, '2026-12-02T15:00:01+09:00', '개발');
+  result := public.read_organizer_application_dashboard(actor, source, 1);
+  assert result->>'total' = '1';
+  assert result->'positions' = '[{"count":1,"position":"개발"}]';
+  assert result#>>'{rows,0,row}' = '3';
+  assert (select count(*) from public.organizer_application_snapshot where source_key = source) = 2;
+  update public.organizer_application_sync set visible_after = '2026-12-02T15:00:01+09:00'
+  where source_key = source;
+  result := public.read_organizer_application_dashboard(actor, source, 1);
+  assert result->>'total' = '0' and result->'positions' = '[]'::jsonb and result->'rows' = '[]'::jsonb;
+
   insert into public.organizer_application_sync(source_key, attempted_slot, successful_slot, synced_at)
     values (failing_source, slot - interval '1 hour', slot - interval '1 hour', slot - interval '1 hour');
   insert into public.organizer_application_snapshot(source_key, source_row, submitted_at)
