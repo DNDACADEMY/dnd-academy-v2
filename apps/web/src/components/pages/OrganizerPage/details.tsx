@@ -11,6 +11,17 @@ import MbtiBadge from './mbti-badge';
 
 import styles from './index.module.scss';
 
+function isShareImage(value: string) {
+  // Older profiles used this textarea for image URLs.
+  if (!/^(?:https?:\/\/|\/(?!\/))/i.test(value) || /\s/.test(value)) return false;
+  try {
+    const { pathname } = new URL(value, 'https://dnd.ac');
+    return /\.(?:jpe?g|png|webp|avif|gif|svg|bmp|ico)$/i.test(pathname);
+  } catch {
+    return false;
+  }
+}
+
 export default function OrganizerDetails({
   organizer,
   application,
@@ -20,6 +31,10 @@ export default function OrganizerDetails({
   application?: ReactNode;
   preview?: boolean;
 }) {
+  const shares = organizer.questions.whatYouWantToShare.map((share) => share.trim()).filter(Boolean);
+  const shareImages = shares.filter(isShareImage);
+  const shareNotes = shares.filter((share) => !isShareImage(share));
+
   return (
     <div className={styles.organizerMainContents}>
       <aside>
@@ -115,9 +130,17 @@ export default function OrganizerDetails({
             />
           </div>
         )}
-        {organizer.questions.whatYouWantToShare.length > 0 && (
+        {shareNotes.length > 0 && (
+          <div className={styles.organizerDescriptionItem}>
+            <h2>나누고 싶은 이야기</h2>
+            {shareNotes.map((share, index) => (
+              <LinkConverter key={index} elementType="p" text={share} className={styles.organizerAnswer} />
+            ))}
+          </div>
+        )}
+        {shareImages.length > 0 && (
           <div className={styles.shareImageWrapper}>
-            {organizer.questions.whatYouWantToShare.map((share, index) => (
+            {shareImages.map((share, index) => (
               <Image
                 key={share}
                 src={share}

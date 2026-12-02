@@ -166,11 +166,7 @@ export default function SubmissionEditor({ id }: { id: string }) {
     mbti: input.organizerProfile?.mbti,
     details: [
       ...(input.organizerProfile ? organizerProfileDetails(input.organizerProfile) : []),
-      ...(submission.organizerPreview?.shares ?? []).flatMap((body) =>
-        (body.startsWith('/') && !body.startsWith('//')) || safeContentLink('link', body)
-          ? [{ kind: 'share' as const, body }]
-          : [],
-      ),
+      ...(submission.organizerPreview?.shares ?? []).map((body) => ({ kind: 'share' as const, body })),
     ],
     legacyThumbnail: originalOrganizer?.thumbnailId == null ? originalOrganizer?.legacyThumbnail : undefined,
     emoji: (local && field === 'thumbnail') || hasNewOrganizerPhoto ? null : originalOrganizer?.emoji,
