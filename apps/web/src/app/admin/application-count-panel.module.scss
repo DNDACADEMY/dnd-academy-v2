@@ -90,3 +90,275 @@
     font-variant-numeric: tabular-nums;
   }
 }
+
+.historyFilters,
+.period {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.history .period {
+  gap: 4px;
+  padding: 3px;
+  border: 1px solid #cad4e4;
+  border-radius: 10px;
+  background: #f0f4fa;
+
+  button {
+    padding: 6px 12px;
+    border: 1px solid transparent;
+    border-radius: 7px;
+    background: transparent;
+    color: #475570;
+  }
+
+  button[aria-pressed='true'] {
+    border-color: #cad4e4;
+    background: #fff;
+    color: #173f7f;
+    font-weight: 700;
+  }
+}
+
+.chart {
+  --plot-height: clamp(210px, 30vw, 280px);
+
+  margin: 12px 0 0;
+  min-width: 0;
+  padding: clamp(12px, 2.5vw, 24px);
+  border: 1px solid #dce4ef;
+  border-radius: 14px;
+  background: #fff;
+
+  figcaption {
+    color: #17263c;
+    font-size: 1.1rem;
+    font-weight: 750;
+  }
+}
+
+.chartHeader,
+.chartReading {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 8px 14px;
+}
+
+.chartHeader {
+  justify-content: space-between;
+}
+
+.chartReading {
+  color: #536278;
+  font-size: 0.8125rem;
+
+  strong {
+    color: #17263c;
+    font-size: 1rem;
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+.chartFrame {
+  display: grid;
+  grid-template-columns: minmax(3ch, max-content) minmax(0, 1fr);
+  gap: 10px;
+  margin: 24px 0 0;
+}
+
+.chartAxis {
+  display: flex;
+  height: var(--plot-height);
+  flex-direction: column;
+  justify-content: space-between;
+  align-items: end;
+  padding-block: 8px;
+  color: #5b6b80;
+  font-size: 0.75rem;
+  font-variant-numeric: tabular-nums;
+
+  span {
+    line-height: 0;
+  }
+}
+
+.chartScroll {
+  min-width: 0;
+}
+
+.chartColumns {
+  position: relative;
+  display: grid;
+  background: repeating-linear-gradient(to bottom, #e7edf5 0 1px, transparent 1px 25%) 0 8px / 100%
+    calc(var(--plot-height) - 15px) no-repeat;
+}
+
+.chartSlot {
+  position: relative;
+  min-width: 0;
+  text-align: center;
+}
+
+.chart button.chartColumn {
+  position: relative;
+  display: block;
+  width: 100%;
+  height: var(--plot-height);
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: #475570;
+  cursor: crosshair;
+
+  &:focus-visible {
+    outline: 2px solid #244b87;
+    outline-offset: -2px;
+  }
+
+  &:hover:not(:disabled),
+  &[aria-pressed='true'] {
+    background: transparent;
+  }
+
+  &[aria-pressed='true']::before {
+    position: absolute;
+    inset: 8px auto 8px 50%;
+    border-left: 1px dashed #a1b0c4;
+    content: '';
+  }
+}
+
+.chartMarkers {
+  position: absolute;
+  z-index: 2;
+  inset: 8px 0 calc(28px + 8px);
+  pointer-events: none;
+
+  span {
+    position: absolute;
+    left: 50%;
+    width: 10px;
+    height: 10px;
+    border: 2px solid #fff;
+    border-radius: 50%;
+    box-shadow: 0 0 0 1px #dce4ef;
+    transform: translate(-50%, -50%);
+  }
+}
+
+.chartLines {
+  position: absolute;
+  z-index: 1;
+  inset: 0 0 auto;
+  width: 100%;
+  height: var(--plot-height);
+  pointer-events: none;
+}
+
+.chartLegend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  margin-top: 12px;
+}
+
+.chart .chartLegend button {
+  gap: 6px;
+  min-height: 34px;
+  padding: 4px 9px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  color: #394d67;
+  font-size: 0.8125rem;
+  font-weight: 600;
+
+  &[aria-pressed='true'] {
+    background: #f2f6fb;
+  }
+
+  &[aria-pressed='false'] {
+    border-color: #e3eaf3;
+    color: #68778b;
+  }
+
+  &[aria-pressed='false'] .seriesSwatch {
+    opacity: 0.45;
+  }
+}
+
+.seriesSwatch {
+  display: inline-block;
+  flex: 0 0 15px;
+  width: 15px;
+  border-top-width: 3px;
+  border-top-color: currentColor;
+}
+
+.chartTick {
+  display: block;
+  height: 28px;
+  padding-top: 7px;
+  color: #5b6b80;
+  font-size: 0.7rem;
+  white-space: nowrap;
+}
+
+.chartSlot:nth-child(2) .chartTick {
+  text-align: start;
+}
+
+.chartSlot:last-child .chartTick {
+  text-align: end;
+}
+
+.chartValues {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 18px;
+  margin: 8px 0 0;
+  padding-top: 12px;
+  border-top: 1px solid #e9eef5;
+  font-size: 0.8125rem;
+
+  div,
+  dt {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+
+  dt {
+    color: #536278;
+  }
+
+  dd {
+    margin: 0;
+    color: #26364e;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+@media (max-width: 620px) {
+  .chartTick:not([data-small-screen]) {
+    visibility: hidden;
+  }
+
+  .chartTick {
+    font-size: 0.65rem;
+  }
+}
+
+.historyDetails {
+  margin-top: 16px;
+
+  summary {
+    width: fit-content;
+    cursor: pointer;
+    font-weight: 700;
+  }
+}

@@ -38,3 +38,11 @@ export async function readApplicationCounts(actor: string, ordinal: number): Pro
 export function readApplicationCountHistory(actor: string, ordinal: number, day: string) {
   return rpc<ApplicationCountHistoryRow[]>('read_application_count_history', { actor, ordinal, selected_day: day });
 }
+
+export function readApplicationCountDailyHistory(actor: string, ordinal: number, through: string) {
+  return rpc<ApplicationCountHistoryRow[]>('read_application_count_daily_history', {
+    actor,
+    ordinal,
+    through_day: through,
+  });
+}
