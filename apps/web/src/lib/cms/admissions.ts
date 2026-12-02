@@ -1,6 +1,12 @@
 import { z } from 'zod';
 
-import { admissionsRequest, type AdmissionsState } from './admissions-contract';
+import {
+  admissionsRequest,
+  type AdmissionsEventSelection,
+  type AdmissionsSelection,
+  type AdmissionsState,
+  type AdmissionsWriteResult,
+} from './admissions-contract';
 import { blindIndex, encryptIdentity } from './identity';
 import { rpc } from './supabase';
 
@@ -15,6 +21,15 @@ export function readAdmissions(actor: string, eventId?: number, identity?: { nam
     selected_event: eventId ?? null,
     name_hash: indexed?.nameHash ?? null,
     email_hash: indexed?.emailHash ?? null,
+  });
+}
+
+export function readAdmissionsSelection(actor: string, selection: AdmissionsSelection) {
+  return rpc<AdmissionsState['cohorts'] | AdmissionsEventSelection | AdmissionsState['match']>('admissions_selection', {
+    actor,
+    scope: selection.scope,
+    selected_event: selection.scope === 'cohorts' ? null : selection.eventId,
+    selected_applicant: selection.scope === 'result' ? selection.applicantId : null,
   });
 }
 
@@ -38,5 +53,5 @@ export async function writeAdmissions(actor: string, request: z.infer<typeof adm
     }
     input = { eventId: request.eventId, rows };
   }
-  return rpc<{ outcome: string; changed?: number }>('admissions_write', { actor, operation: action, input });
+  return rpc<AdmissionsWriteResult>('admissions_write', { actor, operation: action, input });
 }

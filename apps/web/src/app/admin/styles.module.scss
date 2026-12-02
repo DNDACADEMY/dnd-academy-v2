@@ -481,6 +481,7 @@
   font-size: 0.88rem;
 }
 .status,
+.refreshWarning,
 .error {
   padding: 0.72rem 0.9rem;
   border: 1px solid #b8e6d3;
@@ -489,6 +490,16 @@
   color: #12563f;
   margin-bottom: 1rem !important;
   overflow-wrap: anywhere;
+}
+.refreshWarning {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem 1rem;
+  border-color: #ebd196;
+  background: #fff8e7;
+  color: #624909;
 }
 .error {
   border-color: #f1c6cc;
