@@ -87,3 +87,18 @@ Supabase Cron은 `0 * * * *`에 내부 워커 `/api/internal/admission-applicati
 4. [Cron 등록 SQL](../infra/admission-application-count-snapshots.sql)을 해당 Supabase 프로젝트에 적용한다.
 
 과거 집계는 접수 현황에서 한국시간 날짜별로 조회한다. `20261201000200_application_count_history.sql`은 관측 출처와 조회에 필요한 DB 함수를 추가한다. 이전 응답의 일회 이관은 운영 SQL로 수행하고, 관리자 화면은 저장된 기록을 읽는다.
+
+### 관리자 접수 현황 GA4 연결
+
+접수 현황의 모집 유입 영역은 모집 설정에 연결된 기수의 GA4 데이터를 보여 준다. GA4 보고서와 기존 Supabase 접수 집계는 각각 조회한다. 폼 이동률은 `application_form_click`이 한 번 이상 발생한 세션의 비율이고, 디자이너·개발자 폼 클릭 수에는 같은 세션의 반복 클릭도 포함된다. 직군별 접수 건수는 Google Forms 기준이다.
+
+1. 운영 웹 스트림의 시간대를 설정하는 GA4 속성에서 보고 시간대로 `Asia/Seoul`을 사용한다. 해당 속성에서 웹 스트림의 향상된 측정 → 페이지 조회 → 브라우저 기록 변경 기반 페이지 변경을 끈다. 웹이 첫 접속과 내부 경로 변경 시 각각 페이지뷰를 전송한다.
+2. `application_form_click`을 핵심 이벤트로 등록한다. 이벤트 범위 맞춤 측정기준은 이벤트 매개변수 `form_type`과 `recruitment_cohort`를 등록한다. `button_placement`는 버튼별 분석이 필요할 때 이벤트 범위 측정기준으로 등록한다.
+3. Google Cloud에서 Google Analytics Data API를 활성화하고, 서버의 `GOOGLE_CLIENT_EMAIL` 서비스 계정에 대상 GA4 속성 뷰어 권한을 부여한다. 기존 서버 변수 `GOOGLE_PRIVATE_KEY`를 사용한다.
+4. 서버 환경 변수 `DND_GA4_PROPERTY_ID`에는 숫자 속성 ID, `DND_GA4_RECRUITMENT_TRACKING_START_DATE`에는 위 설정과 이벤트 수집이 시작된 KST 날짜를 `YYYY-MM-DD`로 설정한다. 공개 수집에는 `NEXT_PUBLIC_GA_MEASUREMENT_ID`를 사용한다. 프리뷰 이벤트는 운영 측정 ID와 별도인 테스트 스트림에서 확인한다.
+5. 모집 기간에 메인에서 프로젝트로 새로고침 없이 이동하고 두 폼 링크를 클릭한다. GA4 DebugView에서 공개 경로당 페이지뷰 한 건과 실제 링크 클릭당 폼 이벤트 한 건을 확인한다. 모집 담당 계정으로 관리자 접수 현황의 GA4 지표를 대조한다.
+
+GA4 보고서는 KST 날짜 단위로 모집 일정과 측정 가능 기간이 겹치는 범위를 조회한다. 모집 첫날이나 마지막 날 중 모집 시간 밖의 세션도 포함될 수 있다. GA4 데이터 처리에는 시간이 걸리고, 서버 보고서 결과는 15분간 캐시된다. 운영 사이트 세션 기준으로 표시하며 홍보 링크의 `utm_source`가 유입 출처에 반영된다. 프리뷰 호스트의 트래픽은 운영 보고서에 포함되지 않는다.
+
+- [GA4 내부 페이지 이동 측정](https://developers.google.com/analytics/devguides/collection/ga4/single-page-applications)
+- [GA4 Data API](https://developers.google.com/analytics/devguides/reporting/data/v1)

@@ -15,14 +15,15 @@ import {
   NEXT_FLAG,
 } from '@/lib/constants';
 
-import ApplyModal from '../ApplyModal';
+import ApplyModal, { type ApplyButtonPlacement } from '../ApplyModal';
 
 type Props = {
   children?: ReactElement<ButtonProps>;
   eventStatus: EventStatus;
+  placement: ApplyButtonPlacement;
 };
 
-function ApplyNotifyButtonGroup({ children: child, eventStatus }: Props) {
+function ApplyNotifyButtonGroup({ children: child, eventStatus, placement }: Props) {
   const recruitment = useRecruitment();
   const isMounted = useIsMounted();
   const { applicationStartDateTime, applicationEndDateTime } = eventStatus;
@@ -70,6 +71,7 @@ function ApplyNotifyButtonGroup({ children: child, eventStatus }: Props) {
 
   return (
     <ApplyModal
+      placement={placement}
       cohort={configured?.settings.cohort ?? CURRENT_FLAG}
       designerUrl={configured ? configured.settings.designerUrl : DESIGNER_APPLICATION_LINK}
       developerUrl={configured ? configured.settings.developerUrl : DEVELOPER_APPLICATION_LINK}

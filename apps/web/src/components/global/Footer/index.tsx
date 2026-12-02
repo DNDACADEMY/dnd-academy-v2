@@ -69,7 +69,7 @@ function Footer() {
               DND활동 정책
             </ExternalLink>
           </div>
-          <ApplyNotifyButtonGroup eventStatus={eventStatus}>
+          <ApplyNotifyButtonGroup eventStatus={eventStatus} placement="footer">
             <Button buttonType="primary" />
           </ApplyNotifyButtonGroup>
         </div>

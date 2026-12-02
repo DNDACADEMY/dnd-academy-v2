@@ -18,9 +18,11 @@ it('reads persisted counts hourly and clears displayed results if permission is 
     .mockResolvedValueOnce(counts(1))
     .mockResolvedValueOnce(counts(2))
     .mockResolvedValueOnce(new Response(null, { status: 403 }));
-  const request = vi.fn<typeof fetch>((url, init) =>
-    String(url).includes('day=') ? Promise.resolve(Response.json([])) : latest(url, init),
-  );
+  const request = vi.fn<typeof fetch>((url, init) => {
+    if (String(url).includes('/analytics?')) return Promise.resolve(Response.json({ status: 'unconfigured' }));
+    if (String(url).includes('day=')) return Promise.resolve(Response.json([]));
+    return latest(url, init);
+  });
   vi.stubGlobal('fetch', request);
   try {
     const { unmount } = render(<ApplicationCountPanel cohorts={[{ id: 42, ordinal: 16 }]} current={16} />);
@@ -57,6 +59,20 @@ it('shows stored hourly history for a selected Korean date with no backfill cont
     },
   };
   const request = vi.fn<typeof fetch>((url) => {
+    if (String(url).includes('/analytics?')) {
+      return Promise.resolve(
+        Response.json({
+          status: 'available',
+          startDate: '2026-11-16',
+          endDate: '2026-12-01',
+          sessions: 120,
+          formClickRate: 0.125,
+          forms: { designer: 8, developer: 9 },
+          sources: [{ source: 'instagram', sessions: 80 }],
+          partial: false,
+        }),
+      );
+    }
     if (String(url).includes('day=2026-12-01'))
       return Promise.resolve(
         Response.json([
@@ -70,6 +86,8 @@ it('shows stored hourly history for a selected Korean date with no backfill cont
   try {
     render(<ApplicationCountPanel cohorts={[{ id: 42, ordinal: 16 }]} current={16} />);
     expect(await screen.findByText('시트 복원')).toBeVisible();
+    expect(await screen.findByText('12.5%')).toBeVisible();
+    expect(screen.getByText('instagram')).toBeVisible();
     expect(screen.getByRole('rowheader', { name: '00:00' })).toBeVisible();
     expect(screen.queryByText('과거 집계 채우기')).not.toBeInTheDocument();
     fireEvent.change(screen.getByLabelText('조회 날짜 (KST)'), { target: { value: '2026-11-30' } });
