@@ -1,27 +1,17 @@
 import { PageTitle } from '@dnd-academy/ui';
-import { Metadata } from 'next';
 
 import ShareAlarmSection from '@/components/organisms/ShareAlarmSection';
 import OrganizersPage from '@/components/pages/OrganizersPage';
 import { filterActiveOrganizers, getOrganizerCount, getOrganizerDirectory } from '@/lib/apis/organizer';
-import METADATA from '@/lib/constants/metadata';
-import { PUBLIC_ORIGIN } from '@/lib/constants/origin';
+import { publicPageMetadata } from '@/lib/constants/metadata';
 
 const title = '운영진 - DND';
 
-export const metadata: Metadata = {
-  metadataBase: METADATA.metadataBase,
+export const metadata = publicPageMetadata(
+  '/organizers',
   title,
-  openGraph: {
-    title,
-    url: `${PUBLIC_ORIGIN}/organizers`,
-    images: METADATA.images,
-  },
-  twitter: {
-    title,
-    images: METADATA.images,
-  },
-};
+  'DND의 개발·디자인·마케팅·운영 멤버와 DND에 도움을 주신 분들을 소개합니다. 프로필에서 활동과 경험을 확인할 수 있습니다.',
+);
 
 type SearchParams = {
   position: string | undefined;

@@ -4,3 +4,44 @@
   gap: 16px;
   width: 100%;
 }
+
+.item {
+  border-radius: 4px;
+  overflow: hidden;
+}
+
+.question {
+  padding: 24px;
+  cursor: pointer;
+  background-color: color('gray08');
+
+  @include text('H6/Bold', 'bgprimary');
+
+  @include xs {
+    @include text('body2/Bold', 'bgprimary');
+  }
+
+  &:focus-visible {
+    outline: 2px solid color('primary');
+    outline-offset: -2px;
+  }
+}
+
+.item[open] .question {
+  background-color: color('white');
+
+  @include text-color('bgsecondary');
+}
+
+.answer {
+  margin: 0;
+  padding: 24px;
+  white-space: pre-line;
+  background-color: color('gray02');
+
+  @include text('H6/Regular', 'bgsecondary');
+
+  @include xs {
+    @include text('body2/Regular', 'bgsecondary');
+  }
+}

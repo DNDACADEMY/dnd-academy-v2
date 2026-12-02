@@ -12,10 +12,12 @@ import EventStatus from '@/components/organisms/EventStatus';
 import FAQSection from '@/components/organisms/FAQSection';
 import PassboardButton from '@/components/organisms/PassboardButton';
 import ProjectsSlider from '@/components/organisms/ProjectsSlider';
+import RecruitmentSchedule from '@/components/organisms/RecruitmentSchedule';
 import ShareAlarmSection from '@/components/organisms/ShareAlarmSection';
 import SponsorSection from '@/components/organisms/SponsorSection';
 import { RightArrowIcon } from '@/lib/assets/icons';
 import type { HomePresentation } from '@/lib/cms/home';
+import type { PublicRecruitment } from '@/lib/cms/recruitment-contract';
 import { isChristmasTheme } from '@/utils';
 
 import styles from './index.module.scss';
@@ -26,9 +28,10 @@ type Props = {
   eventStatus: Event;
   faqItems: FAQ[];
   content?: HomePresentation;
+  recruitment?: PublicRecruitment | null;
 };
 
-function HomePage({ tab, applicantTotalCount, eventStatus, faqItems, content }: Props) {
+function HomePage({ tab, applicantTotalCount, eventStatus, faqItems, content, recruitment }: Props) {
   const isChristmas = isChristmasTheme();
 
   return (
@@ -55,6 +58,9 @@ function HomePage({ tab, applicantTotalCount, eventStatus, faqItems, content }: 
               <strong>IT비영리단체</strong>
               입니다.
             </div>
+            {recruitment !== undefined && (
+              <RecruitmentSchedule recruitment={recruitment} eventStatus={eventStatus} className={styles.schedule} />
+            )}
             {['ONGOING', 'HOT'].includes(eventStatus.status) && (
               <div className={styles.counter}>
                 오늘까지&nbsp;
