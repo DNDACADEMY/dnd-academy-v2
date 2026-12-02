@@ -47,7 +47,7 @@ async function OrganizerPage({ organizer }: Props) {
         <OrganizerDetails
           organizer={organizer}
           application={
-            <ApplyNotifyButtonGroup eventStatus={eventStatus}>
+            <ApplyNotifyButtonGroup eventStatus={eventStatus} placement="organizers_hero">
               <Button isAnimated={false} className={styles.applyButton}>
                 <RightArrowIcon className={styles.arrowIcon} width={20} height={20} />
               </Button>
