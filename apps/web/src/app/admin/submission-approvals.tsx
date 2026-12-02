@@ -3,9 +3,11 @@
 import { useEffect, useState } from 'react';
 
 import SubmissionPreview from '@/components/pages/SubmissionPreview';
-import type { ContentInput, MediaItem } from '@/lib/cms/content-contract';
+import type { MediaItem } from '@/lib/cms/content-contract';
 import {
+  type ApprovalReview,
   organizerProfileLabels,
+  type SubmissionReview,
   type Submission,
   type SubmissionJob,
   type SubmissionLink,
@@ -14,19 +16,15 @@ import {
   type SubmissionWorkspace,
 } from '@/lib/cms/submission-contract';
 
-import { adminRequest } from './admin-request';
+import { AdminRequestError, adminRequest } from './admin-request';
 import { type ApprovalOverview, publicPath, SubmissionFeedback, useSubmissionActions } from './submission-workspace';
 
 import adminStyles from './styles.module.scss';
 import styles from './submissions.module.scss';
 
-type Changes = {
-  submission: Submission;
-  draft: ContentInput;
-  media: MediaItem[];
-  changes: { field: string; before: unknown; after: unknown }[];
-};
-type Approval = { jobId?: string; conflicts?: { id: string; field: string }[]; confirmation?: string };
+type Changes = SubmissionReview & { media: MediaItem[] };
+type ReviewedGroup = { key: string; linkIds: string[]; proposal: ApprovalReview };
+
 const labels: Record<string, string> = {
   ...organizerProfileLabels,
   name: '이름',
@@ -48,6 +46,41 @@ function describe(field: string, value: unknown) {
   return typeof value === 'string' ? value : '';
 }
 
+function reviewDetails(review: SubmissionReview, media: Map<string, string>) {
+  return (
+    <>
+      <details>
+        <summary>게시 화면 미리보기</summary>
+        <div
+          className={styles.preview}
+          onClickCapture={(event) => {
+            if (event.target instanceof Element && event.target.closest('a')) event.preventDefault();
+          }}
+        >
+          <SubmissionPreview submission={review.submission} draft={review.draft} media={media} />
+        </div>
+      </details>
+      {review.changes.length ? (
+        <dl className={styles.changes}>
+          {review.changes.map(({ field, before, after }) => (
+            <div key={field}>
+              <dt>{labels[field] ?? field}</dt>
+              <dd>
+                <span>현재</span> {describe(field, before) || '비어 있음'}
+              </dd>
+              <dd>
+                <span>게시 예정</span> {describe(field, after) || '비어 있음'}
+              </dd>
+            </div>
+          ))}
+        </dl>
+      ) : (
+        <p>공개 내용과 달라진 필드가 없습니다.</p>
+      )}
+    </>
+  );
+}
+
 export default function SubmissionApprovals({
   workspace,
   overview,
@@ -63,7 +96,8 @@ export default function SubmissionApprovals({
   const { pending, readyTeams, organizers, readyCount, processing } = overview;
   const cohort = workspace.cohorts.find(({ id }) => id === workspace.cohortId);
   const [details, setDetails] = useState<Record<string, Changes>>({});
-  const [conflict, setConflict] = useState<{ ids: string[]; confirmation: string; fields: string[] }>();
+  const [reviewedGroup, setReviewedGroup] = useState<ReviewedGroup>();
+  const [acceptConflicts, setAcceptConflicts] = useState(false);
   const [published, setPublished] = useState<{ kind: Submission['kind']; id: number }[]>([]);
   const [watchedJob, setWatchedJob] = useState<string>();
   const [jobProgress, setJobProgress] = useState<{ id: string; state: SubmissionJob['state'] }>();
@@ -103,33 +137,82 @@ export default function SubmissionApprovals({
       window.clearTimeout(timeout);
     };
   }, [jobToWatch, router, setNotice]);
-  async function approve(ids: string[], confirmation?: string) {
-    await run(async () => {
+  function openApproval(key: string, linkIds: string[]) {
+    setReviewedGroup(undefined);
+    setAcceptConflicts(false);
+    void run(async () => {
+      const proposal = await adminRequest<ApprovalReview>('submissions', { action: 'reviewApproval', linkIds });
+      setReviewedGroup({ key, linkIds, proposal });
+    });
+  }
+
+  function approve(group: ReviewedGroup) {
+    void run(async () => {
       try {
-        const result = await adminRequest<Approval>('submissions', {
+        const { jobId } = await adminRequest<{ jobId: string }>('submissions', {
           action: 'approve',
-          linkIds: ids,
-          acceptConflicts: confirmation,
+          linkIds: group.linkIds,
+          reviewedFingerprint: group.proposal.fingerprint,
+          acceptConflicts,
         });
-        if (result.conflicts?.length && result.confirmation) {
-          setConflict({
-            ids,
-            confirmation: result.confirmation,
-            fields: [...new Set(result.conflicts.map(({ field }) => labels[field] ?? field))],
-          });
-          return;
-        }
-        setConflict(undefined);
-        if (result.jobId) {
-          setPublished([]);
-          setWatchedJob(result.jobId);
-          setNotice('게시를 예약했습니다. 이 화면을 닫아도 게시가 진행됩니다.');
-        }
-      } finally {
+        setReviewedGroup(undefined);
+        setPublished([]);
+        setWatchedJob(jobId);
+        setNotice('게시를 예약했습니다. 이 화면을 닫아도 게시가 진행됩니다.');
         router.refresh();
+      } catch (error) {
+        if (error instanceof AdminRequestError && error.code === 'REVIEW_REQUIRED') {
+          setReviewedGroup(undefined);
+          router.refresh();
+        }
+        throw error;
       }
     });
   }
+
+  function approvalReview(key: string) {
+    if (reviewedGroup?.key !== key) return null;
+    const { proposal } = reviewedGroup;
+    const media = new Map(proposal.media.map(({ id, url }) => [id, url]));
+    const conflicts = new Set(proposal.conflicts.map(({ field }) => labels[field] ?? field));
+    return (
+      <section className={styles.box} aria-label="승인 전 게시안 검토">
+        <h3>승인 전 게시안 검토</h3>
+        <ul>
+          {proposal.reviews.map((review) => (
+            <li key={review.submission.id} className={styles.reviewRow}>
+              <strong>{review.submission.label}</strong>
+              {reviewDetails(review, media)}
+            </li>
+          ))}
+        </ul>
+        {conflicts.size > 0 && (
+          <label className={styles.warning}>
+            <input
+              type="checkbox"
+              checked={acceptConflicts}
+              onChange={(event) => setAcceptConflicts(event.target.checked)}
+            />
+            충돌한 필드에 제출안의 값을 적용합니다. {Array.from(conflicts).join(', ')}
+          </label>
+        )}
+        <div className={styles.row}>
+          <button
+            type="button"
+            className={adminStyles.primary}
+            disabled={busy || (conflicts.size > 0 && !acceptConflicts)}
+            onClick={() => approve(reviewedGroup)}
+          >
+            확인한 {proposal.reviews.length}건 승인 및 게시
+          </button>
+          <button type="button" disabled={busy} onClick={() => setReviewedGroup(undefined)}>
+            검토 닫기
+          </button>
+        </div>
+      </section>
+    );
+  }
+
   function showReview(row: SubmissionLink) {
     const review = details[row.id];
     return (
@@ -168,41 +251,7 @@ export default function SubmissionApprovals({
             반려
           </button>
         </div>
-        {review && (
-          <details>
-            <summary>게시 화면 미리보기</summary>
-            <div
-              className={styles.preview}
-              onClickCapture={(event) => {
-                if (event.target instanceof Element && event.target.closest('a')) event.preventDefault();
-              }}
-            >
-              <SubmissionPreview
-                submission={review.submission}
-                draft={review.draft}
-                media={new Map(review.media.map(({ id, url }) => [id, url]))}
-              />
-            </div>
-          </details>
-        )}
-        {review &&
-          (review.changes.length ? (
-            <dl className={styles.changes}>
-              {review.changes.map(({ field, before, after }) => (
-                <div key={field}>
-                  <dt>{labels[field] ?? field}</dt>
-                  <dd>
-                    <span>현재</span> {describe(field, before) || '비어 있음'}
-                  </dd>
-                  <dd>
-                    <span>게시 예정</span> {describe(field, after) || '비어 있음'}
-                  </dd>
-                </div>
-              ))}
-            </dl>
-          ) : (
-            <p>공개 내용과 달라진 필드가 없습니다.</p>
-          ))}
+        {review && reviewDetails(review, new Map(review.media.map(({ id, url }) => [id, url])))}
       </li>
     );
   }
@@ -247,26 +296,6 @@ export default function SubmissionApprovals({
           </dd>
         </div>
       </dl>
-      {conflict && (
-        <div className={styles.box}>
-          <p role="alert" className={styles.warning}>
-            같은 필드에 변경이 겹쳤습니다. {conflict.fields.join(', ')}
-          </p>
-          <div className={styles.row}>
-            <button
-              type="button"
-              className={adminStyles.primary}
-              disabled={busy}
-              onClick={() => void approve(conflict.ids, conflict.confirmation)}
-            >
-              확인한 제출안으로 승인
-            </button>
-            <button type="button" onClick={() => setConflict(undefined)}>
-              닫기
-            </button>
-          </div>
-        </div>
-      )}
       {pending.length === 0 && (
         <div className={styles.empty}>
           <h2>검토할 제출안이 없습니다</h2>
@@ -293,9 +322,14 @@ export default function SubmissionApprovals({
                 type="button"
                 className={adminStyles.primary}
                 disabled={busy}
-                onClick={() => void approve(rows.map(({ id }) => id))}
+                onClick={() =>
+                  openApproval(
+                    owner.id,
+                    rows.map(({ id }) => id),
+                  )
+                }
               >
-                {rows.length}건 승인 및 게시
+                {rows.length}건 검토 및 승인
               </button>
             ) : (
               <span className={styles.pill} data-state="expired">
@@ -304,6 +338,7 @@ export default function SubmissionApprovals({
             )}
           </header>
           {!ready && <p className={styles.muted}>프로젝트가 제출되면 후기를 함께 게시할 수 있습니다.</p>}
+          {approvalReview(owner.id)}
           <ul>{rows.map(showReview)}</ul>
         </article>
       ))}
@@ -317,11 +352,12 @@ export default function SubmissionApprovals({
               type="button"
               className={adminStyles.primary}
               disabled={busy}
-              onClick={() => void approve([row.id])}
+              onClick={() => openApproval(row.id, [row.id])}
             >
-              승인 및 게시
+              검토 및 승인
             </button>
           </header>
+          {approvalReview(row.id)}
           <ul>{showReview(row)}</ul>
         </article>
       ))}

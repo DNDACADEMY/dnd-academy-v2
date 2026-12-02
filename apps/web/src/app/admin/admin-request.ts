@@ -1,3 +1,12 @@
+export class AdminRequestError extends Error {
+  constructor(
+    message: string,
+    readonly code?: string,
+  ) {
+    super(message);
+  }
+}
+
 export async function adminRequest<T>(
   resource:
     | 'admissions'
@@ -21,9 +30,10 @@ export async function adminRequest<T>(
   });
   const data = await response.json().catch(() => null);
   if (!response.ok)
-    throw new Error(
+    throw new AdminRequestError(
       data?.message ??
         (response.status === 409 ? '중복된 행 또는 직군 충돌이 있습니다.' : '요청을 처리하지 못했습니다.'),
+      data?.code,
     );
   return data as T;
 }

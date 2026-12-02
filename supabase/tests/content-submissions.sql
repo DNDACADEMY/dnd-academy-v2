@@ -17,6 +17,7 @@ declare
   job uuid;
   worker uuid := gen_random_uuid();
   recovery uuid := gen_random_uuid();
+  expected_versions jsonb;
   fingerprint text := repeat('f',64);
   deadline timestamptz := clock_timestamp() + interval '3 days';
   project_hash text := repeat('a',64);
@@ -92,7 +93,23 @@ begin
   end;
 
   assert jsonb_array_length(public.admin_submission_review(editor,array[project_link,review_link]))=2;
-  job := public.queue_submission_publication(editor,array[project_link,review_link],fingerprint);
+  select jsonb_object_agg(r->'submission'->>'id', jsonb_build_array(
+    r->'current'->'revisionId', r->'editor'->'revisionId', r->'editor'->'editNumber'
+  )) into expected_versions from jsonb_array_elements(public.admin_submission_review(editor,array[project_link,review_link])) r;
+  begin
+    perform public.queue_reviewed_submission_publication(editor,team,array[project_link],fingerprint,expected_versions);
+    raise exception 'a reviewed group missing a newly submitted link was queued';
+  exception when serialization_failure then null;
+  end;
+  assert not exists (select 1 from public.submission_publication_links where link_id=project_link);
+  begin
+    perform public.queue_reviewed_submission_publication(editor,team,array[project_link,review_link],fingerprint,'{}');
+    raise exception 'outdated content versions were queued';
+  exception when serialization_failure then null;
+  end;
+  assert not exists (select 1 from public.submission_publication_links where link_id=project_link);
+  job := public.queue_reviewed_submission_publication(editor,team,array[project_link,review_link],fingerprint,expected_versions);
+  assert public.queue_reviewed_submission_publication(editor,team,array[review_link,project_link],fingerprint,expected_versions)=job;
   assert public.queue_submission_publication(editor,array[review_link,project_link],fingerprint)=job;
   assert public.claim_submission_publication(job,worker)->>'actor'=editor::text;
   assert not (public.claim_submission_publication(job,recovery) ? 'actor');

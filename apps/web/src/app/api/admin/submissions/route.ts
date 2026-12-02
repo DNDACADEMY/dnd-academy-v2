@@ -1,10 +1,16 @@
 import { canAdmin } from '@/lib/cms/permissions';
-import { inspectSubmission } from '@/lib/cms/submission-approval';
+import { inspectSubmission, reviewApproval } from '@/lib/cms/submission-approval';
 import { grantRequest } from '@/lib/cms/submission-contract';
 import { lookupSubmissionContent, submissionError, submissionHeaders, submissionsEnabled } from '@/lib/cms/submissions';
+import { DatabaseError } from '@/lib/cms/supabase';
 
 import { manageSubmissionLink } from './link-actions';
-import { approveAndDispatch, readSubmissionPublication, rejectSubmission } from './review-actions';
+import {
+  approveAndDispatch,
+  readSubmissionPublication,
+  redispatchSubmissionPublication,
+  rejectSubmission,
+} from './review-actions';
 
 export const maxDuration = 60;
 
@@ -29,14 +35,25 @@ export async function POST(request: Request) {
       case 'reject':
         return Response.json(await rejectSubmission(actor, input.linkId), options);
       case 'publicationStatus':
+        return Response.json(await readSubmissionPublication(actor, input.jobId), options);
       case 'dispatchPublication':
-        return Response.json(
-          await readSubmissionPublication(actor, input.jobId, input.action === 'dispatchPublication'),
-          options,
-        );
+        return Response.json(await redispatchSubmissionPublication(actor, input.jobId), options);
+      case 'reviewApproval':
+        return Response.json(await reviewApproval(actor, input.linkIds), options);
       case 'approve': {
-        const approval = await approveAndDispatch(actor, input.linkIds, input.acceptConflicts);
-        return Response.json(approval, { ...options, status: approval.jobId ? 202 : 200 });
+        if (!input.reviewedFingerprint) return reviewRequired(submissionHeaders);
+        try {
+          const approval = await approveAndDispatch(
+            actor,
+            input.linkIds,
+            input.reviewedFingerprint,
+            input.acceptConflicts === true,
+          );
+          return Response.json(approval, { ...options, status: 202 });
+        } catch (error) {
+          if (error instanceof DatabaseError && error.code === '40001') return reviewRequired(submissionHeaders);
+          throw error;
+        }
       }
       case 'lookup':
         return Response.json(await lookupSubmissionContent(actor, input), options);
@@ -50,4 +67,11 @@ export async function POST(request: Request) {
   } catch (error) {
     return submissionError(error);
   }
+}
+
+function reviewRequired(headers: HeadersInit) {
+  return Response.json(
+    { code: 'REVIEW_REQUIRED', message: '검토한 게시안과 현재 상태가 다릅니다. 변경 사항을 다시 확인해 주세요.' },
+    { status: 409, headers },
+  );
 }
