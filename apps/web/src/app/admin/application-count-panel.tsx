@@ -11,6 +11,7 @@ import {
 } from '@/lib/cms/application-count-contract';
 
 import { ApplicationCountHistory } from './application-count-history';
+import { RecruitmentAnalyticsPanel } from './recruitment-analytics-panel';
 
 import styles from './application-count-panel.module.scss';
 import adminStyles from './styles.module.scss';
@@ -56,6 +57,7 @@ export function ApplicationCountPanel({ cohorts, current }: { cohorts: Cohort[];
 function Counts({ ordinal }: { ordinal: number }) {
   const [data, setData] = useState<ApplicationCounts>();
   const [error, setError] = useState('');
+  const [permissionDenied, setPermissionDenied] = useState(false);
   const [busy, setBusy] = useState(true);
   const [refresh, setRefresh] = useState(0);
 
@@ -73,6 +75,7 @@ function Counts({ ordinal }: { ordinal: number }) {
         if (!response.ok) {
           if (response.status === 403) {
             setData(undefined);
+            setPermissionDenied(true);
             setError('모집 담당 권한이 필요합니다.');
             return;
           }
@@ -81,6 +84,7 @@ function Counts({ ordinal }: { ordinal: number }) {
         const result: ApplicationCounts = await response.json();
         if (!controller.signal.aborted) {
           setData(result);
+          setPermissionDenied(false);
           setError('');
         }
       } catch {
@@ -173,6 +177,7 @@ function Counts({ ordinal }: { ordinal: number }) {
         )}
       </p>
       {data?.hourAt && <ApplicationCountHistory ordinal={ordinal} latestHour={data.hourAt} refresh={refresh} />}
+      {!permissionDenied && <RecruitmentAnalyticsPanel ordinal={ordinal} />}
     </>
   );
 }

@@ -18,9 +18,12 @@ it('reads persisted counts hourly and clears displayed results if permission is 
     .mockResolvedValueOnce(counts(1))
     .mockResolvedValueOnce(counts(2))
     .mockResolvedValueOnce(new Response(null, { status: 403 }));
-  const request = vi.fn<typeof fetch>((url, init) =>
-    /[?&](day|through)=/.test(String(url)) ? Promise.resolve(Response.json([])) : latest(url, init),
-  );
+  const request = vi.fn<typeof fetch>((url, init) => {
+    const path = String(url);
+    if (path.includes('/analytics?')) return Promise.resolve(Response.json({ status: 'unconfigured' }));
+    if (/[?&](day|through)=/.test(path)) return Promise.resolve(Response.json([]));
+    return latest(url, init);
+  });
   vi.stubGlobal('fetch', request);
   try {
     const { unmount } = render(<ApplicationCountPanel cohorts={[{ id: 42, ordinal: 16 }]} current={16} />);
@@ -64,6 +67,20 @@ it('shows a daily chart first and loads the hourly graph and detailed table for 
   ];
   const request = vi.fn<typeof fetch>((url) => {
     const path = String(url);
+    if (path.includes('/analytics?')) {
+      return Promise.resolve(
+        Response.json({
+          status: 'available',
+          startDate: '2026-11-16',
+          endDate: '2026-12-01',
+          sessions: 120,
+          formClickRate: 0.125,
+          forms: { designer: 8, developer: 9 },
+          sources: [{ source: 'instagram', sessions: 80 }],
+          partial: false,
+        }),
+      );
+    }
     if (path.includes('through='))
       return Promise.resolve(
         Response.json([
@@ -79,6 +96,8 @@ it('shows a daily chart first and loads the hourly graph and detailed table for 
   try {
     render(<ApplicationCountPanel cohorts={[{ id: 42, ordinal: 16 }]} current={16} />);
     expect(await screen.findByRole('figure', { name: '일별 누적 접수' })).toBeVisible();
+    expect(await screen.findByText('12.5%')).toBeVisible();
+    expect(screen.getByText('instagram')).toBeVisible();
     const designer = screen.getByRole('button', { name: '디자이너' });
     const backend = screen.getByRole('button', { name: '백엔드' });
     expect(designer).toHaveAttribute('aria-pressed', 'true');
