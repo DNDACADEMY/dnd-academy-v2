@@ -270,6 +270,7 @@ export async function approveSubmissions(actor: string, ids: string[], reviewed:
     selected_team: team,
     link_ids: ids,
     fingerprint: confirmation,
+    // The RPC compares the live revision, submitted revision, and edit number under lock.
     expected_versions: Object.fromEntries(
       items.map(({ linkId, expectedLive, expectedRevision, expectedEdit }) => [
         linkId,
