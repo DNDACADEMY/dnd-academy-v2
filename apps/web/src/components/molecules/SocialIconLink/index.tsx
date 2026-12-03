@@ -20,6 +20,8 @@ import {
   YoutubeLogo,
 } from '@/lib/assets/logos';
 
+import { normalizeSocialLink } from './normalize-link';
+
 import styles from './index.module.scss';
 
 type Props = {
@@ -60,8 +62,11 @@ function SocialIconLink({ link, type, className, theme = 'dark' }: Props) {
     return <Logo className={logoClassName} aria-label={label} />;
   }
 
+  const href = normalizeSocialLink(link, type);
+  if (!href) return null;
+
   return (
-    <ExternalLink href={link} className={className} aria-label={label}>
+    <ExternalLink href={href} className={className} aria-label={label}>
       <Logo className={logoClassName} aria-hidden="true" />
     </ExternalLink>
   );
