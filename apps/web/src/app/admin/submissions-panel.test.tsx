@@ -1,7 +1,12 @@
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import type { SubmissionLink, SubmissionWorkspace } from '@/lib/cms/submission-contract';
+import {
+  resolveSubmissionView,
+  type SubmissionApprovalsWorkspace,
+  type SubmissionLink,
+  type SubmissionTeamsWorkspace,
+} from '@/lib/cms/submission-contract';
 
 import { AdminRequestError, adminRequest } from './admin-request';
 import SubmissionsPanel from './submissions-panel';
@@ -33,8 +38,9 @@ const submitted: SubmissionLink = {
   publishedId: null,
 };
 
-function workspace(): SubmissionWorkspace {
+function teamWorkspace(): SubmissionTeamsWorkspace {
   return {
+    view: 'teams',
     cohortId: 1,
     cohorts: [
       { id: 1, ordinal: 16 },
@@ -51,6 +57,18 @@ function workspace(): SubmissionWorkspace {
       { id: 'team-3', number: 3, projectId: 1, members: [] },
     ],
     links: [submitted],
+    waitingCount: 1,
+  };
+}
+
+function approvalWorkspace(): SubmissionApprovalsWorkspace {
+  const { cohortId, cohorts, teams, links } = teamWorkspace();
+  return {
+    view: 'approvals',
+    cohortId,
+    cohorts,
+    teams: teams.map(({ id, number, projectId }) => ({ id, number, projectId })),
+    links,
     jobs: [],
   };
 }
@@ -72,7 +90,7 @@ describe('submission workspace', () => {
   });
 
   it('explains why reviews are waiting and removes already processing submissions from the approval list', () => {
-    const data = workspace();
+    const data = approvalWorkspace();
     const { rerender } = render(<SubmissionsPanel workspace={data} />);
     expect(screen.getByText('프로젝트가 제출되면 후기를 함께 게시할 수 있습니다.')).toBeVisible();
     expect(screen.queryByRole('button', { name: /승인 및 게시/ })).not.toBeInTheDocument();
@@ -92,7 +110,7 @@ describe('submission workspace', () => {
   });
 
   it('reviews the team once, gates conflicts, and closes a stale proposal without retrying approval', async () => {
-    const data = workspace();
+    const data = approvalWorkspace();
     data.teams[0].projectId = 0;
     const fingerprint = 'a'.repeat(64);
     vi.mocked(adminRequest)
@@ -130,7 +148,7 @@ describe('submission workspace', () => {
 
   it('keeps the team view across cohort selection and blocks issuing to the wrong connected project', () => {
     setView('teams');
-    render(<SubmissionsPanel workspace={workspace()} target={{ id: 0, name: '기존 프로젝트', kind: 'project' }} />);
+    render(<SubmissionsPanel workspace={teamWorkspace()} target={{ id: 0, name: '기존 프로젝트', kind: 'project' }} />);
     expect(screen.getByRole('heading', { name: '2조 작성 링크 발급' })).toBeVisible();
     fireEvent.click(screen.getByRole('button', { name: /3조/ }));
     expect(screen.getByRole('button', { name: '링크 발급' })).toBeDisabled();
@@ -140,19 +158,28 @@ describe('submission workspace', () => {
 
   it('isolates organizer links from team operations and issues an organizer link with the selected deadline', async () => {
     setView('organizers');
-    const data = workspace();
-    data.links.push({ ...submitted, id: 'organizer-1', label: '운영진 기존 링크', kind: 'organizer', teamId: null });
+    const organizerLink: SubmissionLink = {
+      ...submitted,
+      id: 'organizer-1',
+      label: '운영진 기존 링크',
+      kind: 'organizer',
+      teamId: null,
+      memberId: null,
+    };
     vi.mocked(adminRequest).mockResolvedValue({
       id: 'organizer-2',
       label: '운영진 신규 링크',
       kind: 'organizer',
       path: '/submit-content/example#fixture',
     });
-    render(<SubmissionsPanel workspace={data} />);
+    render(
+      <SubmissionsPanel workspace={{ view: 'organizers', cohortId: 1, waitingCount: 2, links: [organizerLink] }} />,
+    );
     expect(screen.getByRole('heading', { name: '운영진 링크 관리' })).toBeVisible();
     expect(screen.queryByRole('combobox', { name: '기수' })).not.toBeInTheDocument();
     expect(screen.queryByText(submitted.label)).not.toBeInTheDocument();
     expect(screen.getByText('운영진 기존 링크')).toBeVisible();
+    expect(screen.getByRole('button', { name: /승인 대기.*2건/ })).toBeVisible();
     fireEvent.change(screen.getByLabelText('마감 시각 (한국시간)'), { target: { value: '2030-02-01T12:00' } });
     fireEvent.click(screen.getByRole('button', { name: '링크 발급' }));
     await screen.findByRole('heading', { name: '이번에 발급한 링크' });
@@ -179,7 +206,7 @@ describe('submission workspace', () => {
       },
     });
     vi.mocked(adminRequest).mockResolvedValue({ changed: 1 });
-    const data = workspace();
+    const data = teamWorkspace();
     data.links = [{ ...submitted, state: 'issued' }];
     render(<SubmissionsPanel workspace={data} />);
     fireEvent.change(screen.getByLabelText('마감 시각 (한국시간)'), { target: { value: '2030-02-01T12:00' } });
@@ -197,5 +224,19 @@ describe('submission workspace', () => {
       expiresAt: '2030-01-04T15:30:00+09:00',
     });
     expect(screen.getByLabelText('마감 시각 (한국시간)')).toHaveValue('2030-02-01T12:00');
+  });
+
+  it('navigates on the server and keeps the target and cohort in the URL', () => {
+    window.history.replaceState(null, '', '/admin?section=submissions&cohort=16&kind=project&target=0');
+    render(<SubmissionsPanel workspace={teamWorkspace()} />);
+    fireEvent.click(screen.getByRole('button', { name: /운영진 링크 관리/ }));
+    expect(router.push).toHaveBeenCalledWith(
+      '/admin?section=submissions&cohort=16&kind=project&target=0&view=organizers',
+    );
+    expect(window.location.search).toBe('?section=submissions&cohort=16&kind=project&target=0');
+    expect(resolveSubmissionView(undefined, 'project')).toBe('teams');
+    expect(resolveSubmissionView(undefined, 'organizer')).toBe('organizers');
+    expect(resolveSubmissionView('approvals', 'organizer')).toBe('approvals');
+    expect(resolveSubmissionView('unknown')).toBe('approvals');
   });
 });

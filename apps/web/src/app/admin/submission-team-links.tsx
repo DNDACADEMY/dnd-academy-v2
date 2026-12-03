@@ -2,7 +2,7 @@
 
 import { useState } from 'react';
 
-import { defaultDeadline, type SubmissionWorkspace } from '@/lib/cms/submission-contract';
+import { defaultDeadline, type SubmissionTeamsWorkspace } from '@/lib/cms/submission-contract';
 
 import { DeadlineDialog, LinkManagement, type Receipts } from './submission-links';
 import {
@@ -20,7 +20,7 @@ export function TeamSubmissionLinks({
   issued,
   onIssue,
 }: Receipts & {
-  workspace: SubmissionWorkspace;
+  workspace: SubmissionTeamsWorkspace;
   target?: SubmissionTarget;
 }) {
   const { busy, error, notice, change, setNotice } = useSubmissionActions();

@@ -4,14 +4,13 @@ import { useRouter } from 'next/navigation';
 import { type ReactNode, useState } from 'react';
 
 import type { ContentKind } from '@/lib/cms/content-contract';
-import type { SubmissionLink, SubmissionWorkspace } from '@/lib/cms/submission-contract';
+import type { SubmissionApprovalsWorkspace, SubmissionLink } from '@/lib/cms/submission-contract';
 
 import { adminRequest } from './admin-request';
 
 import styles from './submissions.module.scss';
 
 export type SubmissionTarget = { id: number; kind: ContentKind; name: string; projectId?: number | null };
-export type SubmissionTeam = SubmissionWorkspace['teams'][number];
 export type IssuedLink = { id: string; label: string; url: string; kind: ContentKind };
 export type Expiry = { scope: 'cohort'; id: number } | { scope: 'team' | 'link'; id: string };
 
@@ -31,7 +30,7 @@ export function publicPath(kind: ContentKind, id: number) {
   return '/reviews';
 }
 
-export function approvalOverview({ links, jobs, teams }: SubmissionWorkspace) {
+export function approvalOverview({ links, jobs, teams }: SubmissionApprovalsWorkspace) {
   const pending = links.filter(({ state }) => state === 'submitted');
   const processingIds = new Set(jobs.filter(({ state }) => state !== 'failed').flatMap(({ linkIds }) => linkIds));
   const processing = pending.filter(({ id }) => processingIds.has(id)).length;

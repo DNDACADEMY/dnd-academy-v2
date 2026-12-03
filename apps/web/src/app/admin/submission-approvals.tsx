@@ -13,7 +13,7 @@ import {
   type SubmissionLink,
   type SubmissionPublication,
   submissionLabels,
-  type SubmissionWorkspace,
+  type SubmissionApprovalsWorkspace,
 } from '@/lib/cms/submission-contract';
 
 import { AdminRequestError, adminRequest } from './admin-request';
@@ -87,7 +87,7 @@ export default function SubmissionApprovals({
   onOpenTeams,
   onOpenOrganizers,
 }: {
-  workspace: SubmissionWorkspace;
+  workspace: SubmissionApprovalsWorkspace;
   overview: ApprovalOverview;
   onOpenTeams: () => void;
   onOpenOrganizers: () => void;
