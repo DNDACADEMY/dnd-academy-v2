@@ -2,7 +2,14 @@
 
 import { type FormEvent, useEffect, useState } from 'react';
 
-import type { WeeklyNotice, WeeklyNoticeRequest, WeeklyNoticeWorkspace } from '@/lib/cms/weekly-slack-notices-contract';
+import type {
+  WeeklyNotice,
+  WeeklyNoticeRequest,
+  WeeklyNoticeWorkspace,
+  WeeklyPeriod,
+} from '@/lib/cms/weekly-slack-notices-contract';
+
+import CohortWeekPeriodsEditor from './cohort-week-periods-editor';
 
 import styles from './styles.module.scss';
 
@@ -18,6 +25,9 @@ const states = {
   sent: '발송 완료',
   failed: '발송 실패 · 다시 발송할 수 있음',
   unknown: '결과 확인 필요 · Slack에서 확인',
+  scheduled: '예약 완료',
+  scheduling: '예약 중 · 오래 걸리면 Slack에서 확인',
+  cancelling: '예약 취소 확인 중',
 };
 
 async function result<T>(response: Response): Promise<T> {
@@ -33,6 +43,7 @@ function NoticeEditor({
   week,
   notice,
   channels,
+  period,
   busy,
   setBusy,
   onChange,
@@ -41,6 +52,7 @@ function NoticeEditor({
   week: number;
   notice?: WeeklyNotice;
   channels: WeeklyNoticeWorkspace['channels'];
+  period?: WeeklyPeriod;
   busy: boolean;
   setBusy: (busy: boolean) => void;
   onChange: (notice: WeeklyNotice) => void;
@@ -51,16 +63,21 @@ function NoticeEditor({
   const [keyword, setKeyword] = useState('');
   const [error, setError] = useState('');
   const [saved, setSaved] = useState(false);
+  const [scheduledLocal, setScheduledLocal] = useState('');
   const channel = channels?.find(({ id }) => id === channelId);
   const editable = !notice || notice.state === 'draft' || notice.state === 'failed';
   const dirty =
     !notice || title.trim() !== notice.title || body.trim() !== notice.body || channelId !== notice.channel_id;
   const query = keyword.trim().replace(/^#/, '').toLowerCase();
 
-  async function mutate(action: 'save' | 'send') {
+  async function mutate(action: WeeklyNoticeRequest['action']) {
     const key = { cohortId: cohort.id, week, revision: notice?.revision ?? 0 };
     const payload: WeeklyNoticeRequest =
-      action === 'save' ? { action, ...key, title, body, channelId } : { action, ...key };
+      action === 'save'
+        ? { action, ...key, title, body, channelId }
+        : action === 'schedule'
+          ? { action, ...key, scheduledLocal }
+          : { action, ...key };
     setBusy(true);
     setError('');
     setSaved(false);
@@ -70,9 +87,10 @@ function NoticeEditor({
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload),
       });
-      const { notice: updated } = await result<{ notice: WeeklyNotice }>(response);
+      const { notice: updated, error: failed } = await result<{ notice: WeeklyNotice; error?: string }>(response);
       onChange(updated);
       setSaved(action === 'save');
+      if (failed) setError(failed);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : '요청을 처리하지 못했습니다.');
     } finally {
@@ -85,6 +103,15 @@ function NoticeEditor({
     if (editable && channel && dirty && !busy) void mutate('save');
   }
 
+  const scheduledAt = notice?.scheduled_at ? Date.parse(notice.scheduled_at) : null;
+  const [now, setNow] = useState(Date.now);
+  useEffect(() => {
+    if (scheduledAt === null) return;
+    const timer = window.setInterval(() => setNow(Date.now()), 15_000);
+    return () => window.clearInterval(timer);
+  }, [scheduledAt]);
+  const pastReservation = scheduledAt !== null && scheduledAt <= now;
+  const ready = !busy && editable && !dirty && Boolean(channel);
   return (
     <div className={styles.card}>
       <div className={styles.cardHeading}>
@@ -93,9 +120,19 @@ function NoticeEditor({
             {cohort.ordinal}기 {week}주차
           </h2>
           <p aria-live="polite">
-            {notice ? states[notice.state] : '작성 전'}
+            {notice?.state === 'scheduled' && pastReservation
+              ? '예약 시각 지남 · Slack에서 발송 확인'
+              : notice
+                ? states[notice.state]
+                : '작성 전'}
             {notice?.sent_at ? ` · ${dateFormat.format(new Date(notice.sent_at))} KST` : ''}
           </p>
+          {period && (
+            <p>
+              활동 기간 · {period.starts_on} ~ {period.ends_on} (KST)
+            </p>
+          )}
+          {scheduledAt !== null && <p>예약 발송 · {dateFormat.format(scheduledAt)} KST</p>}
         </div>
       </div>
       {channels === null && <p className={styles.muted}>디디의 Slack 채널 목록을 불러오지 못했습니다.</p>}
@@ -135,13 +172,18 @@ function NoticeEditor({
             />
           </label>
         </fieldset>
-        <details className={styles.noticeCard}>
+        <details className={styles.card}>
           <summary>Slack 메시지 미리보기</summary>
           <p>
             <strong>
               DND {cohort.ordinal}기 · {week}주차 공지
             </strong>
           </p>
+          {period && (
+            <p>
+              활동 기간 {period.starts_on} ~ {period.ends_on} (KST)
+            </p>
+          )}
           <p>{title}</p>
           <p style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{body}</p>
         </details>
@@ -157,13 +199,25 @@ function NoticeEditor({
           </button>
           <button
             type="button"
-            disabled={busy || !editable || dirty || !channel}
+            disabled={!ready}
             onClick={() => {
               if (channel && window.confirm(`저장한 공지를 #${channel.name}에 발송할까요?`)) void mutate('send');
             }}
           >
             {notice?.state === 'failed' ? 'Slack 다시 발송' : 'Slack 발송'}
           </button>
+          {notice?.state === 'scheduled' && !pastReservation && (
+            <button
+              type="button"
+              className={styles.quiet}
+              disabled={busy || !channel}
+              onClick={() => {
+                if (window.confirm('Slack 예약을 취소할까요?')) void mutate('cancel');
+              }}
+            >
+              예약 취소
+            </button>
+          )}
           {notice?.state === 'sent' && notice.slack_ts && (
             <a
               href={`https://slack.com/archives/${notice.channel_id}/p${notice.slack_ts.replace('.', '')}`}
@@ -174,6 +228,33 @@ function NoticeEditor({
             </a>
           )}
         </div>
+        {editable && (
+          <div className={styles.buttons}>
+            <label>
+              예약 발송 날짜·시간 (KST)
+              <input
+                type="datetime-local"
+                value={scheduledLocal}
+                onChange={(event) => setScheduledLocal(event.target.value)}
+                disabled={busy}
+              />
+            </label>
+            <button
+              type="button"
+              disabled={!ready || !scheduledLocal}
+              onClick={() => {
+                if (
+                  channel &&
+                  window.confirm(`${scheduledLocal.replace('T', ' ')} KST에 #${channel.name} 채널로 발송할까요?`)
+                ) {
+                  void mutate('schedule');
+                }
+              }}
+            >
+              Slack 예약
+            </button>
+          </div>
+        )}
       </form>
     </div>
   );
@@ -203,6 +284,24 @@ export default function WeeklyNoticesPanel() {
 
   const cohort = workspace?.cohorts.find(({ id }) => id === selected) ?? workspace?.cohorts[0];
   const notice = workspace?.notices.find((item) => item.week === week);
+  const period = workspace?.periods.find((item) => item.week === week);
+  const startsByWeek = new Map(workspace?.periods.map(({ week, starts_on }) => [week, starts_on.slice(5)]));
+
+  async function savePeriods(periods: WeeklyPeriod[]) {
+    if (!cohort || !workspace) return;
+    setBusy(true);
+    try {
+      const response = await fetch(endpoint, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action: 'save-periods', cohortId: cohort.id, expected: workspace.periods, periods }),
+      });
+      const updated = await result<{ periods: WeeklyPeriod[] }>(response);
+      setWorkspace({ ...workspace, periods: updated.periods });
+    } finally {
+      setBusy(false);
+    }
+  }
   return (
     <section className={styles.panel}>
       <h1>주차 공지</h1>
@@ -234,7 +333,9 @@ export default function WeeklyNoticesPanel() {
           <select value={week} disabled={busy} onChange={(event) => setWeek(Number(event.target.value))}>
             {Array.from({ length: 52 }, (_, index) => index + 1).map((value) => (
               <option key={value} value={value}>
-                {value}주차{workspace?.notices.some((item) => item.week === value) ? ' · 공지 있음' : ''}
+                {value}주차
+                {startsByWeek.has(value) ? ` · ${startsByWeek.get(value)}` : ''}
+                {workspace?.notices.some((item) => item.week === value) ? ' · 공지 있음' : ''}
               </option>
             ))}
           </select>
@@ -259,21 +360,25 @@ export default function WeeklyNoticesPanel() {
       ) : !workspace ? (
         <p role="status">주차 공지를 불러오는 중입니다.</p>
       ) : cohort ? (
-        <NoticeEditor
-          key={`${cohort.id}:${week}`}
-          cohort={cohort}
-          week={week}
-          notice={notice}
-          channels={workspace.channels}
-          busy={busy}
-          setBusy={setBusy}
-          onChange={(updated) =>
-            setWorkspace({
-              ...workspace,
-              notices: [...workspace.notices.filter((item) => item.week !== updated.week), updated],
-            })
-          }
-        />
+        <>
+          <CohortWeekPeriodsEditor key={cohort.id} initial={workspace.periods} busy={busy} onSave={savePeriods} />
+          <NoticeEditor
+            key={`${cohort.id}:${week}`}
+            cohort={cohort}
+            week={week}
+            notice={notice}
+            channels={workspace.channels}
+            period={period}
+            busy={busy}
+            setBusy={setBusy}
+            onChange={(updated) =>
+              setWorkspace({
+                ...workspace,
+                notices: [...workspace.notices.filter((item) => item.week !== updated.week), updated],
+              })
+            }
+          />
+        </>
       ) : (
         <p>기수를 먼저 등록해 주세요.</p>
       )}

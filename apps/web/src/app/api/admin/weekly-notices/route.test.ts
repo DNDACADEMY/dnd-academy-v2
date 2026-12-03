@@ -1,7 +1,13 @@
 import { beforeEach, expect, it, vi } from 'vitest';
 
 import { canAdmin } from '@/lib/cms/permissions';
-import { listSlackChannels, postSlackMessage, SlackBotError } from '@/lib/cms/slack-bot';
+import {
+  listSlackChannels,
+  postSlackMessage,
+  scheduleSlackMessage,
+  cancelScheduledSlackMessage,
+  SlackBotError,
+} from '@/lib/cms/slack-bot';
 import { database, DatabaseError, rpc } from '@/lib/cms/supabase';
 
 import { GET, POST } from './route';
@@ -12,6 +18,8 @@ vi.mock('@/lib/cms/slack-bot', async (original) => ({
   ...(await original<typeof import('@/lib/cms/slack-bot')>()),
   listSlackChannels: vi.fn<typeof listSlackChannels>(),
   postSlackMessage: vi.fn<typeof postSlackMessage>(),
+  scheduleSlackMessage: vi.fn<typeof scheduleSlackMessage>(),
+  cancelScheduledSlackMessage: vi.fn<typeof cancelScheduledSlackMessage>(),
 }));
 vi.mock('@/lib/cms/supabase', async (original) => ({
   ...(await original<typeof import('@/lib/cms/supabase')>()),
@@ -31,12 +39,13 @@ const notice = {
 };
 const endpoint = 'https://dnd.ac/api/admin/weekly-notices';
 
-function request(action: 'send' | 'save') {
+function request(action: 'send' | 'save' | 'schedule' | 'cancel', scheduledLocal?: string) {
   return new Request(endpoint, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
       action,
+      scheduledLocal,
       cohortId: 16,
       week: 1,
       revision: 1,
@@ -47,12 +56,8 @@ function request(action: 'send' | 'save') {
   });
 }
 
-beforeEach(() => {
-  vi.resetAllMocks();
-  vi.mocked(canAdmin).mockResolvedValue('content-admin');
-  vi.mocked(listSlackChannels).mockResolvedValue([channel]);
-  vi.mocked(postSlackMessage).mockResolvedValue('123.456');
-  const query = (data: object) => {
+function mockNotice(current: object) {
+  const query = (data: object | null) => {
     const relation = {
       select: () => relation,
       eq: () => relation,
@@ -61,8 +66,17 @@ beforeEach(() => {
     return relation;
   };
   vi.mocked(database).mockReturnValue({
-    from: (name: string) => query(name === 'cohorts' ? { ordinal: 16 } : notice),
+    from: (name: string) =>
+      query(name === 'cohorts' ? { ordinal: 16 } : name === 'cohort_week_periods' ? null : current),
   } as unknown as ReturnType<typeof database>);
+}
+
+beforeEach(() => {
+  vi.resetAllMocks();
+  vi.mocked(canAdmin).mockResolvedValue('content-admin');
+  vi.mocked(listSlackChannels).mockResolvedValue([channel]);
+  vi.mocked(postSlackMessage).mockResolvedValue('123.456');
+  mockNotice(notice);
 });
 
 it('blocks unauthorized reads and writes before loading notices or Slack channels', async () => {
@@ -117,4 +131,53 @@ it('records an ambiguous Slack timeout without repeating the send', async () => 
   await expect((await POST(request('send'))).json()).resolves.toEqual({ notice: { state: 'unknown' } });
   expect(postSlackMessage).toHaveBeenCalledTimes(1);
   expect(rpc).toHaveBeenLastCalledWith('finish_weekly_slack_notice', expect.objectContaining({ outcome: 'unknown' }));
+});
+
+it('reserves the Slack message at the chosen Korean local time and saves the reservation receipt', async () => {
+  const future = Date.now() + 3_600_000;
+  const local = new Date(future + 9 * 3_600_000).toISOString().slice(0, 16);
+  const expected = Math.floor(future / 60_000) * 60;
+  vi.mocked(scheduleSlackMessage).mockResolvedValue('reservation-1');
+  vi.mocked(rpc)
+    .mockResolvedValueOnce({ ...notice, revision: 2, state: 'scheduling' })
+    .mockResolvedValueOnce({ ...notice, revision: 2, state: 'scheduled' });
+
+  expect((await POST(request('schedule', local))).status).toBe(200);
+  expect(scheduleSlackMessage).toHaveBeenCalledExactlyOnceWith(
+    channel.id,
+    expect.stringContaining('DND 16기'),
+    expected,
+  );
+  expect(rpc).toHaveBeenLastCalledWith(
+    'finish_weekly_notice_reservation',
+    expect.objectContaining({
+      outcome: 'scheduled',
+      reservation_id: 'reservation-1',
+    }),
+  );
+  expect(postSlackMessage).not.toHaveBeenCalled();
+});
+
+it('rejects a past reservation before loading Slack', async () => {
+  expect((await POST(request('schedule', '2000-01-01T09:00'))).status).toBe(422);
+  expect(listSlackChannels).not.toHaveBeenCalled();
+  expect(scheduleSlackMessage).not.toHaveBeenCalled();
+});
+
+it('cancels the existing Slack reservation and returns it to a draft', async () => {
+  const saved = { ...notice, state: 'scheduled', scheduled_at: new Date(Date.now() + 3_600_000).toISOString() };
+  mockNotice(saved);
+  vi.mocked(rpc)
+    .mockResolvedValueOnce({ ...saved, revision: 2, state: 'cancelling', slack_scheduled_id: 'reservation-1' })
+    .mockResolvedValueOnce({ ...saved, revision: 2, state: 'draft' });
+
+  expect((await POST(request('cancel'))).status).toBe(200);
+  expect(cancelScheduledSlackMessage).toHaveBeenCalledExactlyOnceWith(channel.id, 'reservation-1');
+  expect(rpc).toHaveBeenLastCalledWith(
+    'finish_weekly_notice_reservation',
+    expect.objectContaining({
+      outcome: 'draft',
+      reservation_id: null,
+    }),
+  );
 });
