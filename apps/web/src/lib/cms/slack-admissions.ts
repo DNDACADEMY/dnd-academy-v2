@@ -25,7 +25,7 @@ type Delivery = {
   snapshotHour: string | null;
   snapshot: Snapshot | null;
   baseline: Snapshot | null;
-} & ({ kind: 'summary' } | { kind: 'delayed' | 'recovered' });
+};
 
 const frontendPositions = {
   frontend_count: developerPositions.frontend,
@@ -84,7 +84,7 @@ function formatKst(value: string) {
   return `${kst.format(new Date(value))} KST`;
 }
 
-function formatAlert(delivery: Extract<Delivery, { kind: 'summary' }>): SlackMessage {
+function formatAlert(delivery: Delivery): SlackMessage {
   const title = `📊 모집 현황 요약 · DND ${delivery.cohort}기`;
   const blocks: SlackMessage['blocks'] = [{ type: 'header', text: { type: 'plain_text', text: title, emoji: true } }];
   const text = [title];
@@ -146,40 +146,30 @@ export function readSlackAdmissionSettings(actor: string) {
   return rpc<SlackAdmissionSettings>('read_slack_admissions_settings', { actor });
 }
 
-export async function deliverSlackAdmissionAlerts() {
-  await rpc('plan_slack_admissions_alerts');
-  let channelIds: Set<string> | undefined;
-  for (let index = 0; index < 4; index += 1) {
-    const delivery = await rpc<Delivery | null>('claim_slack_admissions_alert');
-    if (!delivery) break;
-    const attempt = { delivery_id: delivery.id, selected_attempt: delivery.attemptId };
-    if (delivery.kind !== 'summary') {
-      await rpc('finish_slack_admissions_alert', {
-        ...attempt,
-        outcome: 'failed',
-        message_ts: null,
-        failure_code: 'notification_retired',
-      });
-      continue;
-    }
-    let ts: string;
-    try {
-      channelIds ??= new Set((await listSlackChannels()).map(({ id }) => id));
-      if (!channelIds.has(delivery.channelId)) throw new SlackBotError('channel_unavailable');
-      ts = await postSlackMessage(delivery.channelId, formatAlert(delivery));
-    } catch (reason) {
-      const error = reason instanceof SlackBotError ? reason : new SlackBotError('unexpected', undefined, true);
-      await rpc('finish_slack_admissions_alert', {
-        ...attempt,
-        outcome: error.retryAfter ? 'pending' : error.uncertain ? 'unknown' : 'failed',
-        message_ts: null,
-        failure_code: error.code,
-        retry_seconds: error.retryAfter ?? null,
-      });
-      // Slack applies the rate limit to the method. Leave the rest for a later run.
-      if (error.retryAfter) break;
-      continue;
-    }
-    await rpc('finish_slack_admissions_alert', { ...attempt, outcome: 'sent', message_ts: ts, failure_code: null });
+export async function deliverSlackAdmissionAlert(deliveryId: number) {
+  const delivery = await rpc<Delivery | null>('claim_slack_admissions_delivery', {
+    target_delivery_id: deliveryId,
+  });
+  if (!delivery) return;
+
+  const attempt = { delivery_id: delivery.id, selected_attempt: delivery.attemptId };
+  let ts: string;
+  try {
+    const channels = await listSlackChannels();
+    if (!channels.some(({ id }) => id === delivery.channelId)) throw new SlackBotError('channel_unavailable');
+    ts = await postSlackMessage(delivery.channelId, formatAlert(delivery));
+  } catch (reason) {
+    const error = reason instanceof SlackBotError ? reason : new SlackBotError('unexpected', undefined, true);
+    const rateLimited = error.code === 'rate_limited' && error.retryAfter !== undefined;
+    await rpc('finish_slack_admissions_alert', {
+      ...attempt,
+      outcome: rateLimited ? 'pending' : error.uncertain ? 'unknown' : 'failed',
+      message_ts: null,
+      failure_code: error.code,
+      retry_seconds: rateLimited ? error.retryAfter : null,
+    });
+    return;
   }
+
+  await rpc('finish_slack_admissions_alert', { ...attempt, outcome: 'sent', message_ts: ts, failure_code: null });
 }

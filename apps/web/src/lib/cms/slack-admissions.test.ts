@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
-import { deliverSlackAdmissionAlerts } from './slack-admissions';
+import { deliverSlackAdmissionAlert } from './slack-admissions';
 import { slackAdmissionRequest } from './slack-admissions-contract';
 import { listSlackChannels } from './slack-bot';
 import { rpc } from './supabase';
@@ -78,12 +78,12 @@ it('reads both channel pages and skips Slack Connect channels', async () => {
 });
 
 it('posts the saved snapshot summary through the bot and records the message timestamp', async () => {
-  db.mockResolvedValueOnce(null).mockResolvedValueOnce(baseDelivery).mockResolvedValue(null);
+  db.mockResolvedValueOnce(baseDelivery).mockResolvedValue(null);
   request
     .mockResolvedValueOnce(Response.json({ ok: true, channels: [fixtureChannel] }))
     .mockResolvedValueOnce(Response.json({ ok: true, ts: '1234.5' }));
 
-  await deliverSlackAdmissionAlerts();
+  await deliverSlackAdmissionAlert(1);
   const message = JSON.parse(String(request.mock.calls[1][1]?.body));
   expect(message).toMatchObject({ channel: fixtureChannel.id, unfurl_links: false });
   expect(message.blocks[0]).toEqual({
@@ -116,38 +116,30 @@ it('posts the saved snapshot summary through the bot and records the message tim
   });
 });
 
-it.each(['delayed', 'recovered'])('skips a retired %s delivery from an older database', async (kind) => {
-  db.mockResolvedValueOnce(null)
-    .mockResolvedValueOnce({ ...baseDelivery, kind })
-    .mockResolvedValue(null);
+it('does not contact Slack when a duplicate request cannot claim the delivery', async () => {
+  db.mockResolvedValueOnce(null);
 
-  await deliverSlackAdmissionAlerts();
+  await deliverSlackAdmissionAlert(1);
 
   expect(request).not.toHaveBeenCalled();
-  expect(db).toHaveBeenCalledWith('finish_slack_admissions_alert', {
-    delivery_id: 1,
-    selected_attempt: 'attempt',
-    outcome: 'failed',
-    message_ts: null,
-    failure_code: 'notification_retired',
-  });
+  expect(db).toHaveBeenCalledExactlyOnceWith('claim_slack_admissions_delivery', { target_delivery_id: 1 });
 });
 
 it('records an uncertain send without issuing another post and defers explicit rate limits', async () => {
-  db.mockResolvedValueOnce(null).mockResolvedValueOnce(baseDelivery).mockResolvedValue(null);
+  db.mockResolvedValueOnce(baseDelivery).mockResolvedValue(null);
   request
     .mockResolvedValueOnce(Response.json({ ok: true, channels: [fixtureChannel] }))
     .mockRejectedValueOnce(new Error('local simulated timeout'));
-  await deliverSlackAdmissionAlerts();
+  await deliverSlackAdmissionAlert(1);
   expect(request).toHaveBeenCalledTimes(2);
   expect(db).toHaveBeenCalledWith('finish_slack_admissions_alert', expect.objectContaining({ outcome: 'unknown' }));
 
-  db.mockReset().mockResolvedValueOnce(null).mockResolvedValueOnce(baseDelivery).mockResolvedValue(null);
+  db.mockReset().mockResolvedValueOnce(baseDelivery).mockResolvedValue(null);
   request
     .mockReset()
     .mockResolvedValueOnce(Response.json({ ok: true, channels: [fixtureChannel] }))
     .mockResolvedValueOnce(new Response(null, { status: 429, headers: { 'Retry-After': '90' } }));
-  await deliverSlackAdmissionAlerts();
+  await deliverSlackAdmissionAlert(1);
   expect(db).toHaveBeenLastCalledWith(
     'finish_slack_admissions_alert',
     expect.objectContaining({
@@ -158,9 +150,9 @@ it('records an uncertain send without issuing another post and defers explicit r
 });
 
 it('checks channel membership again before sending to an already saved destination', async () => {
-  db.mockResolvedValueOnce(null).mockResolvedValueOnce(baseDelivery).mockResolvedValue(null);
+  db.mockResolvedValueOnce(baseDelivery).mockResolvedValue(null);
   request.mockResolvedValueOnce(Response.json({ ok: true, channels: [] }));
-  await deliverSlackAdmissionAlerts();
+  await deliverSlackAdmissionAlert(1);
   expect(request).toHaveBeenCalledTimes(1);
   expect(db).toHaveBeenCalledWith(
     'finish_slack_admissions_alert',
