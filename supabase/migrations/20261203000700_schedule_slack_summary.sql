@@ -205,7 +205,7 @@ end $$;
 revoke execute on function public.slack_admissions_worker_config(),
   public.dispatch_slack_admissions_delivery(bigint), public.run_slack_admissions_daily(time),
   public.sync_slack_admissions_schedule(), public.run_slack_admissions_retry(bigint,timestamptz),
-  public.claim_slack_admissions_delivery(bigint) from public, anon, authenticated;
+  public.claim_slack_admissions_delivery(bigint) from public, anon, authenticated, service_role;
 grant execute on function public.claim_slack_admissions_delivery(bigint) to service_role;
 
 -- Replace the legacy polling job. Databases without an enabled rule or worker
