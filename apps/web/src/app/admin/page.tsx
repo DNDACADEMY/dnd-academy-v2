@@ -1,5 +1,6 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
+import { redirect } from 'next/navigation';
 
 import { DNDLogo } from '@/lib/assets/logos';
 import { readAdmissions } from '@/lib/cms/admissions';
@@ -13,6 +14,7 @@ import { submissionsEnabled, submissionWorkspace } from '@/lib/cms/submissions';
 
 import { signOut } from './actions';
 import AdmissionsPanel from './admissions-panel';
+import CohortManagement from './cohort-management';
 import ContentPanel from './content-panel';
 import HomePanel from './home-panel';
 import AdminLinkStatus from './link-status';
@@ -33,6 +35,7 @@ type Props = {
     section?: string;
     tab?: string;
     cohort?: string;
+    event?: string;
     target?: string;
     view?: string;
   }>;
@@ -93,19 +96,24 @@ export default async function Admin({ searchParams }: Props) {
 
   const hasAdmissions = session.permissions.includes('admissions');
   const hasContent = session.permissions.includes('content');
+  const showCohorts = query.section === 'cohorts';
+  if (hasAdmissions && query.section === 'admissions' && (query.tab === 'schedule' || query.tab === 'homepage')) {
+    redirect(query.tab === 'schedule' ? '/admin?section=cohorts#announcements' : '/admin?section=cohorts');
+  }
   const showWeeklyNotices = hasContent && query.section === 'weekly-notices';
   const showHome = hasContent && query.section === 'home';
   const canUseSubmissions = hasContent && submissionsEnabled();
   const showSubmissions = canUseSubmissions && query.section === 'submissions';
   const showAdmissions =
     hasAdmissions &&
+    !showCohorts &&
     (!hasContent || (!showHome && !showSubmissions && !showWeeklyNotices && query.section !== 'content'));
   const kind = contentKinds.find((value) => value === query.kind) ?? 'project';
   const id =
     query.id && /^(0|[1-9]\d{0,9})$/.test(query.id) && Number(query.id) <= 2147483647 ? Number(query.id) : null;
   const admissions = showAdmissions ? await Promise.all([readAdmissions(session.id), readRecruitmentControls()]) : null;
   const workspace =
-    showAdmissions || showHome || showSubmissions || showWeeklyNotices
+    showAdmissions || showHome || showSubmissions || showWeeklyNotices || showCohorts
       ? null
       : await contentWorkspace(session.id, kind, id);
   const targetId =
@@ -132,9 +140,12 @@ export default async function Admin({ searchParams }: Props) {
               모집 관리 <AdminLinkStatus />
             </Link>
           )}
+          <Link href="/admin?section=cohorts" aria-current={showCohorts ? 'page' : undefined}>
+            기수 관리 <AdminLinkStatus />
+          </Link>
           {hasContent && (
             <div className={styles.navGroup}>
-              <Link href="/admin?section=content" data-section-current={!showAdmissions || undefined}>
+              <Link href="/admin?section=content" data-section-current={(!showAdmissions && !showCohorts) || undefined}>
                 콘텐츠 관리 <AdminLinkStatus />
               </Link>
               <Link className={styles.navChild} href="/admin?section=home" aria-current={showHome ? 'page' : undefined}>
@@ -162,7 +173,12 @@ export default async function Admin({ searchParams }: Props) {
                   key={value}
                   href={`/admin?section=content&kind=${value}`}
                   aria-current={
-                    !showAdmissions && !showHome && !showSubmissions && !showWeeklyNotices && kind === value
+                    !showAdmissions &&
+                    !showCohorts &&
+                    !showHome &&
+                    !showSubmissions &&
+                    !showWeeklyNotices &&
+                    kind === value
                       ? 'page'
                       : undefined
                   }
@@ -188,7 +204,9 @@ export default async function Admin({ searchParams }: Props) {
                   ? '콘텐츠 관리 / 제출'
                   : showWeeklyNotices
                     ? '콘텐츠 관리 / 주차 공지'
-                    : `콘텐츠 관리 / ${contentLabels[kind]}`}
+                    : showCohorts
+                      ? '기수 관리'
+                      : `콘텐츠 관리 / ${contentLabels[kind]}`}
           </span>
           <form action={signOut}>
             <button className={styles.quiet}>로그아웃</button>
@@ -218,7 +236,13 @@ export default async function Admin({ searchParams }: Props) {
               }
             />
           ) : showWeeklyNotices ? (
-            <WeeklyNoticesPanel />
+            <WeeklyNoticesPanel key={query.cohort} initialCohortId={Number(query.cohort) || undefined} />
+          ) : showCohorts ? (
+            <CohortManagement
+              permissions={session.permissions}
+              cohortId={Number(query.cohort) || undefined}
+              eventId={Number(query.event) || undefined}
+            />
           ) : showHome ? (
             <HomePanel initial={await editableHome(session.id)} />
           ) : (

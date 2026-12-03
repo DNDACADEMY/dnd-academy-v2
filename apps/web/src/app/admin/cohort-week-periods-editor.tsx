@@ -1,10 +1,12 @@
 'use client';
 
-import { type FormEvent, useState } from 'react';
+import { type FormEvent, useId, useRef, useState } from 'react';
+import { z } from 'zod';
 
 import type { WeeklyPeriod } from '@/lib/cms/weekly-slack-notices-contract';
 
 import styles from './styles.module.scss';
+import noticeStyles from './weekly-notices.module.scss';
 
 function dateOffset(day: string, offset: number) {
   const date = new Date(`${day}T00:00:00Z`);
@@ -13,22 +15,29 @@ function dateOffset(day: string, offset: number) {
 }
 
 export default function CohortWeekPeriodsEditor({
+  ordinal,
   initial,
   busy,
   onSave,
+  onClose,
 }: {
+  ordinal: number;
   initial: WeeklyPeriod[];
   busy: boolean;
   onSave: (periods: WeeklyPeriod[]) => Promise<void>;
+  onClose: () => void;
 }) {
   const [start, setStart] = useState(initial[0]?.starts_on ?? '');
   const [count, setCount] = useState(initial.length || 8);
   const [rows, setRows] = useState(initial);
-  const [message, setMessage] = useState('');
+  const headingId = useId();
+  const dialog = useRef<HTMLDialogElement>(null);
+  const dirty = JSON.stringify(rows) !== JSON.stringify(initial);
+  const canGenerate = z.iso.date().safeParse(start).success && Number.isInteger(count) && count >= 1 && count <= 52;
   const [error, setError] = useState('');
 
   function generate() {
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(start) || !Number.isInteger(count) || count < 1 || count > 52) return;
+    if (!canGenerate) return;
     setRows(
       Array.from({ length: count }, (_, index) => ({
         week: index + 1,
@@ -36,19 +45,16 @@ export default function CohortWeekPeriodsEditor({
         ends_on: dateOffset(start, index * 7 + 6),
       })),
     );
-    setMessage('');
     setError('');
   }
 
   function changeDate(week: number, field: 'starts_on' | 'ends_on', value: string) {
     setRows((current) => current.map((row) => (row.week === week ? { ...row, [field]: value } : row)));
-    setMessage('');
     setError('');
   }
 
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    setMessage('');
     setError('');
     if (
       rows.some(
@@ -64,17 +70,41 @@ export default function CohortWeekPeriodsEditor({
     }
     try {
       await onSave(rows);
-      setMessage('주차별 활동 기간을 저장했습니다.');
+      close();
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : '활동 기간을 저장하지 못했습니다.');
     }
   }
 
+  function close() {
+    dialog.current?.close();
+    onClose();
+  }
+
+  function requestClose() {
+    if (busy) return;
+    if (!dirty || window.confirm('저장하지 않은 활동 기간이 있습니다. 설정을 닫을까요?')) close();
+  }
+
   return (
-    <details className={styles.card}>
-      <summary>
-        <strong>주차별 활동 기간 설정</strong> · {initial.length ? `${initial.length}주차 설정됨` : '미설정'}
-      </summary>
+    <dialog
+      className={noticeStyles.periodDialog}
+      aria-labelledby={headingId}
+      ref={(element) => {
+        dialog.current = element;
+        if (element && !element.open) element.showModal();
+      }}
+      onCancel={(event) => {
+        event.preventDefault();
+        requestClose();
+      }}
+    >
+      <div className={noticeStyles.dialogHeading}>
+        <h2 id={headingId}>{ordinal}기 활동 기간 설정</h2>
+        <button type="button" disabled={busy} onClick={requestClose}>
+          닫기
+        </button>
+      </div>
       <form className={styles.form} onSubmit={save}>
         <p className={styles.muted}>
           첫 시작일과 주차 수로 7일씩 채운 뒤, 각 주차의 날짜를 조정할 수 있습니다. 날짜는 한국시간 기준입니다.
@@ -82,7 +112,7 @@ export default function CohortWeekPeriodsEditor({
         <fieldset className={styles.fields} disabled={busy}>
           <div className={styles.buttons}>
             <label>
-              1주차 시작일
+              활동 시작일 (1주차)
               <input type="date" value={start} onChange={(event) => setStart(event.target.value)} />
             </label>
             <label>
@@ -95,53 +125,53 @@ export default function CohortWeekPeriodsEditor({
                 onChange={(event) => setCount(Number(event.target.value))}
               />
             </label>
-            <button
-              type="button"
-              className={styles.quiet}
-              disabled={!start || count < 1 || count > 52}
-              onClick={generate}
-            >
+            <button type="button" disabled={!canGenerate} onClick={generate}>
               7일씩 채우기
             </button>
           </div>
           {rows.length > 0 && (
-            <table>
-              <thead>
-                <tr>
-                  <th scope="col">주차</th>
-                  <th scope="col">시작일</th>
-                  <th scope="col">종료일</th>
-                </tr>
-              </thead>
-              <tbody>
-                {rows.map((row) => (
-                  <tr key={row.week}>
-                    <th scope="row">{row.week}주차</th>
-                    <td>
-                      <input
-                        type="date"
-                        aria-label={`${row.week}주차 시작일`}
-                        required
-                        value={row.starts_on}
-                        onChange={(e) => changeDate(row.week, 'starts_on', e.target.value)}
-                      />
-                    </td>
-                    <td>
-                      <input
-                        type="date"
-                        aria-label={`${row.week}주차 종료일`}
-                        required
-                        value={row.ends_on}
-                        onChange={(e) => changeDate(row.week, 'ends_on', e.target.value)}
-                      />
-                    </td>
+            <div className={noticeStyles.periodTable}>
+              <p role="status" className={noticeStyles.hint}>
+                {dirty ? '저장 전 · 날짜를 검토하고 저장해 주세요.' : `${rows.length}주 저장됨`}
+              </p>
+              <table>
+                <thead>
+                  <tr>
+                    <th scope="col">주차</th>
+                    <th scope="col">시작일</th>
+                    <th scope="col">종료일</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
+                </thead>
+                <tbody>
+                  {rows.map((row) => (
+                    <tr key={row.week}>
+                      <th scope="row">{row.week}주차</th>
+                      <td>
+                        <input
+                          type="date"
+                          aria-label={`${row.week}주차 시작일`}
+                          required
+                          value={row.starts_on}
+                          onChange={(e) => changeDate(row.week, 'starts_on', e.target.value)}
+                        />
+                      </td>
+                      <td>
+                        <input
+                          type="date"
+                          aria-label={`${row.week}주차 종료일`}
+                          required
+                          value={row.ends_on}
+                          onChange={(e) => changeDate(row.week, 'ends_on', e.target.value)}
+                        />
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
           )}
           <div className={styles.buttons}>
-            <button type="submit" disabled={!rows.length || JSON.stringify(rows) === JSON.stringify(initial)}>
+            <button type="submit" className={styles.primary} disabled={!rows.length || !dirty}>
               활동 기간 저장
             </button>
           </div>
@@ -151,8 +181,7 @@ export default function CohortWeekPeriodsEditor({
             {error}
           </p>
         )}
-        {message && <p role="status">{message}</p>}
       </form>
-    </details>
+    </dialog>
   );
 }

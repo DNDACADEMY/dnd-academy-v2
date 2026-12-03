@@ -1,6 +1,6 @@
 import { canAdmin } from '@/lib/cms/permissions';
-import { writeRecruitmentControls } from '@/lib/cms/recruitment';
-import { recruitmentRequest } from '@/lib/cms/recruitment-contract';
+import { writeCohortRecruitment, writeRecruitmentControls } from '@/lib/cms/recruitment';
+import { cohortRecruitmentRequest, recruitmentRequest } from '@/lib/cms/recruitment-contract';
 import { DatabaseError } from '@/lib/cms/supabase';
 
 const headers = { 'Cache-Control': 'private, no-store' };
@@ -15,7 +15,12 @@ export async function POST(request: Request) {
   try {
     const actor = await canAdmin('admissions');
     if (!actor) return Response.json({ message: '모집 담당 권한이 필요합니다.' }, { status: 403, headers });
-    const parsed = recruitmentRequest.safeParse(await request.json().catch(() => null));
+    const input: unknown = await request.json().catch(() => null);
+    const cohortRequest = cohortRecruitmentRequest.safeParse(input);
+    if (cohortRequest.success) {
+      return Response.json(await writeCohortRecruitment(actor, cohortRequest.data), { headers });
+    }
+    const parsed = recruitmentRequest.strict().safeParse(input);
     if (!parsed.success) return Response.json({ message: '모집 버튼 설정을 확인해 주세요.' }, { status: 422, headers });
     return Response.json(await writeRecruitmentControls(actor, parsed.data.version, parsed.data.input), { headers });
   } catch (error) {

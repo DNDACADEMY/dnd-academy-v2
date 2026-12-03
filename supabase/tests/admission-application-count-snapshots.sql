@@ -16,8 +16,8 @@ begin
   insert into public.cohorts(ordinal) values (9910) returning id into cohort;
   insert into public.cohorts(ordinal) values (9911) returning id into previous_cohort;
   delete from public.recruitment_controls;
-  insert into public.recruitment_controls(cohort_id,application_mode,starts_at,ends_at,designer_url,notification_url,passboard_mode)
-    values (cohort,'auto',slot - interval '1 hour',slot,'https://example.com/designer','https://example.com/notify','auto');
+  insert into public.recruitment_controls(singleton,cohort_id,application_mode,starts_at,ends_at,designer_url,notification_url,passboard_mode)
+    values (true,cohort,'auto',slot - interval '1 hour',slot,'https://example.com/designer','https://example.com/notify','auto');
 
   assert public.application_count_snapshot_target(slot) = jsonb_build_object('cohortId',cohort,'ordinal',9910,'version',1);
   assert public.application_count_snapshot_target(slot + interval '1 minute') is null;

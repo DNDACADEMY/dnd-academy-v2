@@ -297,8 +297,11 @@
   min-width: 0;
   box-shadow: 0 3px 12px #17284f08;
 }
+.weeklyNoticeCard,
 .library {
   padding: 0;
+}
+.library {
   container-type: inline-size;
 }
 .libraryHead {
