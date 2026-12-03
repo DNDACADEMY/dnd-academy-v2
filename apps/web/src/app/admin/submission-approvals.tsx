@@ -3,7 +3,6 @@
 import { useEffect, useState } from 'react';
 
 import SubmissionPreview from '@/components/pages/SubmissionPreview';
-import type { MediaItem } from '@/lib/cms/content-contract';
 import {
   type ApprovalReview,
   organizerProfileLabels,
@@ -11,18 +10,24 @@ import {
   type Submission,
   type SubmissionJob,
   type SubmissionLink,
-  type SubmissionPublication,
+  type SubmissionInspection,
   submissionLabels,
   type SubmissionApprovalsWorkspace,
 } from '@/lib/cms/submission-contract';
 
-import { AdminRequestError, adminRequest } from './admin-request';
+import { AdminRequestError } from './admin-request';
+import {
+  approveReviewedSubmissions,
+  dispatchSubmissionPublication,
+  inspectSubmission,
+  readApprovalReview,
+  readSubmissionPublication,
+} from './submission-approval-api';
 import { type ApprovalOverview, publicPath, SubmissionFeedback, useSubmissionActions } from './submission-workspace';
 
 import adminStyles from './styles.module.scss';
 import styles from './submissions.module.scss';
 
-type Changes = SubmissionReview & { media: MediaItem[] };
 type ReviewedGroup = { key: string; linkIds: string[]; proposal: ApprovalReview };
 
 const labels: Record<string, string> = {
@@ -95,7 +100,7 @@ export default function SubmissionApprovals({
   const { router, busy, error, notice, setNotice, run, change } = useSubmissionActions();
   const { pending, readyTeams, organizers, readyCount, processing } = overview;
   const cohort = workspace.cohorts.find(({ id }) => id === workspace.cohortId);
-  const [details, setDetails] = useState<Record<string, Changes>>({});
+  const [details, setDetails] = useState<Record<string, SubmissionInspection>>({});
   const [reviewedGroup, setReviewedGroup] = useState<ReviewedGroup>();
   const [acceptConflicts, setAcceptConflicts] = useState(false);
   const [published, setPublished] = useState<{ kind: Submission['kind']; id: number }[]>([]);
@@ -104,19 +109,16 @@ export default function SubmissionApprovals({
   const jobToWatch = watchedJob ?? workspace.jobs.find(({ state }) => state === 'queued' || state === 'processing')?.id;
 
   useEffect(() => {
-    if (!jobToWatch) return;
+    const jobId = jobToWatch;
+    if (!jobId) return;
     const controller = new AbortController();
     let timeout: number | undefined;
     const watchUntil = Date.now() + 180_000;
-    async function refreshStatus() {
+    async function refreshStatus(jobId: string) {
       try {
-        const result = await adminRequest<SubmissionPublication | null>(
-          'submissions',
-          { action: 'publicationStatus', jobId: jobToWatch },
-          controller.signal,
-        );
-        if (controller.signal.aborted || !result || !jobToWatch) return;
-        setJobProgress({ id: jobToWatch, state: result.state });
+        const result = await readSubmissionPublication(jobId, controller.signal);
+        if (controller.signal.aborted || !result) return;
+        setJobProgress({ id: jobId, state: result.state });
         if (result.state === 'published' || result.state === 'failed') {
           setPublished(result.published);
           setNotice(
@@ -129,9 +131,9 @@ export default function SubmissionApprovals({
         // A temporary status failure does not affect the server job.
       }
       if (!controller.signal.aborted && Date.now() < watchUntil)
-        timeout = window.setTimeout(() => void refreshStatus(), 4000);
+        timeout = window.setTimeout(() => void refreshStatus(jobId), 4000);
     }
-    void refreshStatus();
+    void refreshStatus(jobId);
     return () => {
       controller.abort();
       window.clearTimeout(timeout);
@@ -141,7 +143,7 @@ export default function SubmissionApprovals({
     setReviewedGroup(undefined);
     setAcceptConflicts(false);
     void run(async () => {
-      const proposal = await adminRequest<ApprovalReview>('submissions', { action: 'reviewApproval', linkIds });
+      const proposal = await readApprovalReview(linkIds);
       setReviewedGroup({ key, linkIds, proposal });
     });
   }
@@ -149,8 +151,7 @@ export default function SubmissionApprovals({
   function approve(group: ReviewedGroup) {
     void run(async () => {
       try {
-        const { jobId } = await adminRequest<{ jobId: string }>('submissions', {
-          action: 'approve',
+        const { jobId } = await approveReviewedSubmissions({
           linkIds: group.linkIds,
           reviewedFingerprint: group.proposal.fingerprint,
           acceptConflicts,
@@ -232,7 +233,7 @@ export default function SubmissionApprovals({
                 return;
               }
               void run(async () => {
-                const result = await adminRequest<Changes>('submissions', { action: 'inspect', linkId: row.id });
+                const result = await inspectSubmission(row.id);
                 setDetails((current) => ({ ...current, [row.id]: result }));
               });
             }}
@@ -385,7 +386,7 @@ export default function SubmissionApprovals({
                       disabled={busy}
                       onClick={() =>
                         void run(async () => {
-                          await adminRequest('submissions', { action: 'dispatchPublication', jobId: job.id });
+                          await dispatchSubmissionPublication(job.id);
                           setWatchedJob(job.id);
                           router.refresh();
                         })
