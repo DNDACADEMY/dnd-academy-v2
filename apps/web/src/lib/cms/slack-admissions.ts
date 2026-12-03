@@ -41,7 +41,8 @@ const roles = {
 const kst = new Intl.DateTimeFormat('ko-KR', { timeZone: 'Asia/Seoul', dateStyle: 'short', timeStyle: 'short' });
 
 function adminLink() {
-  const host = process.env.VERCEL_ENV === 'production' ? 'dnd.ac' : process.env.VERCEL_URL;
+  const host =
+    process.env.VERCEL_ENV === 'production' ? 'dnd.ac' : (process.env.VERCEL_BRANCH_URL ?? process.env.VERCEL_URL);
   return host && /^[a-z0-9.-]+$/i.test(host)
     ? `<https://${host}/admin?section=admissions&tab=counts|접수 현황 열기>`
     : null;
