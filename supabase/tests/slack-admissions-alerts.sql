@@ -13,6 +13,8 @@ declare
   retry_job text;
   due_at timestamptz;
   queued_requests integer;
+  initial_revision bigint;
+  next_delivery_id bigint;
   delivery jsonb;
 begin
   insert into auth.users(id) values (allowed), (denied);
@@ -98,6 +100,36 @@ begin
   where id = (delivery->>'id')::bigint;
   assert public.claim_slack_admissions_delivery(delivery_id) is null;
   assert (select state from public.slack_admissions_deliveries where id = (delivery->>'id')::bigint) = 'unknown';
+  -- Keep the original sent record. Only a changed send time can create
+  -- another delivery for the same cohort and KST date.
+  update public.slack_admissions_deliveries set state = 'sent', slack_ts = '1.1'
+  where id = delivery_id returning schedule_revision into initial_revision;
+  perform public.save_slack_admissions_setting(allowed, 'summary', 'CTEST123', true, '18:10');
+  perform public.plan_slack_admissions_alerts('2030-01-02 18:11:00+09');
+  assert (select count(*) from public.slack_admissions_deliveries where event = 'summary') = 1;
+  assert (select schedule_revision from public.slack_admissions_settings where rule = 'summary') = initial_revision;
+
+  perform public.save_slack_admissions_setting(allowed, 'summary', 'CTEST123', true, '18:40');
+  perform public.plan_slack_admissions_alerts('2030-01-02 18:39:00+09');
+  assert (select count(*) from public.slack_admissions_deliveries where event = 'summary') = 1;
+  perform public.plan_slack_admissions_alerts('2030-01-02 18:40:00+09');
+  perform public.save_slack_admissions_setting(allowed, 'summary', 'CTEST123', true, '18:40');
+  perform public.plan_slack_admissions_alerts('2030-01-02 18:41:00+09');
+  assert (select count(*) from public.slack_admissions_deliveries where event = 'summary') = 2;
+  select id into strict next_delivery_id from public.slack_admissions_deliveries
+  where cohort_id = target_cohort and event = 'summary' and schedule_revision = initial_revision + 1;
+  assert public.claim_slack_admissions_delivery(delivery_id) is null;
+  delivery := public.claim_slack_admissions_delivery(next_delivery_id);
+  assert delivery->>'channelId' = 'CTEST123';
+  assert public.claim_slack_admissions_delivery(next_delivery_id) is null;
+  perform public.finish_slack_admissions_alert(next_delivery_id, (delivery->>'attemptId')::uuid,
+    'pending', null, 'rate_limited', 90);
+  assert exists (select 1 from cron.job where jobname = 'dnd-slack-admissions-retry-' || next_delivery_id);
+  perform public.save_slack_admissions_setting(allowed, 'summary', 'CTEST123', true, '19:10');
+  assert (select state from public.slack_admissions_deliveries where id = next_delivery_id) = 'cancelled';
+  assert not exists (select 1 from cron.job where jobname = 'dnd-slack-admissions-retry-' || next_delivery_id);
+  assert (select slack_ts from public.slack_admissions_deliveries where id = delivery_id) = '1.1';
+
   perform public.save_slack_admissions_setting(allowed, 'summary', 'GTEST456', false, '18:10');
   assert not exists (select 1 from cron.job where jobname in ('dnd-slack-admissions-alerts', retry_job));
   assert not has_function_privilege('authenticated', 'public.claim_slack_admissions_delivery(bigint)', 'execute');
