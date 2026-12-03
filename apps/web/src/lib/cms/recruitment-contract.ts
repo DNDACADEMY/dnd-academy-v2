@@ -34,3 +34,15 @@ export type PublicRecruitment = Omit<RecruitmentInput, 'cohortId'> & {
   announcement: { startsAt: string; endsAt: string | null; ready: boolean } | null;
 };
 export type RecruitmentControls = PublicRecruitment & { version: number; cohortId: number };
+
+export const cohortRecruitmentRequest = z.discriminatedUnion('action', [
+  recruitmentRequest.extend({ action: z.literal('save') }),
+  z.object({
+    action: z.literal('activate'),
+    cohortId: z.number().int().positive().safe(),
+    version: z.number().int().positive(),
+    activeCohortId: z.number().int().positive().safe().nullable(),
+  }),
+]);
+
+export type CohortRecruitmentRequest = z.infer<typeof cohortRecruitmentRequest>;

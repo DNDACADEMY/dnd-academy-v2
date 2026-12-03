@@ -1,15 +1,13 @@
 'use client';
 
+import { useRouter } from 'next/navigation';
 import { type FormEvent, useState } from 'react';
 
-import type { AdmissionsState } from '@/lib/cms/admissions-contract';
-import { recruitmentRequest, type RecruitmentControls } from '@/lib/cms/recruitment-contract';
 import {
-  CURRENT_FLAG,
-  DESIGNER_APPLICATION_LINK,
-  DEVELOPER_APPLICATION_LINK,
-  NEXT_COHORT_NOTIFICATION_URL,
-} from '@/lib/constants';
+  cohortRecruitmentRequest,
+  type CohortRecruitmentRequest,
+  type RecruitmentControls,
+} from '@/lib/cms/recruitment-contract';
 
 import { adminRequest } from './admin-request';
 import { useUnsavedChanges } from './use-unsaved-changes';
@@ -26,12 +24,17 @@ function fromKstInput(value: string) {
 
 export function RecruitmentControlsPanel({
   initial,
-  cohorts,
+  cohortId,
+  initialActiveCohortId,
 }: {
   initial: RecruitmentControls | null;
-  cohorts: AdmissionsState['cohorts'];
+  cohortId: number;
+  initialActiveCohortId: number | null;
 }) {
+  const router = useRouter();
   const [saved, setSaved] = useState(initial);
+  const [activeCohortId, setActiveCohortId] = useState(initialActiveCohortId);
+  const active = activeCohortId === cohortId;
   const [busy, setBusy] = useState(false);
   const [dirty, setDirty] = useState(false);
   const [error, setError] = useState('');
@@ -42,10 +45,11 @@ export function RecruitmentControlsPanel({
     event.preventDefault();
     const fields = new FormData(event.currentTarget);
     const text = (name: string) => String(fields.get(name) ?? '').trim();
-    const parsed = recruitmentRequest.safeParse({
+    const parsed = cohortRecruitmentRequest.safeParse({
+      action: 'save',
       version: saved?.version ?? null,
       input: {
-        cohortId: Number(text('cohort')),
+        cohortId,
         applicationMode: text('application-mode'),
         startsAt: fromKstInput(text('starts-at')),
         endsAt: fromKstInput(text('ends-at')),
@@ -62,24 +66,53 @@ export function RecruitmentControlsPanel({
       );
       return;
     }
+    await submit(parsed.data);
+  }
+
+  async function submit(request: CohortRecruitmentRequest) {
+    if (busy) return;
     setBusy(true);
     setError('');
+    setNotice('');
     try {
-      setSaved(await adminRequest<RecruitmentControls>('recruitment-controls', parsed.data));
-      setDirty(false);
-      setNotice('모집 버튼 설정을 저장했습니다.');
+      setSaved(await adminRequest<RecruitmentControls>('recruitment-controls', request));
+      if (request.action === 'activate') {
+        setActiveCohortId(cohortId);
+        router.refresh();
+        setNotice('홈페이지와 접수 집계·Slack 모집 요약의 대상 기수를 변경했습니다.');
+      } else {
+        setDirty(false);
+        setNotice('모집 설정을 저장했습니다.');
+      }
     } catch (error) {
-      setError((error as Error).message);
+      setError(error instanceof Error ? error.message : '모집 설정을 저장하지 못했습니다.');
     } finally {
       setBusy(false);
     }
   }
 
+  function activate() {
+    if (!saved || dirty || active) return;
+    if (!window.confirm(`${saved.cohort}기를 홈페이지와 접수 집계·Slack 모집 요약에 사용할까요?`)) return;
+    void submit({ action: 'activate', cohortId, version: saved.version, activeCohortId });
+  }
+
   return (
     <section className={styles.card}>
       <div className={styles.cardHeading}>
-        <h2>홈페이지 모집 버튼</h2>
-        <p>저장하면 홈과 다른 페이지의 지원하기·알림 버튼에 적용됩니다. 합격자 조회 버튼은 홈에 표시됩니다.</p>
+        <div>
+          <h2>모집 기간과 지원 폼</h2>
+          <p>
+            {active
+              ? '홈페이지와 접수 집계·Slack 모집 요약에 사용 중입니다.'
+              : '이 기수의 모집 설정을 미리 저장할 수 있습니다.'}
+          </p>
+        </div>
+        {!active && (
+          <button type="button" onClick={activate} disabled={busy || dirty || !saved}>
+            이 기수를 모집에 사용
+          </button>
+        )}
       </div>
       <form
         key={saved?.version ?? 'new'}
@@ -91,21 +124,6 @@ export function RecruitmentControlsPanel({
         }}
       >
         <fieldset className={styles.homeFields} disabled={busy}>
-          <label>
-            표시 기수
-            <select
-              name="cohort"
-              defaultValue={saved?.cohortId ?? cohorts.find((cohort) => cohort.ordinal === CURRENT_FLAG)?.id ?? ''}
-              required
-            >
-              <option value="">기수를 선택하세요</option>
-              {cohorts.map((cohort) => (
-                <option key={cohort.id} value={cohort.id}>
-                  {cohort.ordinal}기
-                </option>
-              ))}
-            </select>
-          </label>
           <section className={styles.mediaSlot} aria-label="지원하기 설정">
             <h3>지원하기</h3>
             <label>
@@ -125,7 +143,7 @@ export function RecruitmentControlsPanel({
                   step={1}
                   name="starts-at"
                   required
-                  defaultValue={asKstInput(saved?.startsAt ?? '2026-11-16T00:00:00+09:00')}
+                  defaultValue={saved ? asKstInput(saved.startsAt) : ''}
                 />
               </label>
               <label>
@@ -135,7 +153,7 @@ export function RecruitmentControlsPanel({
                   step={1}
                   name="ends-at"
                   required
-                  defaultValue={asKstInput(saved?.endsAt ?? '2026-12-07T00:00:00+09:00')}
+                  defaultValue={saved ? asKstInput(saved.endsAt) : ''}
                 />
               </label>
             </div>
@@ -146,7 +164,7 @@ export function RecruitmentControlsPanel({
                 type="url"
                 maxLength={2048}
                 placeholder="https://…"
-                defaultValue={saved ? (saved.designerUrl ?? '') : DESIGNER_APPLICATION_LINK}
+                defaultValue={saved?.designerUrl ?? ''}
               />
             </label>
             <label>
@@ -156,7 +174,7 @@ export function RecruitmentControlsPanel({
                 type="url"
                 maxLength={2048}
                 placeholder="https://…"
-                defaultValue={saved ? (saved.developerUrl ?? '') : DEVELOPER_APPLICATION_LINK}
+                defaultValue={saved?.developerUrl ?? ''}
               />
             </label>
             <p className={styles.muted}>비워 둔 직군은 지원 창에 표시되지 않습니다.</p>
@@ -167,7 +185,7 @@ export function RecruitmentControlsPanel({
                 type="url"
                 maxLength={2048}
                 required
-                defaultValue={saved?.notificationUrl ?? NEXT_COHORT_NOTIFICATION_URL}
+                defaultValue={saved?.notificationUrl ?? ''}
               />
             </label>
           </section>
@@ -186,8 +204,8 @@ export function RecruitmentControlsPanel({
             </p>
           </section>
           <div className={styles.buttons}>
-            <button type="submit" className={styles.primary} disabled={!cohorts.length || (!dirty && !!saved)}>
-              모집 버튼 설정 저장
+            <button type="submit" className={styles.primary} disabled={!dirty && !!saved}>
+              모집 설정 저장
             </button>
           </div>
           {error && (

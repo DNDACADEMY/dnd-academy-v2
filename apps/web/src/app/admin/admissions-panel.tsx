@@ -1,16 +1,15 @@
 'use client';
 
+import Link from 'next/link';
 import { useState } from 'react';
 
-import type { AdmissionsEventSelection, AdmissionsState } from '@/lib/cms/admissions-contract';
+import type { AdmissionsState } from '@/lib/cms/admissions-contract';
 import type { RecruitmentControls } from '@/lib/cms/recruitment-contract';
 
 import { AdmissionsApplicants, AdmissionsCohorts } from './admissions-registration';
 import { AdmissionsResults } from './admissions-results';
-import { AdmissionsSchedule } from './admissions-schedule';
 import { ApplicationCountPanel } from './application-count-panel';
 import { OrganizerApplicationPanel } from './organizer-application-panel';
-import { RecruitmentControlsPanel } from './recruitment-controls-panel';
 import { SlackAdmissionsPanel } from './slack-admissions-panel';
 import { useAdmissionsRequests } from './use-admissions-requests';
 
@@ -20,10 +19,8 @@ const tabs = [
   ['counts', '접수 현황'],
   ['organizer-applications', '운영진 지원현황'],
   ['results', '결과 관리'],
-  ['schedule', '발표 일정'],
-  ['homepage', '홈페이지 버튼'],
   ['applicants', '지원자 등록'],
-  ['cohorts', '기수 관리'],
+  ['cohorts', '기수 등록'],
   ['slack-alerts', 'Slack 알림'],
 ] as const;
 
@@ -50,22 +47,9 @@ export default function AdmissionsPanel({
     initial.events.find((event) => event.is_current)?.id ?? initial.events[0]?.id ?? 0,
   );
   const [active, setActive] = useState(tabs.find(([tab]) => tab === initialTab)?.[0] ?? 'results');
-  const [editingNewEvent, setEditingNewEvent] = useState(false);
   const [resetVersion, setResetVersion] = useState(0);
   const requests = useAdmissionsRequests();
   const { busy, feedback, disabled: savingDisabled, clearFeedback, retryRefresh } = requests;
-
-  function updateEvent({ event, currentEventId }: AdmissionsEventSelection) {
-    setState((previous) => ({
-      ...previous,
-      events: [event, ...previous.events.filter(({ id }) => id !== event.id)]
-        .map((item) => ({ ...item, is_current: item.id === currentEventId }))
-        .sort((left, right) => right.id - left.id),
-    }));
-    setEventId(event.id);
-    setEditingNewEvent(false);
-    setResetVersion((version) => version + 1);
-  }
 
   const selectedEvent = state.events.find(({ id }) => id === eventId);
   const dates = selectedEvent
@@ -79,7 +63,6 @@ export default function AdmissionsPanel({
         disabled={savingDisabled || !state.events.length}
         onChange={(event) => {
           setEventId(Number(event.target.value));
-          setEditingNewEvent(false);
           setResetVersion((version) => version + 1);
           clearFeedback();
         }}
@@ -99,8 +82,11 @@ export default function AdmissionsPanel({
       <div className={styles.pageHeading}>
         <div>
           <h1>모집 관리</h1>
-          <p>지원 결과, 발표 일정, 홈페이지 모집 버튼을 관리하세요.</p>
+          <p>접수 현황, 지원자, 결과를 관리하세요.</p>
         </div>
+        <Link href={`/admin?section=cohorts${selectedEvent ? `&cohort=${selectedEvent.cohort_id}` : ''}`}>
+          기수 일정 관리
+        </Link>
       </div>
       <div className={styles.tabs} aria-label="모집 업무">
         {tabs.map(([value, label]) => (
@@ -139,10 +125,7 @@ export default function AdmissionsPanel({
       {active === 'counts' && <ApplicationCountPanel cohorts={state.cohorts} current={recruitment?.cohort} />}
       {active === 'organizer-applications' && <OrganizerApplicationPanel />}
       {active === 'slack-alerts' && <SlackAdmissionsPanel />}
-      <div hidden={active !== 'homepage'}>
-        <RecruitmentControlsPanel initial={recruitment} cohorts={state.cohorts} />
-      </div>
-      {(active === 'results' || active === 'schedule') && (
+      {active === 'results' && (
         <section className={`${styles.card} ${styles.eventCard}`}>
           {eventPicker}
           {selectedEvent && (
@@ -157,23 +140,7 @@ export default function AdmissionsPanel({
       )}
 
       {active === 'results' && (
-        <AdmissionsResults
-          selectedEvent={selectedEvent}
-          resetVersion={resetVersion}
-          requests={requests}
-          onOpenSchedule={() => setActive('schedule')}
-        />
-      )}
-      {active === 'schedule' && (
-        <AdmissionsSchedule
-          selectedEvent={selectedEvent}
-          cohorts={state.cohorts}
-          cohortId={cohortId}
-          requests={requests}
-          editingNewEvent={editingNewEvent}
-          setEditingNewEvent={setEditingNewEvent}
-          onEventChange={updateEvent}
-        />
+        <AdmissionsResults selectedEvent={selectedEvent} resetVersion={resetVersion} requests={requests} />
       )}
       {active === 'applicants' && (
         <AdmissionsApplicants

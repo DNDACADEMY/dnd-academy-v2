@@ -22,8 +22,8 @@ begin
   insert into public.admin_permissions(user_id, permission) values (allowed, 'admissions'), (denied, 'content');
   insert into public.cohorts(ordinal) values (9935) returning id into target_cohort;
   delete from public.recruitment_controls;
-  insert into public.recruitment_controls(cohort_id, application_mode, starts_at, ends_at, designer_url, developer_url, notification_url, passboard_mode)
-  values (target_cohort, 'auto', '2030-01-01 00:00:00+09', '2030-01-03 00:00:00+09',
+  insert into public.recruitment_controls(singleton, cohort_id, application_mode, starts_at, ends_at, designer_url, developer_url, notification_url, passboard_mode)
+  values (true, target_cohort, 'auto', '2030-01-01 00:00:00+09', '2030-01-03 00:00:00+09',
     'https://example.test/design', 'https://example.test/develop', 'https://example.test/notify', 'auto');
 
   begin
