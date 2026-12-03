@@ -7,7 +7,9 @@ import { slackBotConfigured } from '@/lib/cms/slack-bot';
 
 export const maxDuration = 60;
 const headers = { 'Cache-Control': 'private, no-store' };
-const requestBody = z.object({ deliveryId: z.number().int().positive().max(Number.MAX_SAFE_INTEGER) });
+const deliveryRequest = z.object({
+  deliveryId: z.number().int().positive().max(Number.MAX_SAFE_INTEGER),
+});
 
 export async function POST(request: Request) {
   const secret = process.env.DND_SLACK_ADMISSIONS_WORKER_SECRET;
@@ -18,7 +20,7 @@ export async function POST(request: Request) {
     return new Response(null, { status: 403, headers });
   }
 
-  const body = requestBody.safeParse(await request.json().catch(() => null));
+  const body = deliveryRequest.safeParse(await request.json().catch(() => null));
   if (!body.success) return new Response(null, { status: 422, headers });
 
   try {

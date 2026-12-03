@@ -1,5 +1,6 @@
 \set ON_ERROR_STOP on
 begin;
+set local timezone = 'UTC';
 
 do $test$
 declare
@@ -10,6 +11,8 @@ declare
   token uuid;
   delivery_id bigint;
   retry_job text;
+  due_at timestamptz;
+  queued_requests integer;
   delivery jsonb;
 begin
   insert into auth.users(id) values (allowed), (denied);
@@ -77,6 +80,16 @@ begin
   perform public.finish_slack_admissions_alert(delivery_id, token, 'pending', null, 'rate_limited', 90);
   assert exists (select 1 from cron.job where jobname = retry_job);
   assert public.claim_slack_admissions_delivery(delivery_id) is null;
+  -- Advance the fixture's retry time and invoke the same callback used by pg_cron.
+  due_at := date_trunc('minute', statement_timestamp());
+  perform cron.schedule(retry_job, '0 0 1 1 *',
+    format('select public.run_slack_admissions_retry(%s, %L::timestamptz)', delivery_id, due_at));
+  update public.slack_admissions_deliveries set available_at = due_at where id = delivery_id;
+  select count(*) into queued_requests from net.http_request_queue;
+  perform public.run_slack_admissions_retry(delivery_id, due_at);
+  perform public.run_slack_admissions_retry(delivery_id, due_at);
+  assert (select count(*) from net.http_request_queue) = queued_requests + 1;
+  assert not exists (select 1 from cron.job where jobname = retry_job);
   update public.slack_admissions_deliveries set available_at = statement_timestamp()
   where id = (delivery->>'id')::bigint;
   delivery := public.claim_slack_admissions_delivery(delivery_id);
