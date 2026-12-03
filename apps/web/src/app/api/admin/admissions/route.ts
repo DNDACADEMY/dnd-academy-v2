@@ -1,15 +1,23 @@
-import { readAdmissions, writeAdmissions } from '@/lib/cms/admissions';
-import { admissionsRequest } from '@/lib/cms/admissions-contract';
+import { readAdmissions, readAdmissionsSelection, writeAdmissions } from '@/lib/cms/admissions';
+import { admissionsRequest, admissionsSelection } from '@/lib/cms/admissions-contract';
 import { canAdmin } from '@/lib/cms/permissions';
 import { DatabaseError } from '@/lib/cms/supabase';
 
 const headers = { 'Cache-Control': 'private, no-store' };
 
-export async function GET() {
+export async function GET(request: Request) {
   const actor = await canAdmin('admissions');
   if (!actor) return Response.json({ message: '모집 담당 권한이 필요합니다.' }, { status: 403, headers });
   try {
-    return Response.json(await readAdmissions(actor), { headers });
+    const parameters = new URL(request.url).searchParams;
+    if (!parameters.has('scope')) return Response.json(await readAdmissions(actor), { headers });
+    const selection = admissionsSelection.safeParse({
+      scope: parameters.get('scope'),
+      eventId: Number(parameters.get('eventId')),
+      applicantId: Number(parameters.get('applicantId')),
+    });
+    if (!selection.success) return Response.json({ message: '조회 대상을 확인해 주세요.' }, { status: 422, headers });
+    return Response.json(await readAdmissionsSelection(actor, selection.data), { headers });
   } catch (error) {
     return failure(error);
   }

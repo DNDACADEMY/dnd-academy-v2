@@ -2,7 +2,14 @@
 
 import { type FormEvent, useState } from 'react';
 
-import { type AdmissionsState, positions, statuses } from '@/lib/cms/admissions-contract';
+import {
+  type AdmissionsEventSelection,
+  type AdmissionsSelection,
+  type AdmissionsState,
+  type AdmissionsWriteResult,
+  positions,
+  statuses,
+} from '@/lib/cms/admissions-contract';
 import type { RecruitmentControls } from '@/lib/cms/recruitment-contract';
 
 import { adminRequest } from './admin-request';
@@ -30,6 +37,16 @@ const positionLabels: Record<string, string> = {
   DESIGNER: '디자인',
 };
 const statusLabels = { NONE: '미정', PASSED: '합격', FAILED: '불합격', WAITLISTED: '예비 합격' };
+
+type Feedback =
+  | { kind: 'success' | 'error'; message: string }
+  | { kind: 'refresh-error'; message: string; selection: AdmissionsSelection };
+
+function savedMessage(result: AdmissionsWriteResult) {
+  if (result.outcome === 'duplicate') return '이미 등록되어 있습니다.';
+  if (result.changed === 0) return '변경 없음';
+  return result.changed === undefined ? '저장했습니다.' : `${result.changed}건을 반영했습니다.`;
+}
 
 function kstInput(iso: string | null | undefined) {
   return iso ? new Date(Date.parse(iso) + 9 * 60 * 60 * 1000).toISOString().slice(0, 19) : '';
@@ -112,46 +129,89 @@ export default function AdmissionsPanel({
     initial.events.find((event) => event.is_current)?.id ?? initial.events[0]?.id ?? 0,
   );
   const [match, setMatch] = useState<AdmissionsState['match']>();
-  const [message, setMessage] = useState('');
-  const [failed, setFailed] = useState(false);
+  const [feedback, setFeedback] = useState<Feedback>();
   const [active, setActive] = useState(tabs.find(([tab]) => tab === initialTab)?.[0] ?? 'results');
   const [editingNewEvent, setEditingNewEvent] = useState(false);
   const [busy, setBusy] = useState(false);
+  const savingDisabled = busy || feedback?.kind === 'refresh-error';
+
+  async function refreshSelection(selection: AdmissionsSelection, message: string) {
+    try {
+      const parameters = new URLSearchParams({ scope: selection.scope });
+      if (selection.scope !== 'cohorts') parameters.set('eventId', String(selection.eventId));
+      if (selection.scope === 'result') parameters.set('applicantId', String(selection.applicantId));
+      const response = await fetch(`/api/admin/admissions?${parameters}`, { cache: 'no-store' });
+      if (!response.ok) throw new Error('목록 갱신 실패');
+      switch (selection.scope) {
+        case 'cohorts': {
+          const cohorts: AdmissionsState['cohorts'] = await response.json();
+          setState((previous) => ({ ...previous, cohorts }));
+          setCohortId((current) => current || cohorts[0]?.id || 0);
+          break;
+        }
+        case 'event': {
+          const { event, currentEventId }: AdmissionsEventSelection = await response.json();
+          setState((previous) => ({
+            ...previous,
+            events: [event, ...previous.events.filter(({ id }) => id !== event.id)]
+              .map((item) => ({ ...item, is_current: item.id === currentEventId }))
+              .sort((left, right) => right.id - left.id),
+          }));
+          setEventId(event.id);
+          setEditingNewEvent(false);
+          break;
+        }
+        case 'result': {
+          const updated: AdmissionsState['match'] = await response.json();
+          setMatch((current) => (current?.id === selection.applicantId ? updated : current));
+          break;
+        }
+      }
+      setFeedback({ kind: 'success', message });
+    } catch {
+      setFeedback({ kind: 'refresh-error', message, selection });
+    }
+  }
 
   async function run(payload: Record<string, unknown>) {
+    if (savingDisabled) return false;
     setBusy(true);
-    setMessage('');
-    setFailed(false);
+    setFeedback(undefined);
     try {
-      const result = await adminRequest<AdmissionsState | { outcome: string; changed?: number }>('admissions', payload);
-      if ('match' in result) {
+      if (payload.action === 'search') {
+        const result = await adminRequest<AdmissionsState>('admissions', payload);
         setMatch(result.match);
-      } else {
-        setMatch(undefined);
-        const response = await fetch('/api/admin/admissions', { cache: 'no-store' });
-        if (!response.ok) throw new Error('저장 후 목록을 갱신하지 못했습니다.');
-        const updated: AdmissionsState = await response.json();
-        setState(updated);
-        setCohortId((current) => current || updated.cohorts[0]?.id || 0);
-        if (payload.action === 'event' && typeof payload.id === 'number') {
-          setEventId(payload.id);
-          setEditingNewEvent(false);
-        } else {
-          setEventId((current) => current || updated.events[0]?.id || 0);
-        }
-        setMessage(
-          result.outcome === 'duplicate'
-            ? '이미 등록되어 있습니다.'
-            : result.changed === undefined
-              ? '저장했습니다.'
-              : `${result.changed}건을 반영했습니다.`,
-        );
+        return true;
       }
+      const result = await adminRequest<AdmissionsWriteResult>('admissions', payload);
+      const message = savedMessage(result);
+      let selection: AdmissionsSelection | undefined;
+      if (payload.action === 'cohort') selection = { scope: 'cohorts' };
+      if (
+        typeof result.id === 'number' &&
+        (payload.action === 'event' || payload.action === 'ready' || payload.action === 'close')
+      ) {
+        selection = { scope: 'event', eventId: result.id };
+      }
+      if (payload.action === 'results' && match) {
+        selection = { scope: 'result', eventId, applicantId: match.id };
+      }
+      if (selection) await refreshSelection(selection, message);
+      else setFeedback({ kind: 'success', message });
       return true;
     } catch (error) {
-      setFailed(true);
-      setMessage((error as Error).message);
+      setFeedback({ kind: 'error', message: (error as Error).message });
       return false;
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function retryRefresh() {
+    if (busy || feedback?.kind !== 'refresh-error') return;
+    setBusy(true);
+    try {
+      await refreshSelection(feedback.selection, feedback.message);
     } finally {
       setBusy(false);
     }
@@ -183,12 +243,12 @@ export default function AdmissionsPanel({
       발표 이벤트
       <select
         value={eventId}
-        disabled={!state.events.length}
+        disabled={savingDisabled || !state.events.length}
         onChange={(event) => {
           setEventId(Number(event.target.value));
           setEditingNewEvent(false);
           setMatch(undefined);
-          setMessage('');
+          setFeedback(undefined);
         }}
       >
         {!state.events.length && <option value={0}>등록된 발표 일정 없음</option>}
@@ -217,21 +277,33 @@ export default function AdmissionsPanel({
             key={value}
             type="button"
             aria-pressed={active === value}
+            disabled={busy}
             onClick={() => {
               setActive(value);
               setMatch(undefined);
-              setMessage('');
+              setFeedback((previous) => (previous?.kind === 'refresh-error' ? previous : undefined));
             }}
           >
             {label}
           </button>
         ))}
       </div>
-      {message && (
-        <p className={failed ? styles.error : styles.status} role={failed ? 'alert' : 'status'}>
-          {message}
-        </p>
-      )}
+      {feedback &&
+        (feedback.kind === 'refresh-error' ? (
+          <div className={styles.refreshWarning}>
+            <p role="status">저장 완료 · 목록 갱신 실패. {feedback.message}</p>
+            <button type="button" onClick={() => void retryRefresh()} disabled={busy}>
+              다시 조회
+            </button>
+          </div>
+        ) : (
+          <p
+            className={feedback.kind === 'error' ? styles.error : styles.status}
+            role={feedback.kind === 'error' ? 'alert' : 'status'}
+          >
+            {feedback.message}
+          </p>
+        ))}
 
       {active === 'counts' && <ApplicationCountPanel cohorts={state.cohorts} current={recruitment?.cohort} />}
       {active === 'organizer-applications' && <OrganizerApplicationPanel />}
@@ -273,7 +345,7 @@ export default function AdmissionsPanel({
                   });
                 }}
               >
-                <fieldset className={styles.fields} disabled={busy}>
+                <fieldset className={styles.fields} disabled={savingDisabled}>
                   <div className={styles.grid} onChange={() => setMatch(undefined)}>
                     {identityFields()}
                   </div>
@@ -333,12 +405,11 @@ export default function AdmissionsPanel({
                     )
                       form.reset();
                   } catch (error) {
-                    setFailed(true);
-                    setMessage((error as Error).message);
+                    setFeedback({ kind: 'error', message: (error as Error).message });
                   }
                 }}
               >
-                <fieldset disabled={busy} className={styles.fields}>
+                <fieldset disabled={savingDisabled} className={styles.fields}>
                   <label>
                     결과 CSV <input type="file" name="csv" accept=".csv,text/csv" required />
                   </label>
@@ -370,7 +441,7 @@ export default function AdmissionsPanel({
                 <p>모든 시각은 한국 표준시(KST)입니다.</p>
               </div>
               {selectedEvent && (
-                <button type="button" onClick={() => setEditingNewEvent(!editingNewEvent)}>
+                <button type="button" disabled={savingDisabled} onClick={() => setEditingNewEvent(!editingNewEvent)}>
                   {editingNewEvent ? '기존 일정으로' : '＋ 새 일정'}
                 </button>
               )}
@@ -397,7 +468,7 @@ export default function AdmissionsPanel({
                 })
               }
             >
-              <fieldset disabled={busy || !state.cohorts.length} className={styles.fields}>
+              <fieldset disabled={savingDisabled || !state.cohorts.length} className={styles.fields}>
                 <div className={styles.grid}>
                   <label>
                     이벤트 ID{' '}
@@ -450,7 +521,7 @@ export default function AdmissionsPanel({
                 <button
                   type="button"
                   className={styles.primary}
-                  disabled={busy || selectedEvent?.ready}
+                  disabled={savingDisabled || selectedEvent?.ready}
                   onClick={() => {
                     if (window.confirm(`${schedule.name}의 공개 준비를 확정할까요?`))
                       void run({ action: 'ready', eventId });
@@ -461,7 +532,7 @@ export default function AdmissionsPanel({
                 <button
                   type="button"
                   className={styles.danger}
-                  disabled={busy || !selectedEvent?.ready}
+                  disabled={savingDisabled || !selectedEvent?.ready}
                   onClick={() => {
                     if (window.confirm(`${schedule.name}의 결과 조회를 닫을까요?`))
                       void run({ action: 'close', eventId });
@@ -498,7 +569,7 @@ export default function AdmissionsPanel({
               )
             }
           >
-            <fieldset disabled={busy || !state.cohorts.length} className={styles.fields}>
+            <fieldset disabled={savingDisabled || !state.cohorts.length} className={styles.fields}>
               <label>
                 대상 기수{' '}
                 <select value={cohortId} onChange={(event) => setCohortId(Number(event.target.value))}>
@@ -574,7 +645,7 @@ export default function AdmissionsPanel({
                 submit(event, (data) => ({ action: 'cohort', ordinal: Number(data.get('ordinal')) }), true)
               }
             >
-              <fieldset className={styles.fields} disabled={busy}>
+              <fieldset className={styles.fields} disabled={savingDisabled}>
                 <label>
                   기수 번호 <input name="ordinal" type="number" min="1" required />
                 </label>

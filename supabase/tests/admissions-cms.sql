@@ -14,6 +14,7 @@ declare
   workspace jsonb;
   check_result jsonb;
   result_status public.application_status;
+  selected_applicant bigint;
   name_hash text := repeat('a',64);
   email_hash text := repeat('b',64);
   body jsonb;
@@ -34,6 +35,7 @@ begin
   exception when insufficient_privilege then null;
   end;
   assert not has_function_privilege('authenticated','public.admissions_write(uuid,text,jsonb)','execute');
+  assert not has_function_privilege('authenticated','public.admissions_selection(uuid,text,bigint,bigint)','execute');
   assert not has_function_privilege('anon','public.check_admission(bigint,text,text,text)','execute');
   assert not has_table_privilege('authenticated','public.applications','select');
 
@@ -42,6 +44,9 @@ begin
   perform public.admissions_write(admissions_user,'event',jsonb_build_object('id',actor_event,'cohortId',cohort_id,
     'name','가상 발표','startsAt','2026-12-19T00:00:00+09:00','endsAt','2026-12-19T00:10:00+09:00','current',true));
   perform public.admissions_write(admissions_user,'ready',jsonb_build_object('eventId',actor_event));
+  workspace := public.admissions_selection(admissions_user,'event',actor_event,null);
+  assert (workspace->>'currentEventId')::bigint = actor_event and (workspace->'event'->>'ready')::boolean;
+  assert jsonb_typeof(public.admissions_selection(admissions_user,'cohorts',null,null)) = 'array';
   select * into event from public.admission_events where id=actor_event;
   assert not public.event_open(event,'2026-12-18T23:59:59.999999+09');
   assert public.event_open(event,'2026-12-19T00:00:00+09');
@@ -55,7 +60,7 @@ begin
 
   body := jsonb_build_object('cohortId',cohort_id,'position','FRONTEND','nameCiphertext','fixture','emailCiphertext','fixture',
     'nameHash',name_hash,'emailHash',email_hash);
-  perform public.admissions_write(admissions_user,'applicant',body);
+  selected_applicant := (public.admissions_write(admissions_user,'applicant',body)->>'id')::bigint;
   perform public.admissions_write(admissions_user,'event',jsonb_build_object('id',other_event,'cohortId',cohort_id,
     'name','가상 발표','startsAt',statement_timestamp() - interval '1 minute','current',false));
   assert public.check_admission(other_event,name_hash,email_hash,'test-visitor')->>'code' = 'AP002';
@@ -70,6 +75,11 @@ begin
   end loop;
   assert public.admissions_write(admissions_user,'applicant',body)->>'outcome' = 'duplicate';
   assert public.admissions_write(admissions_user,'applicant',body || '{"position":"DESIGNER"}')->>'outcome' = 'conflict';
+  workspace := public.admissions_selection(admissions_user,'result',other_event,selected_applicant);
+  assert workspace = jsonb_build_object('id', selected_applicant, 'position', 'FRONTEND', 'status', 'WAITLISTED');
+  assert public.admissions_selection(admissions_user,'result',other_event,selected_applicant + 1000000) is null;
+  assert public.admissions_write(admissions_user,'results',jsonb_build_object('eventId',other_event, 'rows',
+    jsonb_build_array(jsonb_build_object('nameHash',name_hash,'emailHash',email_hash,'status','WAITLISTED'))))->>'changed' = '0';
   assert public.check_admission(other_event,name_hash,email_hash,'test-visitor')->>'status' = 'WAITLISTED';
   assert public.check_admission(other_event,name_hash,repeat('c',64),'test-visitor')->>'code' = 'AP001';
   perform public.admissions_write(admissions_user,'close',jsonb_build_object('eventId',other_event));
@@ -108,6 +118,11 @@ begin
   assert (select count(*) from public.cms_permissions(admissions_user)) = 0;
   begin
     perform public.admissions_read(admissions_user,null,null,null);
+    raise exception 'same Auth subject retained revoked workspace rights';
+  exception when insufficient_privilege then null;
+  end;
+  begin
+    perform public.admissions_selection(admissions_user,'result',other_event,selected_applicant);
     raise exception 'same Auth subject retained revoked rights';
   exception when insufficient_privilege then null;
   end;
