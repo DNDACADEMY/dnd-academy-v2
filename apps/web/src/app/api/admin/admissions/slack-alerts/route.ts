@@ -67,6 +67,9 @@ export async function POST(request: Request) {
     return Response.json({ saved: true }, { headers });
   } catch (error) {
     if (error instanceof DatabaseError && error.code === '42501') return forbidden();
+    if (error instanceof DatabaseError && error.code === '55000') {
+      return fail(503, '자동 발송을 예약하려면 Slack 알림 워커 설정을 확인해 주세요.');
+    }
     if (error instanceof SlackBotError) {
       if (error.code === 'unconfigured') return fail(503, 'Slack 봇 연결을 확인해 주세요.');
       if (error.uncertain) return fail(502, '발송 응답을 확인하지 못했습니다. Slack 채널을 확인해 주세요.');

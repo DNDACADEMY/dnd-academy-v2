@@ -50,7 +50,10 @@ async function slackRequest(
   }
   if (response.status === 429) {
     const delay = Number(response.headers.get('Retry-After'));
-    throw new SlackBotError('rate_limited', delay > 0 ? delay : 60);
+    throw new SlackBotError(
+      'rate_limited',
+      Number.isInteger(delay) && delay > 0 && delay <= 2_147_483_647 ? delay : 60,
+    );
   }
   if (!response.ok)
     throw new SlackBotError(`http_${response.status}`, undefined, Boolean(body) && response.status >= 500);
