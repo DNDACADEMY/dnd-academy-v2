@@ -85,7 +85,7 @@ function SummaryForm({
       <div className={styles.cardHeading}>
         <div>
           <h3 id="slack-summary">{summaryLabel}</h3>
-          <p>모집 기간의 누적과 오늘 순증을 보냅니다.</p>
+          <p>모집 기간의 누적과 오늘 순증을 보냅니다. 시각을 바꿔 저장하면 오늘도 새 시각에 발송할 수 있습니다.</p>
         </div>
       </div>
       <form className={styles.form} onSubmit={submit}>
