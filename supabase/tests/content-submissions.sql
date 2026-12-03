@@ -11,9 +11,13 @@ declare
   project_link uuid;
   review_link uuid;
   organizer_link uuid;
+  pending_organizer uuid;
   project_id integer;
   review_id integer;
   result jsonb;
+  approval_view jsonb;
+  teams_view jsonb;
+  organizers_view jsonb;
   job uuid;
   worker uuid := gen_random_uuid();
   recovery uuid := gen_random_uuid();
@@ -35,6 +39,12 @@ begin
     raise exception 'admissions-only account accessed submissions';
   exception when insufficient_privilege then null;
   end;
+  begin
+    perform public.admin_submission_view(other_admin,'organizers',9989);
+    raise exception 'admissions-only account accessed organizer links';
+  exception when insufficient_privilege then null;
+  end;
+  assert not has_function_privilege('authenticated','public.admin_submission_view(uuid,text,integer)','execute');
   assert not has_function_privilege('anon','public.save_submission(uuid,text,integer,jsonb,boolean)','execute');
   assert not has_table_privilege('anon','public.content_submission_links','select');
   assert public.admin_submission_action(editor,'teams',jsonb_build_object('cohortId',cohort,'count',8))->>'changed'='8';
@@ -86,6 +96,21 @@ begin
   end;
   assert public.save_submission(review_link,review_hash,0,review,true)->>'state'='submitted';
   assert public.save_submission(project_link,project_hash,1,project,true)->>'state'='submitted';
+  pending_organizer := (public.admin_submission_action(editor,'issue',jsonb_build_object(
+    'kind','organizer','label','승인 대기 운영진','position','개발','archived',false,
+    'tokenHash',repeat('d',64),'expiresAt',deadline))->>'id')::uuid;
+  update public.content_submission_links set submitted_at=statement_timestamp() where id=pending_organizer;
+
+  teams_view := public.admin_submission_view(editor,'teams',9989);
+  organizers_view := public.admin_submission_view(editor,'organizers',9989);
+  approval_view := public.admin_submission_view(editor,'approvals',9989);
+  assert teams_view->'teams' = public.admin_submission_workspace(editor,9989)->'teams';
+  assert jsonb_array_length(teams_view->'links')=2 and not (teams_view ? 'jobs');
+  assert jsonb_array_length(organizers_view->'links')=2 and not (organizers_view ?| array['teams','cohorts','jobs']);
+  assert teams_view->>'waitingCount' = '3' and organizers_view->>'waitingCount' = '3';
+  assert jsonb_array_length(approval_view->'links')=3 and jsonb_array_length(approval_view->'teams')=1;
+  assert approval_view->'teams'->0->>'id'=team::text and not (approval_view->'teams'->0 ? 'members');
+  assert jsonb_array_length(public.admin_submission_view(editor,'approvals',9990)->'links')=1;
   begin
     perform public.read_submission(project_link,project_hash);
     raise exception 'submitted link could still edit';
@@ -109,6 +134,9 @@ begin
   end;
   assert not exists (select 1 from public.submission_publication_links where link_id=project_link);
   job := public.queue_reviewed_submission_publication(editor,team,array[project_link,review_link],fingerprint,expected_versions);
+  assert public.admin_submission_view(editor,'teams',9989)->>'waitingCount'='1';
+  assert public.admin_submission_view(editor,'organizers',9989)->>'waitingCount'='1';
+  assert public.admin_submission_view(editor,'approvals',9989)->'jobs'->0->>'id'=job::text;
   assert public.queue_reviewed_submission_publication(editor,team,array[review_link,project_link],fingerprint,expected_versions)=job;
   assert public.queue_submission_publication(editor,array[review_link,project_link],fingerprint)=job;
   assert public.claim_submission_publication(job,worker)->>'actor'=editor::text;
@@ -138,6 +166,8 @@ begin
   assert (select p->>'name' from public.published_content('project',project_id) p)='검증 프로젝트';
   assert (select (r->>'projectId')::integer from public.published_content('review',review_id) r)=project_id;
   assert (select t.project_id from public.submission_teams t where id=team)=project_id;
+  assert jsonb_array_length(public.admin_submission_view(editor,'approvals',9989)->'links')=1;
+  assert public.admin_submission_view(editor,'teams',9989)->'links' @> '[{"state":"published"}]';
   begin
     perform public.publish_submission_batch(editor,jsonb_build_array(
       jsonb_build_object('linkId',project_link,'kind','project','input',project)
@@ -147,6 +177,7 @@ begin
   end;
 
   perform public.admin_submission_action(editor,'revoke',jsonb_build_object('linkId',organizer_link));
+  assert public.admin_submission_view(editor,'organizers',9989)->'links' @> '[{"state":"revoked"}]';
   begin
     perform public.read_submission(organizer_link,organizer_hash);
     raise exception 'revoked link opened';

@@ -3,7 +3,7 @@ import { createHash, randomBytes } from 'node:crypto';
 
 import { contentEnabled } from './content';
 import type { ContentKind } from './content-contract';
-import type { Submission, SubmissionContentMatch, SubmissionJob, SubmissionWorkspace } from './submission-contract';
+import type { Submission, SubmissionContentMatch, SubmissionView, SubmissionWorkspace } from './submission-contract';
 import { DatabaseError, rpc } from './supabase';
 
 export const submissionHeaders = {
@@ -18,14 +18,12 @@ export const tokenHash = (token: string) => createHash('sha256').update(token).d
 
 export const submissionsEnabled = () => contentEnabled() && process.env.DND_CONTENT_SUBMISSIONS === 'enabled';
 
-export async function submissionWorkspace(actor: string, cohort: number | null): Promise<SubmissionWorkspace> {
-  const workspace = await rpc<Omit<SubmissionWorkspace, 'jobs'>>('admin_submission_workspace', {
+export function submissionWorkspace(actor: string, view: SubmissionView, cohort: number | null) {
+  return rpc<SubmissionWorkspace>('admin_submission_view', {
     actor,
+    selected_view: view,
     cohort_number: cohort,
   });
-  const ids = workspace.links.filter(({ state }) => state === 'submitted').map(({ id }) => id);
-  const jobs = ids.length ? await rpc<SubmissionJob[]>('list_submission_publications', { actor, link_ids: ids }) : [];
-  return { ...workspace, jobs };
 }
 
 export function lookupSubmissionContent(actor: string, options: { kind: ContentKind; query: string; cohort?: number }) {

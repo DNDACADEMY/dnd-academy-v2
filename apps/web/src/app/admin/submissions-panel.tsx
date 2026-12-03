@@ -3,7 +3,7 @@
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useState } from 'react';
 
-import type { SubmissionWorkspace } from '@/lib/cms/submission-contract';
+import type { SubmissionView, SubmissionWorkspace } from '@/lib/cms/submission-contract';
 
 import SubmissionApprovals from './submission-approvals';
 import { OrganizerSubmissionLinks } from './submission-links';
@@ -17,8 +17,6 @@ const views = [
   { id: 'teams', label: '조별 링크 관리', description: '프로젝트 · 참여 후기' },
   { id: 'organizers', label: '운영진 링크 관리', description: '운영진 소개 등록 · 수정' },
 ] as const;
-type View = (typeof views)[number]['id'];
-
 export default function SubmissionsPanel({
   workspace,
   target,
@@ -28,17 +26,17 @@ export default function SubmissionsPanel({
 }) {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const routeView = views.find(({ id }) => id === searchParams.get('view'))?.id;
-  const view = routeView ?? (target ? (target.kind === 'organizer' ? 'organizers' : 'teams') : 'approvals');
+  const { view } = workspace;
   const [issued, setIssued] = useState<IssuedLink[]>([]);
-  const overview = approvalOverview(workspace);
-  const cohort = workspace.cohorts.find(({ id }) => id === workspace.cohortId);
+  const overview = view === 'approvals' ? approvalOverview(workspace) : null;
+  const waitingCount = view === 'approvals' ? (overview?.waitingCount ?? 0) : workspace.waitingCount;
+  const cohort = view === 'organizers' ? undefined : workspace.cohorts.find(({ id }) => id === workspace.cohortId);
 
-  function selectView(next: View) {
+  function selectView(next: SubmissionView) {
     if (next === view) return;
     const params = new URLSearchParams(searchParams.toString());
     params.set('view', next);
-    window.history.pushState(null, '', `/admin?${params}`);
+    router.push(`/admin?${params}`);
   }
 
   function recordIssue(link: IssuedLink) {
@@ -58,7 +56,7 @@ export default function SubmissionsPanel({
           <button type="button" key={id} aria-pressed={id === view} onClick={() => selectView(id)}>
             <strong>{label}</strong>
             <small>{description}</small>
-            {id === 'approvals' && overview.waitingCount > 0 && <span>{overview.waitingCount}건</span>}
+            {id === 'approvals' && waitingCount > 0 && <span>{waitingCount}건</span>}
           </button>
         ))}
       </nav>
@@ -86,7 +84,7 @@ export default function SubmissionsPanel({
           {view === 'approvals' && <p>운영진 제출은 기수와 관계없이 표시됩니다.</p>}
         </div>
       )}
-      {view === 'approvals' && (
+      {view === 'approvals' && overview && (
         <SubmissionApprovals
           workspace={workspace}
           overview={overview}
@@ -104,7 +102,7 @@ export default function SubmissionsPanel({
       )}
       {view === 'organizers' && (
         <OrganizerSubmissionLinks
-          links={workspace.links.filter(({ kind }) => kind === 'organizer')}
+          links={workspace.links}
           target={target?.kind === 'organizer' ? target : undefined}
           issued={issued.filter(({ kind }) => kind === 'organizer')}
           onIssue={recordIssue}

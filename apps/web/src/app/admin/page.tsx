@@ -8,6 +8,7 @@ import { contentKinds } from '@/lib/cms/content-contract';
 import { editableHome } from '@/lib/cms/home';
 import { adminSession } from '@/lib/cms/permissions';
 import { readRecruitmentControls } from '@/lib/cms/recruitment';
+import { resolveSubmissionView } from '@/lib/cms/submission-contract';
 import { submissionsEnabled, submissionWorkspace } from '@/lib/cms/submissions';
 
 import { signOut } from './actions';
@@ -32,6 +33,7 @@ type Props = {
     tab?: string;
     cohort?: string;
     target?: string;
+    view?: string;
   }>;
 };
 const contentLabels = { project: '프로젝트', organizer: '운영진', review: '후기' };
@@ -107,7 +109,8 @@ export default async function Admin({ searchParams }: Props) {
   const [submissionTarget] = targetId === null ? [] : await editableContent(session.id, kind, targetId);
   const submissionCohort =
     query.cohort && /^[1-9]\d{0,3}$/.test(query.cohort) ? Number(query.cohort) : (submissionTarget?.cohort ?? null);
-  const submissions = showSubmissions ? await submissionWorkspace(session.id, submissionCohort) : null;
+  const submissionView = resolveSubmissionView(query.view, submissionTarget ? kind : undefined);
+  const submissions = showSubmissions ? await submissionWorkspace(session.id, submissionView, submissionCohort) : null;
   return (
     <div className={`${styles.admin} ${styles.workspace}`} data-admin-workspace>
       <aside className={styles.sidebar}>
