@@ -113,11 +113,21 @@ type SlackBlock =
 
 export type SlackMessage = { text: string; blocks: SlackBlock[] };
 
-export async function postSlackMessage(channel: string, message: string | SlackMessage) {
+export async function postSlackMessage(
+  channel: string,
+  message: string | SlackMessage,
+  options?: { plainText: boolean },
+) {
   const content = typeof message === 'string' ? { text: message } : message;
   const result = z.object({ ts: z.string().regex(/^\d+\.\d+$/) }).safeParse(
     await slackRequest('chat.postMessage', {
-      body: { channel, ...content, unfurl_links: false, unfurl_media: false },
+      body: {
+        channel,
+        ...content,
+        ...(options?.plainText ? { mrkdwn: false } : {}),
+        unfurl_links: false,
+        unfurl_media: false,
+      },
     }),
   );
   if (!result.success) throw new SlackBotError('message_status_unknown', undefined, true);
