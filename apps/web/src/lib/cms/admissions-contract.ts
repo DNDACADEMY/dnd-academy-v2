@@ -44,6 +44,19 @@ export type AdmissionsState = {
   match: { id: number; position: (typeof positions)[number]; status: (typeof statuses)[number] | null } | null;
 };
 
+export const admissionsSelection = z.discriminatedUnion('scope', [
+  z.object({ scope: z.literal('cohorts') }),
+  z.object({ scope: z.literal('event'), eventId: key }),
+  z.object({ scope: z.literal('result'), eventId: key, applicantId: key }),
+]);
+
+export type AdmissionsSelection = z.infer<typeof admissionsSelection>;
+export type AdmissionsEventSelection = {
+  event: AdmissionsState['events'][number];
+  currentEventId: number | null;
+};
+export type AdmissionsWriteResult = { outcome: 'saved' | 'duplicate' | 'conflict'; changed?: number; id?: number };
+
 export type ImportRow = {
   location: string;
   outcome: 'new' | 'duplicate' | 'conflict' | 'error';
