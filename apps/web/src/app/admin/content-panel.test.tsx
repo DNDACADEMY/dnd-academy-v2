@@ -84,3 +84,55 @@ it('confirms an organizer deletion and submits the current revision', async () =
     confirm.mockRestore();
   }
 });
+
+it('keeps a filtered page visible after opening and leaving the editor', () => {
+  const projects = Array.from({ length: 32 }, (_, id): ContentSummary => ({
+    id,
+    name: `검증 프로젝트 ${id}`,
+    state: id === 26 ? 'draft' : 'published',
+    liveRevisionId: id,
+    cohort: id === 31 ? 15 : 16,
+  }));
+  const props = { kind: 'project' as const, rows: projects, create: false, submissionLinks: false };
+  const view = render(<ContentPanel {...props} />);
+  const list = within(screen.getByRole('region', { name: '프로젝트 목록' }));
+  fireEvent.change(list.getByRole('searchbox'), { target: { value: '검증' } });
+  fireEvent.change(list.getByRole('combobox', { name: '기수 필터' }), { target: { value: '16' } });
+  fireEvent.change(list.getByRole('combobox', { name: '게시 상태 필터' }), { target: { value: 'published' } });
+  const scrollIntoView = vi.fn<HTMLElement['scrollIntoView']>();
+  Object.defineProperty(screen.getByRole('heading', { name: '프로젝트 관리' }), 'scrollIntoView', {
+    value: scrollIntoView,
+  });
+  fireEvent.click(list.getByRole('button', { name: '다음' }));
+  expect(scrollIntoView).toHaveBeenCalled();
+  expect(list.getByText('2 / 2 페이지')).toBeVisible();
+  const row = within(list.getByRole('row', { name: /검증 프로젝트 26/ }));
+  expect(row.getByText('공개 중')).toBeVisible();
+  expect(row.getByText('수정 초안')).toBeVisible();
+
+  view.rerender(
+    <ContentPanel
+      {...props}
+      initial={{
+        id: 26,
+        name: '검증 프로젝트 26',
+        cohort: 16,
+        state: 'draft',
+        liveRevisionId: 26,
+        revisionId: 80,
+        editNumber: 2,
+        description: '',
+        links: [],
+      }}
+    />,
+  );
+  expect(screen.queryByRole('table')).not.toBeInTheDocument();
+  expect(screen.getByRole('link', { name: '← 목록으로' })).toBeVisible();
+
+  view.rerender(<ContentPanel {...props} />);
+  expect(screen.getByRole('searchbox')).toHaveValue('검증');
+  expect(screen.getByRole('combobox', { name: '기수 필터' })).toHaveValue('16');
+  expect(screen.getByRole('combobox', { name: '게시 상태 필터' })).toHaveValue('published');
+  expect(screen.getByText('2 / 2 페이지')).toBeVisible();
+  expect(screen.getByRole('link', { name: '검증 프로젝트 26' })).toBeVisible();
+});

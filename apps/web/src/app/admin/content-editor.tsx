@@ -3,7 +3,7 @@
 import dynamic from 'next/dynamic';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { type FormEvent, useRef, useState } from 'react';
+import { type FormEvent, useLayoutEffect, useRef, useState } from 'react';
 
 import type { ContentInput, ContentKind, ContentRecord } from '@/lib/cms/content-contract';
 
@@ -37,6 +37,7 @@ export default function ContentEditor({
   const [dirty, setDirty] = useState(false);
   const [tab, setTab] = useState<'basic' | 'links' | 'media'>('basic');
   const formRef = useRef<HTMLFormElement>(null);
+  const headingRef = useRef<HTMLHeadingElement>(null);
   const [preview, setPreview] = useState<ContentInput>();
   const [mediaEdit, setMediaEdit] = useState<MediaSelection>();
   const [projectEdit, setProjectEdit] = useState<number | null>();
@@ -52,6 +53,11 @@ export default function ContentEditor({
   const path = `/admin?section=content&kind=${kind}` as const;
 
   useUnsavedChanges(dirty);
+
+  useLayoutEffect(() => {
+    headingRef.current?.focus({ preventScroll: true });
+    document.scrollingElement?.scrollTo({ top: 0, behavior: 'instant' });
+  }, []);
 
   async function mutate(action: 'save' | 'publish' | 'unpublish' | 'delete', input?: ContentInput) {
     setMessage('');
@@ -108,10 +114,12 @@ export default function ContentEditor({
     <section className={`${styles.card} ${styles.editorCard}`}>
       <div className={styles.editorHeading}>
         <div>
-          <Link href={path} className={styles.mobileBack}>
+          <Link href={path} scroll={false} className={styles.editorBack}>
             ← 목록으로
           </Link>
-          <h2>{initial?.name ?? `새 ${contentNames[kind]}`}</h2>
+          <h1 tabIndex={-1} ref={headingRef}>
+            {initial?.name ?? `새 ${contentNames[kind]}`}
+          </h1>
           {initial ? (
             <div className={styles.editorMetadata}>
               <Publication row={initial} />
