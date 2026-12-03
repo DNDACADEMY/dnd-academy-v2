@@ -2,6 +2,7 @@ import { z } from 'zod';
 
 import {
   type ContentInput,
+  type ContentKind,
   type MediaItem,
   contentInput,
   contentKinds,
@@ -226,18 +227,46 @@ export type SubmissionPublication = {
   published: { id: number; kind: Submission['kind'] }[];
 };
 
-export type SubmissionWorkspace = {
-  jobs: SubmissionJob[];
+export const submissionViews = ['approvals', 'teams', 'organizers'] as const;
+export type SubmissionView = (typeof submissionViews)[number];
+
+export function resolveSubmissionView(view: string | undefined, targetKind?: ContentKind): SubmissionView {
+  return (
+    submissionViews.find((value) => value === view) ??
+    (targetKind ? (targetKind === 'organizer' ? 'organizers' : 'teams') : 'approvals')
+  );
+}
+
+export type SubmissionApprovalTeam = { id: string; number: number; projectId: number | null };
+export type SubmissionTeam = SubmissionApprovalTeam & {
+  members: { id: string; name: string; position: string }[];
+};
+
+type SubmissionWorkspaceScope = {
   cohortId: number | null;
-  cohorts: { id: number; ordinal: number }[];
-  teams: {
-    id: string;
-    number: number;
-    projectId: number | null;
-    members: { id: string; name: string; position: string }[];
-  }[];
   links: SubmissionLink[];
 };
+type SubmissionCohorts = { cohorts: { id: number; ordinal: number }[] };
+export type SubmissionApprovalsWorkspace = SubmissionWorkspaceScope &
+  SubmissionCohorts & {
+    view: 'approvals';
+    teams: SubmissionApprovalTeam[];
+    jobs: SubmissionJob[];
+  };
+export type SubmissionTeamsWorkspace = SubmissionWorkspaceScope &
+  SubmissionCohorts & {
+    view: 'teams';
+    teams: SubmissionTeam[];
+    waitingCount: number;
+  };
+export type SubmissionOrganizerWorkspace = SubmissionWorkspaceScope & {
+  view: 'organizers';
+  waitingCount: number;
+};
+export type SubmissionWorkspace =
+  | SubmissionApprovalsWorkspace
+  | SubmissionTeamsWorkspace
+  | SubmissionOrganizerWorkspace;
 
 const kst = new Intl.DateTimeFormat('ko-KR', {
   timeZone: 'Asia/Seoul',

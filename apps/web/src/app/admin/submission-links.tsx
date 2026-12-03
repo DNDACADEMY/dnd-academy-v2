@@ -10,7 +10,8 @@ import {
   type SubmissionContentMatch,
   type SubmissionLink,
   submissionLabels,
-  type SubmissionWorkspace,
+  type SubmissionTeam,
+  type SubmissionTeamsWorkspace,
 } from '@/lib/cms/submission-contract';
 
 import { adminRequest } from './admin-request';
@@ -19,7 +20,6 @@ import {
   type Expiry,
   type IssuedLink,
   type SubmissionTarget,
-  type SubmissionTeam,
   linkStates as states,
   publicPath,
   SubmissionFeedback,
@@ -30,7 +30,7 @@ import adminStyles from './styles.module.scss';
 import styles from './submissions.module.scss';
 
 type Team = SubmissionTeam;
-type Cohort = SubmissionWorkspace['cohorts'][number];
+type Cohort = SubmissionTeamsWorkspace['cohorts'][number];
 export type Receipts = { issued: IssuedLink[]; onIssue: (link: IssuedLink) => void };
 type Extension = Expiry & { label: string; value: string };
 type TeamContext = {
