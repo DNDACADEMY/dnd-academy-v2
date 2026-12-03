@@ -16,6 +16,15 @@ begin
   insert into auth.users(id) values(actor), (content_actor);
   insert into public.admin_accounts(user_id) values(actor), (content_actor);
   insert into public.admin_permissions values(actor,'admissions'), (content_actor,'content');
+  if original is null then
+    insert into public.cohorts(ordinal) values (9986) returning id into active_cohort;
+    saved := public.save_cohort_recruitment(actor, null, jsonb_build_object(
+      'cohortId', active_cohort, 'applicationMode', 'hidden',
+      'startsAt', statement_timestamp() - interval '2 days',
+      'endsAt', statement_timestamp() - interval '1 day',
+      'notificationUrl', 'https://example.com/previous', 'passboardMode', 'hidden'));
+    original := public.activate_cohort_recruitment(actor, active_cohort, (saved->>'version')::integer, null);
+  end if;
   insert into public.cohorts(ordinal) values (9987) returning id into target;
   config := jsonb_build_object('cohortId', target, 'applicationMode', 'open',
     'startsAt', statement_timestamp() - interval '1 day', 'endsAt', statement_timestamp() + interval '1 day',
