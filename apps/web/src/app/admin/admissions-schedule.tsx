@@ -1,7 +1,6 @@
 import type { AdmissionsEventSelection, AdmissionsMutation, AdmissionsState } from '@/lib/cms/admissions-contract';
 
 import { readAdmissionEvent } from './admissions-api';
-import { CohortOptions } from './admissions-fields';
 import type { AdmissionsRequests } from './use-admissions-requests';
 
 import styles from './styles.module.scss';
@@ -17,7 +16,6 @@ function kstInput(iso: string | null | undefined) {
 
 export function AdmissionsSchedule({
   selectedEvent,
-  cohorts,
   cohortId,
   requests,
   editingNewEvent,
@@ -25,7 +23,6 @@ export function AdmissionsSchedule({
   onEventChange,
 }: {
   selectedEvent?: AdmissionsState['events'][number];
-  cohorts: AdmissionsState['cohorts'];
   cohortId: number;
   requests: AdmissionsRequests;
   editingNewEvent: boolean;
@@ -68,7 +65,7 @@ export function AdmissionsSchedule({
             void saveSchedule({
               action: 'event',
               id: schedule?.id ?? Number(data.get('id')),
-              cohortId: Number(data.get('cohortId')),
+              cohortId,
               name: String(data.get('name')),
               startsAt,
               endsAt: readKstInput(data.get('end')),
@@ -76,17 +73,11 @@ export function AdmissionsSchedule({
             });
           }}
         >
-          <fieldset disabled={savingDisabled || !cohorts.length} className={styles.fields}>
+          <fieldset disabled={savingDisabled} className={styles.fields}>
             <div className={styles.grid}>
               <label>
                 이벤트 ID{' '}
                 <input name="id" type="number" min="1" required defaultValue={schedule?.id} readOnly={!!schedule} />
-              </label>
-              <label>
-                기수{' '}
-                <select name="cohortId" defaultValue={schedule?.cohort_id ?? cohortId}>
-                  <CohortOptions cohorts={cohorts} />
-                </select>
               </label>
             </div>
             <label>

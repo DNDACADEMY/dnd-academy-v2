@@ -4,8 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { AdmissionsState } from '@/lib/cms/admissions-contract';
 
 import AdmissionsPanel from './admissions-panel';
-
-vi.mock('./recruitment-controls-panel', () => ({ RecruitmentControlsPanel: () => null }));
+import { CohortAnnouncements } from './cohort-announcements';
 
 const initial: AdmissionsState = {
   cohorts: [{ id: 16, ordinal: 16 }],
@@ -112,7 +111,7 @@ describe('admissions save and refresh', () => {
     const request = mockRequests()
       .mockResolvedValueOnce(Response.json({ outcome: 'saved', id: 42 }))
       .mockResolvedValueOnce(Response.json({ event: { ...initial.events[0], name: '새 발표' }, currentEventId: 42 }));
-    render(<AdmissionsPanel initial={initial} recruitment={null} initialTab="schedule" />);
+    render(<CohortAnnouncements cohort={initial.cohorts[0]} initial={initial.events} />);
 
     fireEvent.change(screen.getByLabelText('표시명'), { target: { value: '새 발표' } });
     fireEvent.click(screen.getByRole('button', { name: '일정 저장' }));

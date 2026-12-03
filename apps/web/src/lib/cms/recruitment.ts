@@ -1,5 +1,10 @@
 import 'server-only';
-import type { PublicRecruitment, RecruitmentControls, RecruitmentInput } from './recruitment-contract';
+import type {
+  CohortRecruitmentRequest,
+  PublicRecruitment,
+  RecruitmentControls,
+  RecruitmentInput,
+} from './recruitment-contract';
 import { rpc } from './supabase';
 
 export const readRecruitmentControls = () => rpc<RecruitmentControls | null>('recruitment_controls_data');
@@ -17,4 +22,22 @@ export async function readPublicRecruitment(): Promise<PublicRecruitment | null>
     settings.designerUrl = null;
   }
   return settings;
+}
+
+export const readCohortRecruitment = (cohortId: number) =>
+  rpc<RecruitmentControls | null>('recruitment_settings_for', { target_cohort: cohortId });
+
+export function writeCohortRecruitment(actor: string, request: CohortRecruitmentRequest) {
+  return request.action === 'save'
+    ? rpc<RecruitmentControls>('save_cohort_recruitment', {
+        actor,
+        expected_version: request.version,
+        input: request.input,
+      })
+    : rpc<RecruitmentControls>('activate_cohort_recruitment', {
+        actor,
+        target_cohort: request.cohortId,
+        expected_version: request.version,
+        expected_active_cohort: request.activeCohortId,
+      });
 }
