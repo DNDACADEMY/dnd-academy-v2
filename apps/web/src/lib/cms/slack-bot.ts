@@ -1,0 +1,122 @@
+import 'server-only';
+import { z } from 'zod';
+
+import type { SlackChannel } from './slack-admissions-contract';
+
+const channelPage = z.object({
+  channels: z.array(
+    z.object({
+      id: z.string().regex(/^[CG][A-Z0-9]{2,49}$/),
+      name: z.string(),
+      is_private: z.boolean().optional(),
+      is_ext_shared: z.boolean().optional(),
+    }),
+  ),
+  response_metadata: z.object({ next_cursor: z.string().optional() }).optional(),
+});
+
+export class SlackBotError extends Error {
+  constructor(
+    readonly code: string,
+    readonly retryAfter?: number,
+    readonly uncertain = false,
+  ) {
+    super(code);
+  }
+}
+
+export function slackBotConfigured() {
+  return Boolean(process.env.SLACK_BOT_TOKEN);
+}
+
+async function slackRequest(
+  method: 'users.conversations' | 'chat.postMessage',
+  { params, body }: { params?: URLSearchParams; body?: Record<string, unknown> },
+) {
+  const token = process.env.SLACK_BOT_TOKEN;
+  if (!token) throw new SlackBotError('unconfigured');
+  let response: Response;
+  try {
+    response = await fetch(`https://slack.com/api/${method}${params ? `?${params}` : ''}`, {
+      method: body ? 'POST' : 'GET',
+      headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json; charset=utf-8' },
+      body: body ? JSON.stringify(body) : undefined,
+      cache: 'no-store',
+      signal: AbortSignal.timeout(5000),
+      redirect: 'error',
+    });
+  } catch {
+    throw new SlackBotError('network_error', undefined, Boolean(body));
+  }
+  if (response.status === 429) {
+    const delay = Number(response.headers.get('Retry-After'));
+    throw new SlackBotError('rate_limited', delay > 0 ? delay : 60);
+  }
+  if (!response.ok)
+    throw new SlackBotError(`http_${response.status}`, undefined, Boolean(body) && response.status >= 500);
+  const data: unknown = await response.json().catch(() => null);
+  const result = z
+    .object({
+      ok: z.boolean(),
+      error: z
+        .string()
+        .regex(/^[a-z0-9_]{1,80}$/)
+        .optional(),
+    })
+    .safeParse(data);
+  if (!result.success) throw new SlackBotError('invalid_response', undefined, Boolean(body));
+  if (!result.data.ok) {
+    throw new SlackBotError(
+      result.data.error ?? 'slack_error',
+      undefined,
+      Boolean(body) && result.data.error === 'internal_error',
+    );
+  }
+  return data;
+}
+
+export async function listSlackChannels(): Promise<SlackChannel[]> {
+  const channels = new Map<string, SlackChannel>();
+  let cursor = '';
+  const seenCursors = new Set<string>();
+  do {
+    const params = new URLSearchParams({
+      types: 'public_channel,private_channel',
+      exclude_archived: 'true',
+      limit: '200',
+    });
+    if (cursor) params.set('cursor', cursor);
+    const page = channelPage.safeParse(await slackRequest('users.conversations', { params }));
+    if (!page.success) throw new SlackBotError('invalid_channel_list');
+    for (const channel of page.data.channels) {
+      if (channel.is_ext_shared) continue;
+      channels.set(channel.id, { id: channel.id, name: channel.name, isPrivate: channel.is_private ?? false });
+    }
+    cursor = page.data.response_metadata?.next_cursor ?? '';
+    if (cursor && (seenCursors.has(cursor) || seenCursors.size >= 19)) throw new SlackBotError('channel_list_limit');
+    seenCursors.add(cursor);
+  } while (cursor);
+
+  return [...channels.values()].sort((a, b) => a.name.localeCompare(b.name));
+}
+
+type SlackMarkdown = { type: 'mrkdwn'; text: string };
+type SlackBlock =
+  | { type: 'header'; text: { type: 'plain_text'; text: string; emoji: true } }
+  | { type: 'section'; text: SlackMarkdown }
+  | { type: 'section'; fields: SlackMarkdown[] }
+  | { type: 'context'; elements: SlackMarkdown[] }
+  | { type: 'divider' };
+
+export type SlackMessage = { text: string; blocks: SlackBlock[] };
+
+export async function postSlackMessage(channel: string, message: string | SlackMessage) {
+  const content = typeof message === 'string' ? { text: message } : message;
+  const result = z.object({ ts: z.string().regex(/^\d+\.\d+$/) }).safeParse(
+    await slackRequest('chat.postMessage', {
+      body: { channel, ...content, unfurl_links: false, unfurl_media: false },
+    }),
+  );
+  if (!result.success) throw new SlackBotError('message_status_unknown', undefined, true);
+  return result.data.ts;
+}

@@ -11,6 +11,7 @@ import { AdmissionsSchedule } from './admissions-schedule';
 import { ApplicationCountPanel } from './application-count-panel';
 import { OrganizerApplicationPanel } from './organizer-application-panel';
 import { RecruitmentControlsPanel } from './recruitment-controls-panel';
+import { SlackAdmissionsPanel } from './slack-admissions-panel';
 import { useAdmissionsRequests } from './use-admissions-requests';
 
 import styles from './styles.module.scss';
@@ -23,6 +24,7 @@ const tabs = [
   ['homepage', '홈페이지 버튼'],
   ['applicants', '지원자 등록'],
   ['cohorts', '기수 관리'],
+  ['slack-alerts', 'Slack 알림'],
 ] as const;
 
 function kstDate(iso: string) {
@@ -136,6 +138,7 @@ export default function AdmissionsPanel({
 
       {active === 'counts' && <ApplicationCountPanel cohorts={state.cohorts} current={recruitment?.cohort} />}
       {active === 'organizer-applications' && <OrganizerApplicationPanel />}
+      {active === 'slack-alerts' && <SlackAdmissionsPanel />}
       <div hidden={active !== 'homepage'}>
         <RecruitmentControlsPanel initial={recruitment} cohorts={state.cohorts} />
       </div>
