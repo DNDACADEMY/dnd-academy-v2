@@ -2,18 +2,15 @@ import { type FormEvent, useEffect, useState } from 'react';
 
 import {
   type SlackAdmissionRequest,
-  type SlackAdmissionRule,
   type SlackAdmissionSetting,
   type SlackAdmissionView,
   type SlackChannel,
-  slackAdmissionRules,
 } from '@/lib/cms/slack-admissions-contract';
 
 import styles from './styles.module.scss';
 
 const route = '/api/admin/admissions/slack-alerts';
-const labels = { summary: '모집 현황 요약', health: '집계 지연' };
-const deliveryLabels = { summary: labels.summary, delayed: '집계 지연', recovered: '집계 복구' };
+const summaryLabel = '모집 현황 요약';
 const deliveryStates = {
   pending: '발송 대기',
   sending: '발송 중',
@@ -39,13 +36,11 @@ function sendRequest<T>(input: SlackAdmissionRequest) {
   }).then(readResponse<T>);
 }
 
-function RuleForm({
-  rule,
+function SummaryForm({
   initial,
   channels,
   onSave,
 }: {
-  rule: SlackAdmissionRule;
   initial?: SlackAdmissionSetting;
   channels: SlackChannel[];
   onSave: (setting: SlackAdmissionSetting) => void;
@@ -70,8 +65,7 @@ function RuleForm({
       if (test) {
         await sendRequest({ action: 'test', channelId });
       } else {
-        const setting: SlackAdmissionSetting =
-          rule === 'summary' ? { channelId, enabled, rule, sendAt } : { channelId, enabled, rule, sendAt: null };
+        const setting: SlackAdmissionSetting = { channelId, enabled, rule: 'summary', sendAt };
         await sendRequest({ action: 'save', ...setting });
         onSave(setting);
       }
@@ -87,19 +81,17 @@ function RuleForm({
   }
 
   return (
-    <section className={styles.card} aria-labelledby={`slack-rule-${rule}`}>
+    <section className={styles.card} aria-labelledby="slack-summary">
       <div className={styles.cardHeading}>
         <div>
-          <h3 id={`slack-rule-${rule}`}>{labels[rule]}</h3>
-          <p>
-            {rule === 'summary' ? '모집 기간의 누적과 오늘 순증을 보냅니다.' : '정각 집계가 15분 늦어지면 보냅니다.'}
-          </p>
+          <h3 id="slack-summary">{summaryLabel}</h3>
+          <p>모집 기간의 누적과 오늘 순증을 보냅니다.</p>
         </div>
       </div>
       <form className={styles.form} onSubmit={submit}>
         <fieldset className={styles.fields} disabled={busy}>
           <label>
-            {labels[rule]} 채널 검색
+            {summaryLabel} 채널 검색
             <input
               type="search"
               value={query}
@@ -108,7 +100,7 @@ function RuleForm({
             />
           </label>
           <label>
-            {labels[rule]} 채널
+            {summaryLabel} 채널
             <select value={channelId} onChange={(event) => setChannelId(event.target.value)} required>
               <option value="">채널을 선택하세요</option>
               {channelId && !canSend && <option value={channelId}>기존 채널 · 재연결 필요</option>}
@@ -121,12 +113,10 @@ function RuleForm({
             </select>
           </label>
           {!visible.length && query && <p className={styles.muted}>일치하는 채널이 없습니다.</p>}
-          {rule === 'summary' && (
-            <label>
-              발송 시각 (KST)
-              <input type="time" name="sendAt" defaultValue={initial?.sendAt ?? '18:10'} required />
-            </label>
-          )}
+          <label>
+            발송 시각 (KST)
+            <input type="time" name="sendAt" defaultValue={initial?.sendAt ?? '18:10'} required />
+          </label>
           <label>
             <input type="checkbox" checked={enabled} onChange={(event) => setEnabled(event.target.checked)} /> 알림 사용
           </label>
@@ -169,6 +159,8 @@ export function SlackAdmissionsPanel() {
     return () => controller.abort();
   }, [refresh]);
 
+  const deliveries = view?.deliveries.filter(({ event }) => event === 'summary') ?? [];
+
   return (
     <div className={styles.slackAlerts}>
       <section className={styles.card}>
@@ -203,33 +195,21 @@ export function SlackAdmissionsPanel() {
       </section>
       {view && (
         <>
-          <div className={styles.admissionsGrid}>
-            {slackAdmissionRules.map((rule) => (
-              <RuleForm
-                key={rule}
-                rule={rule}
-                initial={view.rules.find((entry) => entry.rule === rule)}
-                channels={view.channels}
-                onSave={(setting) =>
-                  setView((previous) =>
-                    previous
-                      ? { ...previous, rules: [...previous.rules.filter(({ rule }) => rule !== setting.rule), setting] }
-                      : previous,
-                  )
-                }
-              />
-            ))}
-          </div>
+          <SummaryForm
+            initial={view.rules.find((entry) => entry.rule === 'summary')}
+            channels={view.channels}
+            onSave={(setting) => setView((previous) => (previous ? { ...previous, rules: [setting] } : previous))}
+          />
           <section className={styles.card}>
             <div className={styles.cardHeading}>
               <h3>최근 자동 발송</h3>
             </div>
-            {view.deliveries.length ? (
+            {deliveries.length ? (
               <ul className={styles.cohortList}>
-                {view.deliveries.map((delivery) => (
+                {deliveries.map((delivery) => (
                   <li key={delivery.id}>
                     <div>
-                      <strong>{deliveryLabels[delivery.event]}</strong>
+                      <strong>{summaryLabel}</strong>
                       <p className={styles.muted}>
                         {eventTime.format(new Date(delivery.eventAt))} KST
                         {delivery.channelId && view.channels.some(({ id }) => id === delivery.channelId)

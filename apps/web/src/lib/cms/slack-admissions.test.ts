@@ -23,8 +23,8 @@ const baseDelivery = {
     designer_count: 4,
     backend_count: 7,
     frontend_count: 0,
-    android_count: null,
-    ios_count: null,
+    android_count: 2,
+    ios_count: 3,
     react_native_count: null,
     flutter_count: null,
     unclassified_count: 1,
@@ -93,17 +93,18 @@ it('posts the saved snapshot summary through the bot and records the message tim
   expect(message.blocks[1]).toEqual({
     type: 'section',
     fields: [
-      { type: 'mrkdwn', text: '*전체 누적*\n12건' },
-      { type: 'mrkdwn', text: '*오늘 순증*\n+3건' },
+      { type: 'mrkdwn', text: '*전체 누적*\n17건' },
+      { type: 'mrkdwn', text: '*오늘 순증*\n+8건' },
     ],
   });
   expect(message.blocks.at(-1)).toMatchObject({
     type: 'context',
     elements: [{ text: expect.stringContaining('관리자에서 접수 현황 보기') }],
   });
-  expect(message.text).toContain('전체 누적 12건');
-  expect(message.text).toContain('오늘 순증 +3건');
-  expect(message.text).toContain('프론트엔드 0건');
+  expect(message.text).toContain('전체 누적 17건');
+  expect(message.text).toContain('오늘 순증 +8건');
+  expect(message.text).toContain('프론트엔드 · 모바일 5건');
+  expect(message.text).toContain('프론트엔드 0건 · Android 2건 · iOS 3건');
   expect(message.text).not.toContain('React Native');
   expect(message.text).toContain('https://dnd-preview.vercel.app/admin?section=admissions&tab=counts');
   expect(db).toHaveBeenCalledWith('finish_slack_admissions_alert', {
@@ -115,29 +116,9 @@ it('posts the saved snapshot summary through the bot and records the message tim
   });
 });
 
-it('shows the delayed hour and the last successful snapshot in KST', async () => {
+it.each(['delayed', 'recovered'])('skips a retired %s delivery from an older database', async (kind) => {
   db.mockResolvedValueOnce(null)
-    .mockResolvedValueOnce({ ...baseDelivery, kind: 'delayed' })
-    .mockResolvedValue(null);
-  request
-    .mockResolvedValueOnce(Response.json({ ok: true, channels: [fixtureChannel] }))
-    .mockResolvedValueOnce(Response.json({ ok: true, ts: '1234.5' }));
-
-  await deliverSlackAdmissionAlerts();
-
-  const message = JSON.parse(String(request.mock.calls[1][1]?.body));
-  expect(message.blocks[0].text.text).toBe('⚠️ 접수 집계 지연 · DND 16기');
-  expect(message.blocks[2].fields.map(({ text }: { text: string }) => text)).toEqual([
-    expect.stringMatching(/^\*지연된 정각\*\n.*00:00 KST$/),
-    expect.stringMatching(/^\*마지막 정상 집계\*\n.*18:00 KST$/),
-  ]);
-  expect(message.text).toContain('지연된 정각');
-  expect(message.text).toContain('마지막 정상 집계');
-});
-
-it('skips a recovery delivery claimed from a database running the previous migration', async () => {
-  db.mockResolvedValueOnce(null)
-    .mockResolvedValueOnce({ ...baseDelivery, kind: 'recovered' })
+    .mockResolvedValueOnce({ ...baseDelivery, kind })
     .mockResolvedValue(null);
 
   await deliverSlackAdmissionAlerts();
@@ -190,11 +171,11 @@ it('checks channel membership again before sending to an already saved destinati
   );
 });
 
-it('accepts the test request and both save variants with only summary carrying a time', () => {
+it('accepts test and summary settings and rejects retired alert settings', () => {
   const selected = { channelId: fixtureChannel.id };
   expect(slackAdmissionRequest.parse({ ...selected, action: 'test' })).toEqual({ ...selected, action: 'test' });
   const save = { ...selected, action: 'save', enabled: true };
   expect(slackAdmissionRequest.safeParse({ ...save, rule: 'summary', sendAt: '00:00' }).success).toBe(true);
-  expect(slackAdmissionRequest.safeParse({ ...save, rule: 'health', sendAt: null }).success).toBe(true);
+  expect(slackAdmissionRequest.safeParse({ ...save, rule: 'health', sendAt: null }).success).toBe(false);
   expect(slackAdmissionRequest.safeParse({ ...save, rule: 'health', sendAt: '12:10' }).success).toBe(false);
 });

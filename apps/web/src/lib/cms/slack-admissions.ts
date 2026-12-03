@@ -1,4 +1,5 @@
 import 'server-only';
+import { applicationTracks, developerPositions } from './application-count-contract';
 import type { SlackAdmissionSettings } from './slack-admissions-contract';
 import { listSlackChannels, postSlackMessage, SlackBotError, type SlackMessage } from './slack-bot';
 import { rpc } from './supabase';
@@ -24,18 +25,15 @@ type Delivery = {
   snapshotHour: string | null;
   snapshot: Snapshot | null;
   baseline: Snapshot | null;
-} & ({ kind: 'summary' | 'delayed' } | { kind: 'recovered' });
+} & ({ kind: 'summary' } | { kind: 'delayed' | 'recovered' });
 
-const roles = {
-  designer_count: '디자이너',
-  backend_count: '백엔드',
-  frontend_count: '프론트엔드',
-  android_count: 'Android',
-  ios_count: 'iOS',
-  react_native_count: 'React Native',
-  flutter_count: 'Flutter',
-  unclassified_count: '미분류',
-} as const satisfies Record<keyof Snapshot, string>;
+const frontendPositions = {
+  frontend_count: developerPositions.frontend,
+  android_count: developerPositions.android,
+  ios_count: developerPositions.ios,
+  react_native_count: developerPositions.reactNative,
+  flutter_count: developerPositions.flutter,
+} as const satisfies Partial<Record<keyof Snapshot, string>>;
 
 const kst = new Intl.DateTimeFormat('ko-KR', {
   timeZone: 'Asia/Seoul',
@@ -45,11 +43,6 @@ const kst = new Intl.DateTimeFormat('ko-KR', {
 });
 const countFormat = new Intl.NumberFormat('ko-KR');
 const signedCountFormat = new Intl.NumberFormat('ko-KR', { signDisplay: 'always' });
-const alertTitles = {
-  summary: '📊 모집 현황 요약',
-  delayed: '⚠️ 접수 집계 지연',
-};
-
 function adminLink() {
   const host =
     process.env.VERCEL_ENV === 'production' ? 'dnd.ac' : (process.env.VERCEL_BRANCH_URL ?? process.env.VERCEL_URL);
@@ -59,7 +52,19 @@ function adminLink() {
 }
 
 function sum(snapshot: Snapshot) {
-  return (Object.keys(roles) as (keyof Snapshot)[]).reduce((total, role) => total + (snapshot[role] ?? 0), 0);
+  return (
+    (snapshot.designer_count ?? 0) +
+    (snapshot.backend_count ?? 0) +
+    frontendTotal(snapshot) +
+    (snapshot.unclassified_count ?? 0)
+  );
+}
+
+function frontendTotal(snapshot: Snapshot) {
+  return (Object.keys(frontendPositions) as (keyof typeof frontendPositions)[]).reduce(
+    (total, position) => total + (snapshot[position] ?? 0),
+    0,
+  );
 }
 
 type AlertField = { label: string; value: string };
@@ -79,21 +84,13 @@ function formatKst(value: string) {
   return `${kst.format(new Date(value))} KST`;
 }
 
-function formatAlert(delivery: Exclude<Delivery, { kind: 'recovered' }>): SlackMessage {
-  const title = `${alertTitles[delivery.kind]} · DND ${delivery.cohort}기`;
+function formatAlert(delivery: Extract<Delivery, { kind: 'summary' }>): SlackMessage {
+  const title = `📊 모집 현황 요약 · DND ${delivery.cohort}기`;
   const blocks: SlackMessage['blocks'] = [{ type: 'header', text: { type: 'plain_text', text: title, emoji: true } }];
   const text = [title];
   const snapshotTime = delivery.snapshotHour ? formatKst(delivery.snapshotHour) : '기록 없음';
 
-  if (delivery.kind === 'delayed') {
-    const description = '예정된 정각 집계가 아직 저장되지 않았습니다.';
-    const times = [
-      { label: '지연된 정각', value: formatKst(delivery.eventAt) },
-      { label: '마지막 정상 집계', value: snapshotTime },
-    ];
-    blocks.push({ type: 'section', text: markdown(description) }, fieldBlock(times));
-    text.push(description, ...times.map(({ label, value }) => `${label} ${value}`));
-  } else if (!delivery.snapshot) {
+  if (!delivery.snapshot) {
     const description = '저장된 정상 집계가 없습니다.';
     blocks.push({ type: 'section', text: markdown(description) });
     text.push(description);
@@ -111,13 +108,26 @@ function formatAlert(delivery: Exclude<Delivery, { kind: 'recovered' }>): SlackM
     text.push(...totals.map(({ label, value }) => `${label} ${value}`));
 
     const snapshot = delivery.snapshot;
-    const counts = (Object.keys(roles) as (keyof Snapshot)[]).flatMap((role) => {
-      const count = snapshot[role];
-      return count === null ? [] : [{ label: roles[role], value: `${countFormat.format(count)}건` }];
-    });
+    const frontendBreakdown = (Object.keys(frontendPositions) as (keyof typeof frontendPositions)[]).flatMap(
+      (position) => {
+        const count = snapshot[position];
+        return count === null ? [] : [`${frontendPositions[position]} ${countFormat.format(count)}건`];
+      },
+    );
+    const counts = [
+      { label: applicationTracks.designer, count: snapshot.designer_count },
+      { label: applicationTracks.backend, count: snapshot.backend_count },
+      { label: applicationTracks.frontend, count: frontendBreakdown.length ? frontendTotal(snapshot) : null },
+      { label: '미분류', count: snapshot.unclassified_count },
+    ].flatMap(({ label, count }) => (count === null ? [] : [{ label, value: `${countFormat.format(count)}건` }]));
     if (counts.length) {
       blocks.push({ type: 'divider' }, { type: 'section', text: markdown('*직군별 누적*') }, fieldBlock(counts));
       text.push('직군별 누적', ...counts.map(({ label, value }) => `${label} ${value}`));
+    }
+    if (frontendBreakdown.length) {
+      const details = `${applicationTracks.frontend} 세부 · ${frontendBreakdown.join(' · ')}`;
+      blocks.push({ type: 'context', elements: [markdown(details)] });
+      text.push(details);
     }
     const lastSnapshot = `마지막 정상 집계 ${snapshotTime}`;
     blocks.push({ type: 'context', elements: [markdown(lastSnapshot)] });
@@ -143,7 +153,7 @@ export async function deliverSlackAdmissionAlerts() {
     const delivery = await rpc<Delivery | null>('claim_slack_admissions_alert');
     if (!delivery) break;
     const attempt = { delivery_id: delivery.id, selected_attempt: delivery.attemptId };
-    if (delivery.kind === 'recovered') {
+    if (delivery.kind !== 'summary') {
       await rpc('finish_slack_admissions_alert', {
         ...attempt,
         outcome: 'failed',
