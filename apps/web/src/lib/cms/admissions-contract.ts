@@ -32,7 +32,6 @@ export const admissionsRequest = z.discriminatedUnion('action', [
 
 export type AdmissionsRequest = z.infer<typeof admissionsRequest>;
 export type AdmissionsMutation = Exclude<AdmissionsRequest, { action: 'search' }>;
-export type AdmissionResultRow = z.infer<typeof resultRow>;
 
 export type AdmissionsState = {
   cohorts: { id: number; ordinal: number }[];

@@ -5,6 +5,7 @@ import type { AdmissionsMutation, AdmissionsWriteResult } from '@/lib/cms/admiss
 import { saveAdmissionChanges } from './admissions-api';
 
 type Refresh = () => Promise<void>;
+type AdmissionSave = AdmissionsMutation | (() => Promise<AdmissionsMutation | undefined>);
 
 type Feedback =
   | { kind: 'success' | 'error'; message: string }
@@ -30,13 +31,12 @@ export function useAdmissionsRequests() {
     }
   }
 
-  async function run(request: () => Promise<void>) {
+  async function run(request: () => Promise<void | false>) {
     if (disabled) return false;
     setBusy(true);
     setFeedback(undefined);
     try {
-      await request();
-      return true;
+      return (await request()) !== false;
     } catch (error) {
       setFeedback({ kind: 'error', message: error instanceof Error ? error.message : '요청을 처리하지 못했습니다.' });
       return false;
@@ -45,9 +45,11 @@ export function useAdmissionsRequests() {
     }
   }
 
-  function save(request: AdmissionsMutation, refresh?: (result: AdmissionsWriteResult) => Promise<void>) {
+  function save(request: AdmissionSave, refresh?: (result: AdmissionsWriteResult) => Promise<void>) {
     return run(async () => {
-      const result = await saveAdmissionChanges(request);
+      const payload = typeof request === 'function' ? await request() : request;
+      if (!payload) return false;
+      const result = await saveAdmissionChanges(payload);
       const message = savedMessage(result);
       if (refresh) await refreshAfterSave(() => refresh(result), message);
       else setFeedback({ kind: 'success', message });

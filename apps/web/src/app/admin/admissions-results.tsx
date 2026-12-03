@@ -1,6 +1,6 @@
 import { useState } from 'react';
 
-import { type AdmissionResultRow, type AdmissionsState, statuses } from '@/lib/cms/admissions-contract';
+import { type AdmissionsState, statuses } from '@/lib/cms/admissions-contract';
 
 import { findAdmissionResult, readAdmissionResult } from './admissions-api';
 import { AdmissionIdentityFields, positionLabels } from './admissions-fields';
@@ -33,12 +33,7 @@ export function AdmissionsResults({
     setSelection({ resetVersion, match });
   }
 
-  function saveResults(rows: AdmissionResultRow[]) {
-    return requests.save(
-      { action: 'results', eventId, rows },
-      match ? async () => setMatch(await readAdmissionResult(eventId, match.id)) : undefined,
-    );
-  }
+  const refreshSelectedResult = match ? async () => setMatch(await readAdmissionResult(eventId, match.id)) : undefined;
 
   return selectedEvent ? (
     <div className={styles.admissionsGrid}>
@@ -57,7 +52,11 @@ export function AdmissionsResults({
             const identity = { name: String(data.get('name')), email: String(data.get('email')) };
             if (button?.value === 'save') {
               const status = statuses.find((value) => value === data.get('status'));
-              if (status) void saveResults([{ ...identity, status }]);
+              if (status)
+                void requests.save(
+                  { action: 'results', eventId, rows: [{ ...identity, status }] },
+                  refreshSelectedResult,
+                );
             } else {
               void requests.run(async () => setMatch(await findAdmissionResult(eventId, identity)));
             }
@@ -113,18 +112,14 @@ export function AdmissionsResults({
             event.preventDefault();
             const form = event.currentTarget;
             const file = new FormData(form).get('csv');
-            let rows: AdmissionResultRow[] = [];
-            const parsed = await requests.run(async () => {
+            const saved = await requests.save(async () => {
               if (!(file instanceof File) || !file.size || file.size > 1024 * 1024)
                 throw new Error('1 MiB 이하 결과 CSV를 선택해 주세요.');
-              rows = parseResultCsv(await file.text());
-            });
-            if (
-              parsed &&
-              window.confirm(`${selectedEvent.name}에 결과 ${rows.length}건을 반영할까요?`) &&
-              (await saveResults(rows))
-            )
-              form.reset();
+              const rows = parseResultCsv(await file.text());
+              if (window.confirm(`${selectedEvent.name}에 결과 ${rows.length}건을 반영할까요?`))
+                return { action: 'results', eventId, rows };
+            }, refreshSelectedResult);
+            if (saved) form.reset();
           }}
         >
           <fieldset disabled={savingDisabled} className={styles.fields}>
