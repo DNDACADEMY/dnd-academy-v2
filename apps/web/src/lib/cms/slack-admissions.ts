@@ -17,7 +17,6 @@ type Snapshot = {
 type Delivery = {
   id: number;
   attemptId: string;
-  kind: 'summary' | 'delayed' | 'recovered';
   channelId: string;
   cohort: number;
   eventAt: string;
@@ -25,7 +24,7 @@ type Delivery = {
   snapshotHour: string | null;
   snapshot: Snapshot | null;
   baseline: Snapshot | null;
-};
+} & ({ kind: 'summary' | 'delayed' } | { kind: 'recovered' });
 
 const roles = {
   designer_count: '디자이너',
@@ -49,7 +48,6 @@ const signedCountFormat = new Intl.NumberFormat('ko-KR', { signDisplay: 'always'
 const alertTitles = {
   summary: '📊 모집 현황 요약',
   delayed: '⚠️ 접수 집계 지연',
-  recovered: '✅ 접수 집계 복구',
 };
 
 function adminLink() {
@@ -81,20 +79,17 @@ function formatKst(value: string) {
   return `${kst.format(new Date(value))} KST`;
 }
 
-function formatAlert(delivery: Delivery): SlackMessage {
+function formatAlert(delivery: Exclude<Delivery, { kind: 'recovered' }>): SlackMessage {
   const title = `${alertTitles[delivery.kind]} · DND ${delivery.cohort}기`;
   const blocks: SlackMessage['blocks'] = [{ type: 'header', text: { type: 'plain_text', text: title, emoji: true } }];
   const text = [title];
   const snapshotTime = delivery.snapshotHour ? formatKst(delivery.snapshotHour) : '기록 없음';
 
-  if (delivery.kind !== 'summary') {
-    const delayed = delivery.kind === 'delayed';
-    const description = delayed
-      ? '예정된 정각 집계가 아직 저장되지 않았습니다.'
-      : '정각 집계가 다시 정상적으로 저장됐습니다.';
+  if (delivery.kind === 'delayed') {
+    const description = '예정된 정각 집계가 아직 저장되지 않았습니다.';
     const times = [
-      { label: delayed ? '지연된 정각' : '지연됐던 정각', value: formatKst(delivery.eventAt) },
-      { label: delayed ? '마지막 정상 집계' : '복구를 확인한 집계', value: snapshotTime },
+      { label: '지연된 정각', value: formatKst(delivery.eventAt) },
+      { label: '마지막 정상 집계', value: snapshotTime },
     ];
     blocks.push({ type: 'section', text: markdown(description) }, fieldBlock(times));
     text.push(description, ...times.map(({ label, value }) => `${label} ${value}`));
@@ -148,6 +143,15 @@ export async function deliverSlackAdmissionAlerts() {
     const delivery = await rpc<Delivery | null>('claim_slack_admissions_alert');
     if (!delivery) break;
     const attempt = { delivery_id: delivery.id, selected_attempt: delivery.attemptId };
+    if (delivery.kind === 'recovered') {
+      await rpc('finish_slack_admissions_alert', {
+        ...attempt,
+        outcome: 'failed',
+        message_ts: null,
+        failure_code: 'notification_retired',
+      });
+      continue;
+    }
     let ts: string;
     try {
       channelIds ??= new Set((await listSlackChannels()).map(({ id }) => id));

@@ -49,26 +49,40 @@ begin
     cohort_id, hour_at, origin, designer_count, designer_read_at, developer_read_at, backend_count, unclassified_count)
   values (target_cohort, delayed, 'backfill', 6, delayed, delayed, 8, 0);
   perform public.plan_slack_admissions_alerts(delayed + interval '45 minutes');
-  assert not exists (select 1 from public.slack_admissions_deliveries where event = 'recovered');
+  assert (select delayed_hour from public.slack_admissions_incidents where cohort_id = target_cohort) = delayed;
 
   insert into public.admission_application_count_snapshots(
     cohort_id, hour_at, designer_count, designer_read_at, developer_read_at, backend_count, unclassified_count)
   values (target_cohort, delayed + interval '1 hour', 7, delayed, delayed, 9, 0);
   perform public.plan_slack_admissions_alerts(delayed + interval '65 minutes');
   perform public.plan_slack_admissions_alerts(delayed + interval '75 minutes');
-  assert (select count(*) from public.slack_admissions_deliveries where event = 'recovered') = 1;
+  assert not exists (select 1 from public.slack_admissions_incidents where cohort_id = target_cohort);
+  assert not exists (select 1 from public.slack_admissions_deliveries where event = 'recovered');
+  assert public.claim_slack_admissions_alert() is null;
+
+  -- A legacy recovery row must remain unclaimable even if inserted by an older caller.
+  insert into public.slack_admissions_deliveries(cohort_id, event, event_at)
+  values (target_cohort, 'recovered', delayed);
+  assert public.claim_slack_admissions_alert() is null;
+
+  perform public.plan_slack_admissions_alerts(delayed + interval '135 minutes');
+  perform public.plan_slack_admissions_alerts(delayed + interval '145 minutes');
+  assert (select count(*) from public.slack_admissions_deliveries where event = 'delayed') = 2;
   delivery := public.claim_slack_admissions_alert();
-  assert delivery->>'kind' = 'recovered';
-  assert (delivery->>'snapshotHour')::timestamptz = delayed + interval '1 hour';
+  assert delivery->>'kind' = 'delayed';
+  assert (delivery->>'eventAt')::timestamptz = delayed + interval '2 hours';
   perform public.finish_slack_admissions_alert((delivery->>'id')::bigint,
     (delivery->>'attemptId')::uuid, 'pending', null, 'rate_limited', 90);
   assert public.claim_slack_admissions_alert() is null;
-  update public.slack_admissions_deliveries set available_at = statement_timestamp() where event = 'recovered';
+  update public.slack_admissions_deliveries set available_at = statement_timestamp()
+  where event = 'delayed' and event_at = delayed + interval '2 hours';
   delivery := public.claim_slack_admissions_alert();
-  assert delivery->>'kind' = 'recovered';
-  update public.slack_admissions_deliveries set available_at = statement_timestamp() where event = 'recovered';
+  assert delivery->>'kind' = 'delayed';
+  update public.slack_admissions_deliveries set available_at = statement_timestamp()
+  where event = 'delayed' and event_at = delayed + interval '2 hours';
   assert public.claim_slack_admissions_alert() is null;
-  assert (select state from public.slack_admissions_deliveries where event = 'recovered') = 'unknown';
+  assert (select state from public.slack_admissions_deliveries
+    where event = 'delayed' and event_at = delayed + interval '2 hours') = 'unknown';
 
   perform public.save_slack_admissions_setting(allowed, 'health', 'CTEST123', false, null);
   perform public.save_slack_admissions_setting(allowed, 'summary', 'GTEST456', true, '18:10');

@@ -115,12 +115,9 @@ it('posts the saved snapshot summary through the bot and records the message tim
   });
 });
 
-it.each([
-  ['delayed', '⚠️ 접수 집계 지연', '지연된 정각', '마지막 정상 집계'],
-  ['recovered', '✅ 접수 집계 복구', '지연됐던 정각', '복구를 확인한 집계'],
-])('shows distinct status and KST timestamps for %s', async (kind, title, eventLabel, snapshotLabel) => {
+it('shows the delayed hour and the last successful snapshot in KST', async () => {
   db.mockResolvedValueOnce(null)
-    .mockResolvedValueOnce({ ...baseDelivery, kind })
+    .mockResolvedValueOnce({ ...baseDelivery, kind: 'delayed' })
     .mockResolvedValue(null);
   request
     .mockResolvedValueOnce(Response.json({ ok: true, channels: [fixtureChannel] }))
@@ -129,13 +126,30 @@ it.each([
   await deliverSlackAdmissionAlerts();
 
   const message = JSON.parse(String(request.mock.calls[1][1]?.body));
-  expect(message.blocks[0].text.text).toBe(`${title} · DND 16기`);
+  expect(message.blocks[0].text.text).toBe('⚠️ 접수 집계 지연 · DND 16기');
   expect(message.blocks[2].fields.map(({ text }: { text: string }) => text)).toEqual([
-    expect.stringMatching(new RegExp(`^\\*${eventLabel}\\*\n.*00:00 KST$`)),
-    expect.stringMatching(new RegExp(`^\\*${snapshotLabel}\\*\n.*18:00 KST$`)),
+    expect.stringMatching(/^\*지연된 정각\*\n.*00:00 KST$/),
+    expect.stringMatching(/^\*마지막 정상 집계\*\n.*18:00 KST$/),
   ]);
-  expect(message.text).toContain(eventLabel);
-  expect(message.text).toContain(snapshotLabel);
+  expect(message.text).toContain('지연된 정각');
+  expect(message.text).toContain('마지막 정상 집계');
+});
+
+it('skips a recovery delivery claimed from a database running the previous migration', async () => {
+  db.mockResolvedValueOnce(null)
+    .mockResolvedValueOnce({ ...baseDelivery, kind: 'recovered' })
+    .mockResolvedValue(null);
+
+  await deliverSlackAdmissionAlerts();
+
+  expect(request).not.toHaveBeenCalled();
+  expect(db).toHaveBeenCalledWith('finish_slack_admissions_alert', {
+    delivery_id: 1,
+    selected_attempt: 'attempt',
+    outcome: 'failed',
+    message_ts: null,
+    failure_code: 'notification_retired',
+  });
 });
 
 it('records an uncertain send without issuing another post and defers explicit rate limits', async () => {

@@ -12,7 +12,7 @@ import {
 import styles from './styles.module.scss';
 
 const route = '/api/admin/admissions/slack-alerts';
-const labels = { summary: '모집 현황 요약', health: '집계 지연·복구' };
+const labels = { summary: '모집 현황 요약', health: '집계 지연' };
 const deliveryLabels = { summary: labels.summary, delayed: '집계 지연', recovered: '집계 복구' };
 const deliveryStates = {
   pending: '발송 대기',
@@ -92,9 +92,7 @@ function RuleForm({
         <div>
           <h3 id={`slack-rule-${rule}`}>{labels[rule]}</h3>
           <p>
-            {rule === 'summary'
-              ? '모집 기간의 누적과 오늘 순증을 보냅니다.'
-              : '정각 집계가 15분 늦어지거나 다시 정상으로 돌아오면 보냅니다.'}
+            {rule === 'summary' ? '모집 기간의 누적과 오늘 순증을 보냅니다.' : '정각 집계가 15분 늦어지면 보냅니다.'}
           </p>
         </div>
       </div>
