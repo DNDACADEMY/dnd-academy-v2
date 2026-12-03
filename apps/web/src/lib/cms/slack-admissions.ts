@@ -1,6 +1,6 @@
 import 'server-only';
 import type { SlackAdmissionSettings } from './slack-admissions-contract';
-import { listSlackChannels, postSlackMessage, SlackBotError } from './slack-bot';
+import { listSlackChannels, postSlackMessage, SlackBotError, type SlackMessage } from './slack-bot';
 import { rpc } from './supabase';
 
 type Snapshot = {
@@ -38,13 +38,25 @@ const roles = {
   unclassified_count: '미분류',
 } as const satisfies Record<keyof Snapshot, string>;
 
-const kst = new Intl.DateTimeFormat('ko-KR', { timeZone: 'Asia/Seoul', dateStyle: 'short', timeStyle: 'short' });
+const kst = new Intl.DateTimeFormat('ko-KR', {
+  timeZone: 'Asia/Seoul',
+  dateStyle: 'medium',
+  timeStyle: 'short',
+  hourCycle: 'h23',
+});
+const countFormat = new Intl.NumberFormat('ko-KR');
+const signedCountFormat = new Intl.NumberFormat('ko-KR', { signDisplay: 'always' });
+const alertTitles = {
+  summary: '📊 모집 현황 요약',
+  delayed: '⚠️ 접수 집계 지연',
+  recovered: '✅ 접수 집계 복구',
+};
 
 function adminLink() {
   const host =
     process.env.VERCEL_ENV === 'production' ? 'dnd.ac' : (process.env.VERCEL_BRANCH_URL ?? process.env.VERCEL_URL);
   return host && /^[a-z0-9.-]+$/i.test(host)
-    ? `<https://${host}/admin?section=admissions&tab=counts|접수 현황 열기>`
+    ? `<https://${host}/admin?section=admissions&tab=counts|관리자에서 접수 현황 보기 ↗>`
     : null;
 }
 
@@ -52,40 +64,77 @@ function sum(snapshot: Snapshot) {
   return (Object.keys(roles) as (keyof Snapshot)[]).reduce((total, role) => total + (snapshot[role] ?? 0), 0);
 }
 
-function formatAlert(delivery: Delivery) {
-  const lines = [`*DND ${delivery.cohort}기*`];
-  const snapshotTime = delivery.snapshotHour ? `${kst.format(new Date(delivery.snapshotHour))} KST` : '기록 없음';
-  if (delivery.kind === 'delayed') {
-    lines.push(
-      '접수 집계 지연',
-      `대상 정각 ${kst.format(new Date(delivery.eventAt))} KST`,
-      `마지막 정상 집계 ${snapshotTime}`,
-    );
-  } else if (delivery.kind === 'recovered') {
-    lines.push('접수 집계 복구', `정상 집계 ${snapshotTime}`);
+type AlertField = { label: string; value: string };
+
+function markdown(text: string) {
+  return { type: 'mrkdwn' as const, text };
+}
+
+function fieldBlock(fields: AlertField[]) {
+  return {
+    type: 'section' as const,
+    fields: fields.map(({ label, value }) => markdown(`*${label}*\n${value}`)),
+  };
+}
+
+function formatKst(value: string) {
+  return `${kst.format(new Date(value))} KST`;
+}
+
+function formatAlert(delivery: Delivery): SlackMessage {
+  const title = `${alertTitles[delivery.kind]} · DND ${delivery.cohort}기`;
+  const blocks: SlackMessage['blocks'] = [{ type: 'header', text: { type: 'plain_text', text: title, emoji: true } }];
+  const text = [title];
+  const snapshotTime = delivery.snapshotHour ? formatKst(delivery.snapshotHour) : '기록 없음';
+
+  if (delivery.kind !== 'summary') {
+    const delayed = delivery.kind === 'delayed';
+    const description = delayed
+      ? '예정된 정각 집계가 아직 저장되지 않았습니다.'
+      : '정각 집계가 다시 정상적으로 저장됐습니다.';
+    const times = [
+      { label: delayed ? '지연된 정각' : '지연됐던 정각', value: formatKst(delivery.eventAt) },
+      { label: delayed ? '마지막 정상 집계' : '복구를 확인한 집계', value: snapshotTime },
+    ];
+    blocks.push({ type: 'section', text: markdown(description) }, fieldBlock(times));
+    text.push(description, ...times.map(({ label, value }) => `${label} ${value}`));
   } else if (!delivery.snapshot) {
-    lines.push('모집 현황 요약', '저장된 정상 집계가 없습니다.');
+    const description = '저장된 정상 집계가 없습니다.';
+    blocks.push({ type: 'section', text: markdown(description) });
+    text.push(description);
   } else {
     const total = sum(delivery.snapshot);
     const current = delivery.snapshotHour && Date.parse(delivery.snapshotHour) >= Date.parse(delivery.eventAt);
     const baseline = delivery.baseline ? sum(delivery.baseline) : delivery.startsToday ? 0 : null;
-    lines.push('모집 현황 요약', `전체 누적 ${total}건`);
-    if (current && baseline !== null) {
-      const change = total - baseline;
-      lines.push(`오늘 순증 ${change >= 0 ? '+' : ''}${change}건`);
-    } else {
-      lines.push('오늘 순증 비교에 필요한 집계가 없습니다.');
-    }
+    const change =
+      current && baseline !== null ? `${signedCountFormat.format(total - baseline)}건` : '비교할 집계 없음';
+    const totals = [
+      { label: '전체 누적', value: `${countFormat.format(total)}건` },
+      { label: '오늘 순증', value: change },
+    ];
+    blocks.push(fieldBlock(totals));
+    text.push(...totals.map(({ label, value }) => `${label} ${value}`));
+
     const snapshot = delivery.snapshot;
-    lines.push(
-      (Object.keys(roles) as (keyof Snapshot)[])
-        .filter((role) => snapshot[role] !== null)
-        .map((role) => `${roles[role]} ${snapshot[role]}건`)
-        .join(' · '),
-      `마지막 정상 집계 ${snapshotTime}`,
-    );
+    const counts = (Object.keys(roles) as (keyof Snapshot)[]).flatMap((role) => {
+      const count = snapshot[role];
+      return count === null ? [] : [{ label: roles[role], value: `${countFormat.format(count)}건` }];
+    });
+    if (counts.length) {
+      blocks.push({ type: 'divider' }, { type: 'section', text: markdown('*직군별 누적*') }, fieldBlock(counts));
+      text.push('직군별 누적', ...counts.map(({ label, value }) => `${label} ${value}`));
+    }
+    const lastSnapshot = `마지막 정상 집계 ${snapshotTime}`;
+    blocks.push({ type: 'context', elements: [markdown(lastSnapshot)] });
+    text.push(lastSnapshot);
   }
-  return [...lines, adminLink()].filter(Boolean).join('\n');
+
+  const link = adminLink();
+  if (link) {
+    blocks.push({ type: 'context', elements: [markdown(link)] });
+    text.push(link);
+  }
+  return { text: text.join('\n'), blocks };
 }
 
 export function readSlackAdmissionSettings(actor: string) {

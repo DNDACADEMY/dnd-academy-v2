@@ -100,10 +100,21 @@ export async function listSlackChannels(): Promise<SlackChannel[]> {
   return [...channels.values()].sort((a, b) => a.name.localeCompare(b.name));
 }
 
-export async function postSlackMessage(channel: string, message: string) {
+type SlackMarkdown = { type: 'mrkdwn'; text: string };
+type SlackBlock =
+  | { type: 'header'; text: { type: 'plain_text'; text: string; emoji: true } }
+  | { type: 'section'; text: SlackMarkdown }
+  | { type: 'section'; fields: SlackMarkdown[] }
+  | { type: 'context'; elements: SlackMarkdown[] }
+  | { type: 'divider' };
+
+export type SlackMessage = { text: string; blocks: SlackBlock[] };
+
+export async function postSlackMessage(channel: string, message: string | SlackMessage) {
+  const content = typeof message === 'string' ? { text: message } : message;
   const result = z.object({ ts: z.string().regex(/^\d+\.\d+$/) }).safeParse(
     await slackRequest('chat.postMessage', {
-      body: { channel, text: message, unfurl_links: false, unfurl_media: false },
+      body: { channel, ...content, unfurl_links: false, unfurl_media: false },
     }),
   );
   if (!result.success) throw new SlackBotError('message_status_unknown', undefined, true);

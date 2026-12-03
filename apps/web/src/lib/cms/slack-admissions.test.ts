@@ -86,6 +86,21 @@ it('posts the saved snapshot summary through the bot and records the message tim
   await deliverSlackAdmissionAlerts();
   const message = JSON.parse(String(request.mock.calls[1][1]?.body));
   expect(message).toMatchObject({ channel: fixtureChannel.id, unfurl_links: false });
+  expect(message.blocks[0]).toEqual({
+    type: 'header',
+    text: { type: 'plain_text', text: '📊 모집 현황 요약 · DND 16기', emoji: true },
+  });
+  expect(message.blocks[1]).toEqual({
+    type: 'section',
+    fields: [
+      { type: 'mrkdwn', text: '*전체 누적*\n12건' },
+      { type: 'mrkdwn', text: '*오늘 순증*\n+3건' },
+    ],
+  });
+  expect(message.blocks.at(-1)).toMatchObject({
+    type: 'context',
+    elements: [{ text: expect.stringContaining('관리자에서 접수 현황 보기') }],
+  });
   expect(message.text).toContain('전체 누적 12건');
   expect(message.text).toContain('오늘 순증 +3건');
   expect(message.text).toContain('프론트엔드 0건');
@@ -98,6 +113,29 @@ it('posts the saved snapshot summary through the bot and records the message tim
     message_ts: '1234.5',
     failure_code: null,
   });
+});
+
+it.each([
+  ['delayed', '⚠️ 접수 집계 지연', '지연된 정각', '마지막 정상 집계'],
+  ['recovered', '✅ 접수 집계 복구', '지연됐던 정각', '복구를 확인한 집계'],
+])('shows distinct status and KST timestamps for %s', async (kind, title, eventLabel, snapshotLabel) => {
+  db.mockResolvedValueOnce(null)
+    .mockResolvedValueOnce({ ...baseDelivery, kind })
+    .mockResolvedValue(null);
+  request
+    .mockResolvedValueOnce(Response.json({ ok: true, channels: [fixtureChannel] }))
+    .mockResolvedValueOnce(Response.json({ ok: true, ts: '1234.5' }));
+
+  await deliverSlackAdmissionAlerts();
+
+  const message = JSON.parse(String(request.mock.calls[1][1]?.body));
+  expect(message.blocks[0].text.text).toBe(`${title} · DND 16기`);
+  expect(message.blocks[2].fields.map(({ text }: { text: string }) => text)).toEqual([
+    expect.stringMatching(new RegExp(`^\\*${eventLabel}\\*\n.*00:00 KST$`)),
+    expect.stringMatching(new RegExp(`^\\*${snapshotLabel}\\*\n.*18:00 KST$`)),
+  ]);
+  expect(message.text).toContain(eventLabel);
+  expect(message.text).toContain(snapshotLabel);
 });
 
 it('records an uncertain send without issuing another post and defers explicit rate limits', async () => {
