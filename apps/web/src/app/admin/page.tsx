@@ -18,6 +18,7 @@ import HomePanel from './home-panel';
 import AdminLinkStatus from './link-status';
 import LoginForm from './login-form';
 import SubmissionsPanel from './submissions-panel';
+import WeeklyNoticesPanel from './weekly-notices-panel';
 
 import styles from './styles.module.scss';
 
@@ -92,16 +93,21 @@ export default async function Admin({ searchParams }: Props) {
 
   const hasAdmissions = session.permissions.includes('admissions');
   const hasContent = session.permissions.includes('content');
+  const showWeeklyNotices = hasContent && query.section === 'weekly-notices';
   const showHome = hasContent && query.section === 'home';
   const canUseSubmissions = hasContent && submissionsEnabled();
   const showSubmissions = canUseSubmissions && query.section === 'submissions';
   const showAdmissions =
-    hasAdmissions && (!hasContent || (!showHome && !showSubmissions && query.section !== 'content'));
+    hasAdmissions &&
+    (!hasContent || (!showHome && !showSubmissions && !showWeeklyNotices && query.section !== 'content'));
   const kind = contentKinds.find((value) => value === query.kind) ?? 'project';
   const id =
     query.id && /^(0|[1-9]\d{0,9})$/.test(query.id) && Number(query.id) <= 2147483647 ? Number(query.id) : null;
   const admissions = showAdmissions ? await Promise.all([readAdmissions(session.id), readRecruitmentControls()]) : null;
-  const workspace = showAdmissions || showHome || showSubmissions ? null : await contentWorkspace(session.id, kind, id);
+  const workspace =
+    showAdmissions || showHome || showSubmissions || showWeeklyNotices
+      ? null
+      : await contentWorkspace(session.id, kind, id);
   const targetId =
     showSubmissions && query.target && /^(0|[1-9]\d{0,9})$/.test(query.target) && Number(query.target) <= 2147483647
       ? Number(query.target)
@@ -143,12 +149,23 @@ export default async function Admin({ searchParams }: Props) {
                   제출 관리 <AdminLinkStatus />
                 </Link>
               )}
+              <Link
+                className={styles.navChild}
+                href="/admin?section=weekly-notices"
+                aria-current={showWeeklyNotices ? 'page' : undefined}
+              >
+                주차 공지 <AdminLinkStatus />
+              </Link>
               {contentKinds.map((value) => (
                 <Link
                   className={styles.navChild}
                   key={value}
                   href={`/admin?section=content&kind=${value}`}
-                  aria-current={!showAdmissions && !showHome && !showSubmissions && kind === value ? 'page' : undefined}
+                  aria-current={
+                    !showAdmissions && !showHome && !showSubmissions && !showWeeklyNotices && kind === value
+                      ? 'page'
+                      : undefined
+                  }
                 >
                   {contentLabels[value]} <AdminLinkStatus />
                 </Link>
@@ -169,7 +186,9 @@ export default async function Admin({ searchParams }: Props) {
                 ? '콘텐츠 관리 / 홈'
                 : showSubmissions
                   ? '콘텐츠 관리 / 제출'
-                  : `콘텐츠 관리 / ${contentLabels[kind]}`}
+                  : showWeeklyNotices
+                    ? '콘텐츠 관리 / 주차 공지'
+                    : `콘텐츠 관리 / ${contentLabels[kind]}`}
           </span>
           <form action={signOut}>
             <button className={styles.quiet}>로그아웃</button>
@@ -198,6 +217,8 @@ export default async function Admin({ searchParams }: Props) {
                   : undefined
               }
             />
+          ) : showWeeklyNotices ? (
+            <WeeklyNoticesPanel />
           ) : showHome ? (
             <HomePanel initial={await editableHome(session.id)} />
           ) : (

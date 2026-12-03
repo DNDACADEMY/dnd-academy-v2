@@ -30,7 +30,7 @@ export function slackBotConfigured() {
 }
 
 async function slackRequest(
-  method: 'users.conversations' | 'chat.postMessage',
+  method: 'users.conversations' | 'chat.postMessage' | 'chat.scheduleMessage' | 'chat.deleteScheduledMessage',
   { params, body }: { params?: URLSearchParams; body?: Record<string, unknown> },
 ) {
   const token = process.env.SLACK_BOT_TOKEN;
@@ -113,13 +113,36 @@ type SlackBlock =
 
 export type SlackMessage = { text: string; blocks: SlackBlock[] };
 
-export async function postSlackMessage(channel: string, message: string | SlackMessage) {
+export async function postSlackMessage(
+  channel: string,
+  message: string | SlackMessage,
+  options?: { plainText: boolean },
+) {
   const content = typeof message === 'string' ? { text: message } : message;
   const result = z.object({ ts: z.string().regex(/^\d+\.\d+$/) }).safeParse(
     await slackRequest('chat.postMessage', {
-      body: { channel, ...content, unfurl_links: false, unfurl_media: false },
+      body: {
+        channel,
+        ...content,
+        ...(options?.plainText ? { mrkdwn: false } : {}),
+        unfurl_links: false,
+        unfurl_media: false,
+      },
     }),
   );
   if (!result.success) throw new SlackBotError('message_status_unknown', undefined, true);
   return result.data.ts;
+}
+
+export async function scheduleSlackMessage(channel: string, text: string, postAt: number) {
+  const data = await slackRequest('chat.scheduleMessage', {
+    body: { channel, text, post_at: postAt, parse: 'full', unfurl_links: false, unfurl_media: false },
+  });
+  const result = z.object({ scheduled_message_id: z.string().min(1).max(100) }).safeParse(data);
+  if (!result.success) throw new SlackBotError('message_status_unknown', undefined, true);
+  return result.data.scheduled_message_id;
+}
+
+export async function cancelScheduledSlackMessage(channel: string, scheduledMessageId: string) {
+  await slackRequest('chat.deleteScheduledMessage', { body: { channel, scheduled_message_id: scheduledMessageId } });
 }
