@@ -46,7 +46,8 @@ beforeEach(() => {
   request.mockReset();
   vi.stubEnv('SLACK_BOT_TOKEN', 'in-memory-fixture');
   vi.stubEnv('VERCEL_ENV', 'preview');
-  vi.stubEnv('VERCEL_URL', 'dnd-preview.vercel.app');
+  vi.stubEnv('VERCEL_BRANCH_URL', 'dnd-preview.vercel.app');
+  vi.stubEnv('VERCEL_URL', 'dnd-immutable-deployment.vercel.app');
   vi.stubGlobal('fetch', request);
 });
 
