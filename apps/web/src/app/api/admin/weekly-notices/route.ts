@@ -10,6 +10,7 @@ import {
 import { database, DatabaseError, rpc } from '@/lib/cms/supabase';
 import {
   formatWeeklyNotice,
+  SLACK_CANCEL_BUFFER_MS,
   noticeTimeInSeoul,
   weeklyPeriodsRequest,
   type WeeklyPeriod,
@@ -124,8 +125,11 @@ export async function POST(request: Request) {
     if (!cohort.data || !saved || saved.revision !== revision || !permittedStates.includes(saved.state)) {
       return reply({ message: '공지 상태가 바뀌었습니다. 최신 공지를 다시 열어 주세요.' }, 409);
     }
-    if (action === 'cancel' && (!saved.scheduled_at || Date.parse(saved.scheduled_at) <= Date.now() + 60_000)) {
-      return reply({ message: '발송 1분 전부터는 예약을 취소할 수 없습니다.' }, 422);
+    if (
+      action === 'cancel' &&
+      (!saved.scheduled_at || Date.parse(saved.scheduled_at) <= Date.now() + SLACK_CANCEL_BUFFER_MS)
+    ) {
+      return reply({ message: '발송까지 5분 이하로 남으면 예약을 취소할 수 없습니다.' }, 422);
     }
     if (!(await listSlackChannels()).some(({ id }) => id === saved.channel_id)) {
       return reply({ message: '디디를 채널에 초대한 뒤 다시 시도해 주세요.' }, 422);

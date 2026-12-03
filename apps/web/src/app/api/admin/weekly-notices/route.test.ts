@@ -181,3 +181,12 @@ it('cancels the existing Slack reservation and returns it to a draft', async () 
     }),
   );
 });
+
+it('blocks cancellation within five minutes without calling Slack', async () => {
+  mockNotice({ ...notice, state: 'scheduled', scheduled_at: new Date(Date.now() + 120_000).toISOString() });
+
+  expect((await POST(request('cancel'))).status).toBe(422);
+  expect(listSlackChannels).not.toHaveBeenCalled();
+  expect(cancelScheduledSlackMessage).not.toHaveBeenCalled();
+  expect(rpc).not.toHaveBeenCalled();
+});

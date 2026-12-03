@@ -80,7 +80,7 @@ begin
   where cohort_id = target_cohort and week = target_week and channel_id = target_channel
     and revision = expected_revision and (
       (requested_at is not null and state in ('draft', 'failed'))
-      or (requested_at is null and state = 'scheduled' and scheduled_at > now() + interval '60 seconds')
+      or (requested_at is null and state = 'scheduled' and scheduled_at > now() + interval '5 minutes')
     )
   returning * into notice;
   if notice.cohort_id is null then raise exception 'The reservation has changed' using errcode = '40001'; end if;

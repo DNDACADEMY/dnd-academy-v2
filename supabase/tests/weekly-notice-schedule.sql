@@ -39,6 +39,15 @@ begin
   exception when serialization_failure then null;
   end;
 
+  update public.weekly_slack_notices set scheduled_at = now() + interval '2 minutes'
+  where cohort_id = selected_cohort and week = 1;
+  begin
+    perform public.claim_weekly_notice_reservation(owner_id, selected_cohort, 1::smallint, 2, 'CTEST', null);
+    raise exception 'cancellation was allowed too close to the send time';
+  exception when serialization_failure then null;
+  end;
+  update public.weekly_slack_notices set scheduled_at = reservation
+  where cohort_id = selected_cohort and week = 1;
   select * into notice from public.claim_weekly_notice_reservation(owner_id, selected_cohort, 1::smallint, 2, 'CTEST', null);
   if notice.state <> 'cancelling' or notice.slack_scheduled_id <> 'receipt' then raise exception 'cancellation not claimed'; end if;
   select * into notice from public.finish_weekly_notice_reservation(selected_cohort, 1::smallint, 3, 'draft', null);

@@ -2,11 +2,12 @@
 
 import { type FormEvent, useEffect, useState } from 'react';
 
-import type {
-  WeeklyNotice,
-  WeeklyNoticeRequest,
-  WeeklyNoticeWorkspace,
-  WeeklyPeriod,
+import {
+  SLACK_CANCEL_BUFFER_MS,
+  type WeeklyNotice,
+  type WeeklyNoticeRequest,
+  type WeeklyNoticeWorkspace,
+  type WeeklyPeriod,
 } from '@/lib/cms/weekly-slack-notices-contract';
 
 import CohortWeekPeriodsEditor from './cohort-week-periods-editor';
@@ -111,6 +112,7 @@ function NoticeEditor({
     return () => window.clearInterval(timer);
   }, [scheduledAt]);
   const pastReservation = scheduledAt !== null && scheduledAt <= now;
+  const canCancel = scheduledAt !== null && scheduledAt - now > SLACK_CANCEL_BUFFER_MS;
   const ready = !busy && editable && !dirty && Boolean(channel);
   return (
     <div className={styles.card}>
@@ -210,13 +212,16 @@ function NoticeEditor({
             <button
               type="button"
               className={styles.quiet}
-              disabled={busy || !channel}
+              disabled={busy || !channel || !canCancel}
               onClick={() => {
                 if (window.confirm('Slack 예약을 취소할까요?')) void mutate('cancel');
               }}
             >
               예약 취소
             </button>
+          )}
+          {notice?.state === 'scheduled' && !pastReservation && !canCancel && (
+            <p className={styles.muted}>발송까지 5분 이하로 남아 예약을 취소할 수 없습니다.</p>
           )}
           {notice?.state === 'sent' && notice.slack_ts && (
             <a

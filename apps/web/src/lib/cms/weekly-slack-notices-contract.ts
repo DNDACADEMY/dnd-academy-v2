@@ -2,6 +2,8 @@ import { z } from 'zod';
 
 import type { SlackChannel } from './slack-admissions-contract';
 
+export const SLACK_CANCEL_BUFFER_MS = 5 * 60_000;
+
 const noticeKey = z.object({
   cohortId: z.number().int().positive(),
   week: z.number().int().min(1).max(52),
