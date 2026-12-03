@@ -8,6 +8,8 @@ declare
   target_cohort bigint;
   captured_at timestamptz := '2030-01-02 04:00:00+09';
   token uuid;
+  delivery_id bigint;
+  retry_job text;
   delivery jsonb;
 begin
   insert into auth.users(id) values (allowed), (denied);
@@ -41,7 +43,13 @@ begin
   insert into public.admission_application_count_snapshots(
     cohort_id, hour_at, designer_count, designer_read_at, developer_read_at, backend_count, unclassified_count)
   values (target_cohort, captured_at, 7, captured_at, captured_at, 9, 0);
+  perform vault.create_secret('https://example.test/slack-worker', 'dnd_slack_admissions_url');
+  perform vault.create_secret('fixture-worker-secret', 'dnd_slack_admissions_worker_secret');
+  perform public.save_slack_admissions_setting(allowed, 'summary', 'GTEST456', true, '00:05');
+  assert (select schedule from cron.job where jobname = 'dnd-slack-admissions-alerts') = '5 15 * * *';
   perform public.save_slack_admissions_setting(allowed, 'summary', 'GTEST456', true, '18:10');
+  assert (select schedule from cron.job where jobname = 'dnd-slack-admissions-alerts') = '10 9 * * *';
+  assert (select count(*) from cron.job where jobname = 'dnd-slack-admissions-alerts') = 1;
   insert into public.admission_application_count_snapshots(
     cohort_id, hour_at, designer_count, designer_read_at, developer_read_at, backend_count, unclassified_count)
   values (target_cohort, '2030-01-01 23:00:00+09', 4, captured_at, captured_at, 7, 0);
@@ -50,24 +58,37 @@ begin
   perform public.plan_slack_admissions_alerts('2030-01-02 18:10:00+09');
   perform public.plan_slack_admissions_alerts('2030-01-02 18:15:00+09');
   assert (select count(*) from public.slack_admissions_deliveries where event = 'summary') = 1;
-  delivery := public.claim_slack_admissions_alert();
+  select id into delivery_id from public.slack_admissions_deliveries where event = 'summary';
+  delivery := public.claim_slack_admissions_delivery(delivery_id);
+  assert public.claim_slack_admissions_delivery(delivery_id) is null;
   assert delivery->>'kind' = 'summary' and delivery->>'channelId' = 'GTEST456';
   assert (delivery->>'eventAt')::timestamptz = '2030-01-02 00:00:00+09';
   assert delivery#>>'{baseline,designer_count}' = '4' and delivery#>>'{snapshot,designer_count}' = '7';
   token := (delivery->>'attemptId')::uuid;
   perform public.finish_slack_admissions_alert((delivery->>'id')::bigint, gen_random_uuid(), 'sent', '0.1', null);
   assert (select state from public.slack_admissions_deliveries where id = (delivery->>'id')::bigint) = 'sending';
-  perform public.finish_slack_admissions_alert((delivery->>'id')::bigint, token, 'pending', null, 'rate_limited', 90);
-  assert public.claim_slack_admissions_alert() is null;
+  retry_job := 'dnd-slack-admissions-retry-' || delivery_id;
+  assert not exists (select 1 from cron.job where jobname = retry_job);
+  begin
+    perform public.finish_slack_admissions_alert(delivery_id, token, 'pending', null, 'network_error', 90);
+    raise exception 'unexpected retry for a network error';
+  exception when invalid_parameter_value then null;
+  end;
+  perform public.finish_slack_admissions_alert(delivery_id, token, 'pending', null, 'rate_limited', 90);
+  assert exists (select 1 from cron.job where jobname = retry_job);
+  assert public.claim_slack_admissions_delivery(delivery_id) is null;
   update public.slack_admissions_deliveries set available_at = statement_timestamp()
   where id = (delivery->>'id')::bigint;
-  delivery := public.claim_slack_admissions_alert();
+  delivery := public.claim_slack_admissions_delivery(delivery_id);
   assert delivery->>'kind' = 'summary';
   update public.slack_admissions_deliveries set available_at = statement_timestamp()
   where id = (delivery->>'id')::bigint;
-  assert public.claim_slack_admissions_alert() is null;
+  assert public.claim_slack_admissions_delivery(delivery_id) is null;
   assert (select state from public.slack_admissions_deliveries where id = (delivery->>'id')::bigint) = 'unknown';
-  assert not has_function_privilege('authenticated', 'public.claim_slack_admissions_alert()', 'execute');
+  perform public.save_slack_admissions_setting(allowed, 'summary', 'GTEST456', false, '18:10');
+  assert not exists (select 1 from cron.job where jobname in ('dnd-slack-admissions-alerts', retry_job));
+  assert not has_function_privilege('authenticated', 'public.claim_slack_admissions_delivery(bigint)', 'execute');
+  assert not has_function_privilege('service_role', 'public.slack_admissions_worker_config()', 'execute');
 end
 $test$;
 
