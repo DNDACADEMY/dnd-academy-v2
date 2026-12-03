@@ -1,0 +1,152 @@
+import { useState } from 'react';
+
+import { type AdmissionResultRow, type AdmissionsState, statuses } from '@/lib/cms/admissions-contract';
+
+import { findAdmissionResult, readAdmissionResult } from './admissions-api';
+import { AdmissionIdentityFields, positionLabels } from './admissions-fields';
+import { parseResultCsv } from './parse-result-csv';
+import type { AdmissionsRequests } from './use-admissions-requests';
+
+import styles from './styles.module.scss';
+
+const statusLabels = { NONE: '미정', PASSED: '합격', FAILED: '불합격', WAITLISTED: '예비 합격' };
+
+export function AdmissionsResults({
+  selectedEvent,
+  requests,
+  onOpenSchedule,
+  resetVersion,
+}: {
+  selectedEvent?: AdmissionsState['events'][number];
+  requests: AdmissionsRequests;
+  onOpenSchedule: () => void;
+  resetVersion: number;
+}) {
+  const eventId = selectedEvent?.id ?? 0;
+  const [selection, setSelection] = useState<{ resetVersion: number; match?: AdmissionsState['match'] }>({
+    resetVersion,
+  });
+  const match = selection.resetVersion === resetVersion ? selection.match : undefined;
+  const savingDisabled = requests.disabled;
+
+  function setMatch(match: AdmissionsState['match'] | undefined) {
+    setSelection({ resetVersion, match });
+  }
+
+  function saveResults(rows: AdmissionResultRow[]) {
+    return requests.save(
+      { action: 'results', eventId, rows },
+      match ? async () => setMatch(await readAdmissionResult(eventId, match.id)) : undefined,
+    );
+  }
+
+  return selectedEvent ? (
+    <div className={styles.admissionsGrid}>
+      <section className={styles.card}>
+        <div className={styles.cardHeading}>
+          <h2>개별 결과</h2>
+          <p>이름과 이메일로 지원자를 찾고 결과를 수정하세요.</p>
+        </div>
+        <form
+          method="post"
+          className={styles.form}
+          onSubmit={(event) => {
+            const button = (event.nativeEvent as SubmitEvent).submitter as HTMLButtonElement | null;
+            event.preventDefault();
+            const data = new FormData(event.currentTarget);
+            const identity = { name: String(data.get('name')), email: String(data.get('email')) };
+            if (button?.value === 'save') {
+              const status = statuses.find((value) => value === data.get('status'));
+              if (status) void saveResults([{ ...identity, status }]);
+            } else {
+              void requests.run(async () => setMatch(await findAdmissionResult(eventId, identity)));
+            }
+          }}
+        >
+          <fieldset className={styles.fields} disabled={savingDisabled}>
+            <div className={styles.grid} onChange={() => setMatch(undefined)}>
+              <AdmissionIdentityFields />
+            </div>
+            <div className={styles.buttons}>
+              <button type="submit" value="search" className={styles.primary}>
+                개별 결과 조회
+              </button>
+            </div>
+            {match === null && (
+              <p className={styles.empty} role="status">
+                일치하는 지원자가 없습니다.
+              </p>
+            )}
+            {match && (
+              <div className={styles.resultBox}>
+                <div>
+                  <span className={styles.muted}>{positionLabels[match.position] ?? match.position}</span>
+                  <strong>{match.status ? statusLabels[match.status] : '결과 미등록'}</strong>
+                </div>
+                <label>
+                  새 결과{' '}
+                  <select name="status" key={`${match.id}:${match.status}`} defaultValue={match.status ?? 'NONE'}>
+                    {statuses.map((status) => (
+                      <option key={status} value={status}>
+                        {statusLabels[status]}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <button type="submit" value="save" className={styles.primary}>
+                  개별 결과 저장
+                </button>
+              </div>
+            )}
+          </fieldset>
+        </form>
+      </section>
+      <section className={styles.card}>
+        <div className={styles.cardHeading}>
+          <h2>결과 CSV 일괄 반영</h2>
+          <p>선택한 발표 이벤트에 적용됩니다. 파일은 최대 1 MiB, 1,000행까지 올릴 수 있습니다.</p>
+        </div>
+        <form
+          method="post"
+          className={styles.form}
+          onSubmit={async (event) => {
+            event.preventDefault();
+            const form = event.currentTarget;
+            const file = new FormData(form).get('csv');
+            let rows: AdmissionResultRow[] = [];
+            const parsed = await requests.run(async () => {
+              if (!(file instanceof File) || !file.size || file.size > 1024 * 1024)
+                throw new Error('1 MiB 이하 결과 CSV를 선택해 주세요.');
+              rows = parseResultCsv(await file.text());
+            });
+            if (
+              parsed &&
+              window.confirm(`${selectedEvent.name}에 결과 ${rows.length}건을 반영할까요?`) &&
+              (await saveResults(rows))
+            )
+              form.reset();
+          }}
+        >
+          <fieldset disabled={savingDisabled} className={styles.fields}>
+            <label>
+              결과 CSV <input type="file" name="csv" accept=".csv,text/csv" required />
+            </label>
+            <p className={styles.muted}>
+              <code>name,email,status</code>
+            </p>
+            <div className={styles.buttons}>
+              <button type="submit">일괄 결과 반영</button>
+            </div>
+          </fieldset>
+        </form>
+      </section>
+    </div>
+  ) : (
+    <div className={styles.empty}>
+      발표 일정을 먼저 등록하세요.{' '}
+      <button type="button" onClick={onOpenSchedule}>
+        발표 일정으로 이동
+      </button>
+    </div>
+  );
+}

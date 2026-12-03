@@ -1,7 +1,7 @@
 import { handleCallback } from '@vercel/queue';
 import { z } from 'zod';
 
-import { processSubmissionPublication } from '@/lib/cms/submission-approval';
+import { processSubmissionPublication } from '@/lib/cms/submission-publication';
 import { submissionsEnabled } from '@/lib/cms/submissions';
 
 export const maxDuration = 60;

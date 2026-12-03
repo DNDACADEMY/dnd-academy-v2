@@ -4,7 +4,11 @@ import { useRouter } from 'next/navigation';
 import { type ReactNode, useState } from 'react';
 
 import type { ContentKind } from '@/lib/cms/content-contract';
-import type { SubmissionApprovalsWorkspace, SubmissionLink } from '@/lib/cms/submission-contract';
+import type {
+  SubmissionAdminRequest,
+  SubmissionApprovalsWorkspace,
+  SubmissionLink,
+} from '@/lib/cms/submission-contract';
 
 import { adminRequest } from './admin-request';
 
@@ -69,7 +73,10 @@ export function useSubmissionActions() {
     }
   }
 
-  function change(payload: unknown, success: string) {
+  function change(
+    payload: Extract<SubmissionAdminRequest, { action: 'teams' | 'extend' | 'revoke' | 'reject' }>,
+    success: string,
+  ) {
     return run(async () => {
       const result = await adminRequest<{ changed?: number }>('submissions', payload);
       setNotice(result.changed === 0 ? '변경할 항목이 없습니다.' : success);

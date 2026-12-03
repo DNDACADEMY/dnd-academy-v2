@@ -71,6 +71,25 @@ describe('admissions save and refresh', () => {
     });
   });
 
+  it('clears the result selection when switching events without clearing applicant input', async () => {
+    const request = mockRequests().mockResolvedValueOnce(
+      Response.json({ ...initial, match: { id: 100, position: 'FRONTEND', status: 'NONE' } }),
+    );
+    const events = [...initial.events, { ...initial.events[0], id: 43, is_current: false }];
+    render(<AdmissionsPanel initial={{ ...initial, events }} recruitment={null} />);
+
+    fillIdentity();
+    fireEvent.click(screen.getByRole('button', { name: '개별 결과 조회' }));
+    await screen.findByRole('button', { name: '개별 결과 저장' });
+
+    const eventPicker = screen.getByLabelText('발표 이벤트');
+    fireEvent.change(eventPicker, { target: { value: '43' } });
+    fireEvent.change(eventPicker, { target: { value: '42' } });
+    expect(screen.queryByRole('button', { name: '개별 결과 저장' })).toBeNull();
+    expect(screen.getByLabelText('이름')).toHaveValue('가상 지원자');
+    expect(request).toHaveBeenCalledTimes(1);
+  });
+
   it('keeps input on a rejected save and reports duplicate registration without a refresh', async () => {
     const request = mockRequests()
       .mockResolvedValueOnce(Response.json({ message: '대상 기수를 확인해 주세요.' }, { status: 422 }))

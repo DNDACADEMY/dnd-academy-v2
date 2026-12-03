@@ -209,6 +209,10 @@ export type SubmissionReview = {
   changes: { field: string; before: unknown; after: unknown }[];
 };
 
+export type SubmissionInspection = SubmissionReview & { media: MediaItem[] };
+export type SubmissionApprovalReceipt = { jobId: string };
+export type SubmissionAdminRequest = z.infer<typeof grantRequest>;
+
 export type ApprovalReview = {
   fingerprint: string;
   conflicts: { id: string; field: string }[];

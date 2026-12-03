@@ -1,13 +1,9 @@
 import { contentAssets } from './content';
 import type { ContentRecord } from './content-contract';
 import type { mediaAssets, previewMedia } from './media';
-import {
-  approveSubmissions,
-  inspectSubmission,
-  processSubmissionPublication,
-  reviewApproval,
-} from './submission-approval';
+import { approveSubmissions, inspectSubmission, reviewApproval } from './submission-approval';
 import { type Submission, organizerProfileFrom } from './submission-contract';
+import { processSubmissionPublication } from './submission-publication';
 import { rpc } from './supabase';
 
 vi.mock('./content', () => ({ contentAssets: vi.fn<typeof contentAssets>(() => []) }));

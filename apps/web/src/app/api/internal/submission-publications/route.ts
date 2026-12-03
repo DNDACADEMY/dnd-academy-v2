@@ -1,6 +1,6 @@
 import { timingSafeEqual } from 'node:crypto';
 
-import { processSubmissionPublication } from '@/lib/cms/submission-approval';
+import { processSubmissionPublication } from '@/lib/cms/submission-publication';
 import { submissionError, submissionHeaders, submissionsEnabled } from '@/lib/cms/submissions';
 
 export const maxDuration = 60;
