@@ -1,3 +1,4 @@
+import { acceptsJsonMutation } from '@/app/api/request-guards';
 import { contentPreviewRequest } from '@/lib/cms/content-contract';
 import { previewMedia } from '@/lib/cms/media-assets';
 import { canAdmin } from '@/lib/cms/permissions';
@@ -6,10 +7,7 @@ import { rpc } from '@/lib/cms/supabase';
 const headers = { 'Cache-Control': 'private, no-store' };
 
 export async function POST(request: Request) {
-  if (
-    !request.headers.get('content-type')?.startsWith('application/json') ||
-    request.headers.get('sec-fetch-site') === 'cross-site'
-  ) {
+  if (!acceptsJsonMutation(request)) {
     return Response.json({ message: '요청 형식을 확인해 주세요.' }, { status: 415, headers });
   }
 

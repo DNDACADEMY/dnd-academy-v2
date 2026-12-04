@@ -1,6 +1,7 @@
 import { cookies } from 'next/headers';
 import { z } from 'zod';
 
+import { acceptsRequestOrigin, hasJsonBody } from '@/app/api/request-guards';
 import { mediaRequest } from '@/lib/cms/content-contract';
 import { handleMedia } from '@/lib/cms/media';
 import { previewMedia } from '@/lib/cms/media-assets';
@@ -26,12 +27,7 @@ async function getLink(context: Context) {
 
 export async function POST(request: Request, context: Context) {
   if (!submissionsEnabled()) return new Response(null, { status: 404, headers: submissionHeaders });
-  const origin = request.headers.get('origin');
-  if (
-    (origin && origin !== new URL(request.url).origin) ||
-    request.headers.get('sec-fetch-site') === 'cross-site' ||
-    !request.headers.get('content-type')?.startsWith('application/json')
-  ) {
+  if (!acceptsRequestOrigin(request) || !hasJsonBody(request)) {
     return Response.json({ message: '요청 출처를 확인해 주세요.' }, { status: 403, headers: submissionHeaders });
   }
   try {

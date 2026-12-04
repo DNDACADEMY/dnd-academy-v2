@@ -18,21 +18,12 @@ type Props = {
 function AccordionItem({ title, onClick, activeIndex, currentIndex, children }: PropsWithChildren<Props>) {
   const isActive = activeIndex === currentIndex;
 
-  const handleClick = () => {
-    if (activeIndex === currentIndex) {
-      onClick(undefined);
-      return;
-    }
-
-    onClick(currentIndex);
-  };
-
   return (
     <div className={styles.accordionItem}>
       <motion.button
         type="button"
         className={clsx(styles.accordionHeader, isActive && styles.active)}
-        onClick={handleClick}
+        onClick={() => onClick(isActive ? undefined : currentIndex)}
       >
         <div>{title}</div>
         <AccordionPolygon className={clsx(styles.polygonIcon, isActive && styles.active)} />

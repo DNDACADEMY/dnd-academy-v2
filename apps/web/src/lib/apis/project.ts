@@ -9,8 +9,9 @@ import { getLegacyProjectReviews } from './review';
 
 const legacyProjects = projectsData as Project[];
 
-function sortedLegacyProjects() {
-  return [...legacyProjects].sort((a, b) => sortFlagsDescending(a.flag, b.flag));
+let sortedLegacyProjects: Project[] | undefined;
+function getSortedLegacyProjects() {
+  return (sortedLegacyProjects ??= legacyProjects.toSorted((a, b) => sortFlagsDescending(a.flag, b.flag)));
 }
 
 export async function getProjectList(ordinal?: string | string[]) {
@@ -20,7 +21,7 @@ export async function getProjectList(ordinal?: string | string[]) {
   const counts: Record<string, number> = {};
   for (const { flag } of legacyProjects) counts[flag] = (counts[flag] ?? 0) + 1;
   return {
-    projects: sortedLegacyProjects()
+    projects: getSortedLegacyProjects()
       .filter(({ flag }) => filter === null || (typeof ordinal === 'string' && flag === filter))
       .map(({ id, flag, name, title, thumbnail, skill }) => ({ id, flag, name, title, thumbnail, skill })),
     counts,
@@ -29,7 +30,7 @@ export async function getProjectList(ordinal?: string | string[]) {
 
 export async function getProjectIds() {
   if (contentEnabled()) return listPublishedProjectIds();
-  return sortedLegacyProjects().map(({ id }) => id);
+  return getSortedLegacyProjects().map(({ id }) => id);
 }
 
 function validProjectId(id: number) {
@@ -49,7 +50,7 @@ export async function getProjectPdf({ id }: { id: number }) {
 export async function getProjectRelated(project: Pick<Project, 'id' | 'name' | 'flag'>) {
   if (contentEnabled()) return cmsProjectRelated(project);
   return {
-    projects: sortedLegacyProjects().filter(
+    projects: getSortedLegacyProjects().filter(
       ({ id, flag }) => id !== project.id && (!project.flag || flag === project.flag),
     ),
     reviews: getLegacyProjectReviews(project.id),
@@ -58,7 +59,7 @@ export async function getProjectRelated(project: Pick<Project, 'id' | 'name' | '
 
 export async function getProjectCards(ids?: number[]) {
   if (contentEnabled()) return cmsProjectCards(ids);
-  const eligible = sortedLegacyProjects().filter(({ thumbnail }) => thumbnail);
+  const eligible = getSortedLegacyProjects().filter(({ thumbnail }) => thumbnail);
   if (!ids) return eligible.slice(0, 20);
   const byId = new Map(eligible.map((project) => [project.id, project]));
   return ids.flatMap((id) => byId.get(id) ?? []).slice(0, 20);

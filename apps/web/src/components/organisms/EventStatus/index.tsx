@@ -13,34 +13,47 @@ type Props = {
   eventStatus: Event;
 };
 
+const formatRecruitmentDate = new Intl.DateTimeFormat('ko-KR', {
+  timeZone: 'Asia/Seoul',
+  month: 'long',
+  day: 'numeric',
+});
+
+type ConfiguredRecruitment = Extract<ReturnType<typeof useRecruitment>, { kind: 'configured' }>;
+
+function configuredBadge({ settings, display }: ConfiguredRecruitment) {
+  const { cohort, startsAt, announcement, applicationMode, passboardMode } = settings;
+  if (display.application === 'open') {
+    return <Badge label={`DND ${cohort}기 모집 중`} variant="success" />;
+  }
+  if (applicationMode === 'auto' && display.applicationUpcoming) {
+    const date = formatRecruitmentDate.format(new Date(startsAt));
+    return <Badge label={`${date} ${cohort}기 모집 시작`} variant="notice" />;
+  }
+  if (passboardMode === 'auto' && announcement?.ready && display.announcementUpcoming) {
+    const date = formatRecruitmentDate.format(new Date(announcement.startsAt));
+    return <Badge label={`${date} ${cohort}기 모집 발표 📢`} variant="success" />;
+  }
+  return null;
+}
+
 function EventStatus({ eventStatus }: Props) {
   const recruitment = useRecruitment();
-  const { applicationStartDateTime, applicationEndDateTime, applicantAcceptanceDateTime, status } = eventStatus;
+  switch (recruitment.kind) {
+    case 'unavailable':
+      return null;
+    case 'configured':
+      return configuredBadge(recruitment);
+    case 'legacy':
+      return <LegacyEventStatus eventStatus={eventStatus} />;
+  }
+}
 
+function LegacyEventStatus({ eventStatus }: Props) {
+  const { applicationStartDateTime, applicationEndDateTime, applicantAcceptanceDateTime, status } = eventStatus;
   const applicationStartDateCountdown = useCountdown(applicationStartDateTime);
   const applicationEndDateCountdown = useCountdown(applicationEndDateTime);
   const acceptanceCountdown = useCountdown(applicantAcceptanceDateTime);
-
-  if (recruitment.kind === 'unavailable') return null;
-  if (recruitment.kind === 'configured') {
-    const { settings, display } = recruitment;
-    if (display.application === 'open') {
-      return <Badge label={`DND ${settings.cohort}기 모집 중`} variant="success" />;
-    }
-    if (settings.applicationMode === 'auto' && display.applicationUpcoming) {
-      const date = new Intl.DateTimeFormat('ko-KR', { timeZone: 'Asia/Seoul', month: 'long', day: 'numeric' }).format(
-        new Date(settings.startsAt),
-      );
-      return <Badge label={`${date} ${settings.cohort}기 모집 시작`} variant="notice" />;
-    }
-    if (settings.passboardMode === 'auto' && settings.announcement?.ready && display.announcementUpcoming) {
-      const date = new Intl.DateTimeFormat('ko-KR', { timeZone: 'Asia/Seoul', month: 'long', day: 'numeric' }).format(
-        new Date(settings.announcement.startsAt),
-      );
-      return <Badge label={`${date} ${settings.cohort}기 모집 발표 📢`} variant="success" />;
-    }
-    return null;
-  }
 
   if (applicationStartDateCountdown !== 'END') {
     return <Badge label={`DND는 ${CURRENT_FLAG}기 모집까지 ${applicationStartDateCountdown}`} variant="notice" />;
@@ -66,6 +79,7 @@ function EventStatus({ eventStatus }: Props) {
   if (status === 'ACTIVE') {
     return <Badge label={eventStatus.label || `DND는 ${CURRENT_FLAG}기 진행중`} variant="success" />;
   }
+  return null;
 }
 
 export default EventStatus;

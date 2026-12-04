@@ -7,8 +7,9 @@ import { sortFlagsDescending } from '@/utils';
 
 const legacyReviews = reviewsData as Review[];
 
-function sortedLegacyReviews() {
-  return [...legacyReviews].sort((a, b) => sortFlagsDescending(a.flag, b.flag));
+let sortedLegacyReviews: Review[] | undefined;
+function getSortedLegacyReviews() {
+  return (sortedLegacyReviews ??= legacyReviews.toSorted((a, b) => sortFlagsDescending(a.flag, b.flag)));
 }
 
 export async function getReviewList(position?: string | string[]) {
@@ -18,7 +19,7 @@ export async function getReviewList(position?: string | string[]) {
   const counts: Record<string, number> = {};
   for (const { position } of legacyReviews) counts[position] = (counts[position] ?? 0) + 1;
   return {
-    reviews: sortedLegacyReviews()
+    reviews: getSortedLegacyReviews()
       .filter((review) => filter === null || (typeof position === 'string' && review.position === filter))
       .map(({ id, name, position, review, projectId, links }) => ({
         id,
@@ -33,5 +34,5 @@ export async function getReviewList(position?: string | string[]) {
 }
 
 export function getLegacyProjectReviews(projectId: number) {
-  return sortedLegacyReviews().filter((review) => review.projectId === projectId);
+  return getSortedLegacyReviews().filter((review) => review.projectId === projectId);
 }

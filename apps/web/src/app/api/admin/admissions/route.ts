@@ -1,3 +1,4 @@
+import { acceptsJsonMutation } from '@/app/api/request-guards';
 import { readAdmissions, readAdmissionsSelection, writeAdmissions } from '@/lib/cms/admissions';
 import { admissionsRequest, admissionsSelection } from '@/lib/cms/admissions-contract';
 import { canAdmin } from '@/lib/cms/permissions';
@@ -24,10 +25,7 @@ export async function GET(request: Request) {
 }
 
 export async function POST(request: Request) {
-  if (
-    !request.headers.get('content-type')?.startsWith('application/json') ||
-    request.headers.get('sec-fetch-site') === 'cross-site'
-  ) {
+  if (!acceptsJsonMutation(request)) {
     return Response.json({ message: '요청 형식을 확인해 주세요.' }, { status: 415, headers });
   }
   const actor = await canAdmin('admissions');

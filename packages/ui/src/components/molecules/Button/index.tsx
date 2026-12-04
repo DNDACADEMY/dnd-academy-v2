@@ -2,7 +2,7 @@
 import clsx from 'clsx';
 import { motion, type MotionProps } from 'motion/react';
 import Link from 'next/link';
-import { AnchorHTMLAttributes, ButtonHTMLAttributes, HTMLProps, ReactElement, ReactNode, useMemo } from 'react';
+import { AnchorHTMLAttributes, ButtonHTMLAttributes, HTMLProps, ReactElement, ReactNode } from 'react';
 
 import styles from './index.module.scss';
 
@@ -68,68 +68,44 @@ function Button({
     className,
   );
 
-  const isMotion = isAnimated && !disabled;
+  const animate = isAnimated && !disabled;
+  const appearance = {
+    whileHover: animate ? { scale: 1.02 } : undefined,
+    whileTap: animate ? { scale: 0.98 } : undefined,
+    className: buttonClassName,
+    'aria-disabled': disabled,
+    style: { width },
+  };
 
-  const buttonLabel = useMemo(() => {
-    if (icon) {
-      return icon;
-    }
-
-    if (suffixIcon) {
-      return (
-        <>
-          <span>{children}</span>
-          {suffixIcon}
-        </>
-      );
-    }
-
-    if (prefixIcon) {
-      return (
-        <>
-          {prefixIcon}
-          <span>{children}</span>
-        </>
-      );
-    }
-
-    return children;
-  }, [suffixIcon, prefixIcon, children, icon]);
+  const label =
+    icon ||
+    (suffixIcon || prefixIcon ? (
+      <>
+        {!suffixIcon && prefixIcon}
+        <span>{children}</span>
+        {suffixIcon || null}
+      </>
+    ) : (
+      children
+    ));
 
   if (href) {
     return (
       <MotionLink
         href={href}
-        whileHover={isMotion ? { scale: 1.02 } : undefined}
-        whileTap={isMotion ? { scale: 0.98 } : undefined}
         rel={isExternalLink ? 'noopener noreferrer' : undefined}
         target={isExternalLink ? '_blank' : undefined}
-        className={buttonClassName}
-        aria-disabled={disabled}
-        style={{
-          width,
-        }}
+        {...appearance}
         {...anchorHtmlProps}
       >
-        {buttonLabel}
+        {label}
       </MotionLink>
     );
   }
 
   return (
-    <motion.button
-      type={type}
-      whileHover={isMotion ? { scale: 1.02 } : undefined}
-      whileTap={isMotion ? { scale: 0.98 } : undefined}
-      className={buttonClassName}
-      disabled={disabled}
-      aria-disabled={disabled}
-      style={{
-        width,
-      }}
-      {...buttonHtmlProps}
-    >
-      {buttonLabel}
+    <motion.button type={type} disabled={disabled} {...appearance} {...buttonHtmlProps}>
+      {label}
     </motion.button>
   );
 }

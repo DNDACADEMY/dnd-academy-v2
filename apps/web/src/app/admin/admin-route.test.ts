@@ -75,3 +75,14 @@ it('preserves the task and announcements fragment across login without accepting
     '/admin?section=submissions&cohortNumber=16&kind=project&target=0&view=teams',
   );
 });
+
+it('discards duplicate query parameters and keeps event fallback after route authorization', () => {
+  expect(adminReturnHref('/admin?section=cohorts&cohortNumber=15&cohortNumber=16&event=901')).toBe(
+    '/admin?section=cohorts&event=901',
+  );
+  expect(adminRoute({ section: 'cohorts', tab: 'new', event: '901' }, false, true, true)).toEqual({
+    section: 'cohorts',
+    tab: 'announcements',
+  });
+  expect(adminRoute({ section: 'admissions', tab: 'homepage' }, false, true, true).section).toBe('overview');
+});

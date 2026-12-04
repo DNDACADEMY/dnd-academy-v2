@@ -1,10 +1,10 @@
+import { acceptsJsonMutation } from '@/app/api/request-guards';
 import { canAdmin } from '@/lib/cms/permissions';
 import { weeklyNoticeRequest, weeklyPeriodsRequest, type WeeklyNoticeWorkspace } from '@/lib/cms/slack-notice-contract';
 import { deliverNotice, readNoticeChannels } from '@/lib/cms/slack-notice-delivery';
 import { readWeeklyNoticeWorkspace, saveNoticeDraft, saveNoticePeriods } from '@/lib/cms/slack-notice-repository';
 
 import {
-  isNoticeJsonRequest,
   noticeErrorResponse,
   noticeForbidden,
   noticeResponse,
@@ -24,7 +24,7 @@ export async function GET(request: Request) {
 }
 
 export async function POST(request: Request) {
-  if (!isNoticeJsonRequest(request)) return unsupportedNoticeRequest();
+  if (!acceptsJsonMutation(request)) return unsupportedNoticeRequest();
   const actor = await canAdmin('content');
   if (!actor) return noticeForbidden();
 

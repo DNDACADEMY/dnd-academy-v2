@@ -1,3 +1,4 @@
+import { acceptsJsonMutation } from '@/app/api/request-guards';
 import { mediaRequest } from '@/lib/cms/content-contract';
 import { handleMedia } from '@/lib/cms/media';
 import { canAdmin } from '@/lib/cms/permissions';
@@ -7,10 +8,7 @@ export const maxDuration = 60;
 const headers = { 'Cache-Control': 'private, no-store' };
 
 export async function POST(request: Request) {
-  if (
-    !request.headers.get('content-type')?.startsWith('application/json') ||
-    request.headers.get('sec-fetch-site') === 'cross-site'
-  ) {
+  if (!acceptsJsonMutation(request)) {
     return Response.json({ message: '요청 형식을 확인해 주세요.' }, { status: 415, headers });
   }
   try {
