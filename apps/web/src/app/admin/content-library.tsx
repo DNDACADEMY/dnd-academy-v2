@@ -9,6 +9,12 @@ import AdminLinkStatus from './link-status';
 import styles from './styles.module.scss';
 
 const pageSize = 25;
+const publicationFilters = [
+  ['', '전체'],
+  ['published', '공개 중'],
+  ['draft', '초안'],
+  ['archived', '비공개'],
+] as const;
 
 export type ListFilters = {
   query: string;
@@ -53,6 +59,11 @@ export function ContentLibrary({
   const path = `/admin?section=content&kind=${kind}` as const;
   const needle = filters.query.trim().toLocaleLowerCase('ko-KR');
   const listed = rows.filter((row) => matches(row, filters, needle));
+  if (organizer) {
+    listed.sort((a, b) => Number(b.isArchived === false) - Number(a.isArchived === false));
+  } else {
+    listed.sort((a, b) => (b.cohort ?? -1) - (a.cohort ?? -1) || b.id - a.id);
+  }
   const totalPages = Math.max(1, Math.ceil(listed.length / pageSize));
   const page = Math.min(filters.page, totalPages);
   const offset = (page - 1) * pageSize;
@@ -121,16 +132,18 @@ export function ContentLibrary({
               />
             </label>
             <div className={styles.libraryFilters}>
-              <select
-                aria-label="게시 상태 필터"
-                value={filters.status}
-                onChange={(event) => updateFilters({ status: event.target.value })}
-              >
-                <option value="">모든 게시 상태</option>
-                <option value="published">공개 중</option>
-                <option value="draft">초안</option>
-                <option value="archived">비공개</option>
-              </select>
+              <div className={styles.chips} role="group" aria-label="게시 상태 필터">
+                {publicationFilters.map(([status, label]) => (
+                  <button
+                    key={status}
+                    type="button"
+                    aria-pressed={filters.status === status}
+                    onClick={() => updateFilters({ status })}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
               {organizer && (
                 <select
                   aria-label="활동 상태 필터"
@@ -240,7 +253,7 @@ export function ContentLibrary({
                     <td>
                       <div className={styles.libraryBadges}>
                         {row.state === 'draft' && isPublic(row) && (
-                          <span className={styles.pill} data-tone="green">
+                          <span className={styles.pill} data-tone="success">
                             공개 중
                           </span>
                         )}

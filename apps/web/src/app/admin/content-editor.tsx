@@ -146,7 +146,7 @@ export default function ContentEditor({
           </button>
         </div>
       </div>
-      <div className={styles.tabs} aria-label="편집 구역">
+      <div className={styles.segmented} role="group" aria-label="편집 구역">
         <button type="button" aria-pressed={tab === 'basic'} onClick={() => setTab('basic')}>
           기본 정보
         </button>
@@ -176,6 +176,7 @@ export default function ContentEditor({
         />
       )}
       <form
+        className={styles.editorBody}
         ref={formRef}
         method="post"
         noValidate

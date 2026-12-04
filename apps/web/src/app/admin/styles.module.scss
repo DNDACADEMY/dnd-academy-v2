@@ -1,14 +1,26 @@
 .admin {
-  --bg: #f4f6fb;
+  --bg: #f5f7fb;
   --paper: #fff;
-  --ink: #182239;
-  --muted: #59677f;
-  --line: #dde4ef;
+  --surface-subtle: #f8fafd;
+  --ink: #111827;
+  --muted: #5b667a;
+  --line: #e2e8f0;
   --blue: #314ccc;
-  --blue-hover: #253db1;
+  --blue-hover: #243bb0;
   --soft: #edf1ff;
   --sidebar: #18233c;
   --radius: 15px;
+  --tone-success-bg: #e8f7ee;
+  --tone-success-fg: #166534;
+  --tone-warning-bg: #fef3c7;
+  --tone-warning-fg: #92400e;
+  --tone-danger-bg: #fee2e2;
+  --tone-danger-fg: #991b1b;
+  --tone-neutral-bg: #eef2f7;
+  --tone-neutral-fg: #475569;
+  --tone-info-bg: #ebf0ff;
+  --tone-info-fg: #2840a8;
+  --editor-footer-clearance: 84px;
   color: var(--ink);
   background: var(--bg);
   font-size: 15px;
@@ -38,7 +50,8 @@
   }
 
   button,
-  .primary {
+  .primary,
+  .secondary {
     display: inline-flex;
     align-items: center;
     justify-content: center;
@@ -74,13 +87,22 @@
     border-color: var(--blue-hover);
     color: #fff;
   }
+  .secondary:hover:not(:disabled) {
+    background: var(--surface-subtle);
+    border-color: #aab9dc;
+  }
   .quiet {
     background: transparent;
     border-color: transparent;
     color: #415476;
   }
   .danger {
-    color: #a21c36;
+    border-color: #fecaca;
+    color: var(--tone-danger-fg);
+  }
+  .danger:hover:not(:disabled) {
+    background: var(--tone-danger-bg);
+    border-color: #fca5a5;
   }
   :is(button, a, input, textarea, select, summary):focus-visible {
     outline: 3px solid #768df6;
@@ -125,6 +147,31 @@
     font: inherit;
     font-size: 0.92rem;
     font-weight: 450;
+  }
+  select {
+    appearance: none;
+    padding-inline-end: 2rem;
+    background: var(--paper)
+      url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='m4 6 4 4 4-4' fill='none' stroke='%235b667a' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E")
+      right 0.55rem center / 1rem no-repeat;
+
+    @media (forced-colors: active) {
+      appearance: auto;
+      padding-inline-end: 0.7rem;
+      background-image: none;
+    }
+  }
+  .inlineLabel {
+    display: inline-flex;
+    align-items: center;
+    flex-shrink: 0;
+    gap: 0.5rem;
+    max-width: 100%;
+    white-space: nowrap;
+
+    select {
+      width: auto;
+    }
   }
   :is(input, textarea)::placeholder {
     color: #72809a;
@@ -330,6 +377,39 @@
     flex: 1 1 auto;
   }
 }
+.chips,
+.segmented {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+
+  button {
+    min-height: 36px;
+    padding: 0.32rem 0.7rem;
+    border-radius: 999px;
+  }
+
+  button[aria-pressed='true'] {
+    background: var(--tone-info-bg);
+    border-color: #aab9dc;
+    color: var(--tone-info-fg);
+  }
+}
+.segmented {
+  width: fit-content;
+  padding: 0.2rem;
+  border: 1px solid var(--line);
+  border-radius: 1rem;
+  background: var(--surface-subtle);
+
+  button {
+    border-color: transparent;
+    background: transparent;
+  }
+}
+.editorCard > .segmented {
+  margin-bottom: 1rem;
+}
 .libraryMeta {
   display: flex;
   flex-wrap: wrap;
@@ -465,8 +545,8 @@
   white-space: nowrap;
 }
 .pill {
-  color: #455675;
-  background: #edf0f7;
+  color: var(--tone-neutral-fg);
+  background: var(--tone-neutral-bg);
   display: inline-flex;
   align-items: center;
   border-radius: 999px;
@@ -476,13 +556,21 @@
   white-space: nowrap;
   line-height: 1.2;
 
-  &[data-tone='green'] {
-    color: #116447;
-    background: #e0f5eb;
+  &:is([data-tone='green'], [data-tone='success']) {
+    color: var(--tone-success-fg);
+    background: var(--tone-success-bg);
   }
-  &[data-tone='amber'] {
-    color: #7b4b07;
-    background: #fff1d5;
+  &:is([data-tone='amber'], [data-tone='warning']) {
+    color: var(--tone-warning-fg);
+    background: var(--tone-warning-bg);
+  }
+  &[data-tone='danger'] {
+    color: var(--tone-danger-fg);
+    background: var(--tone-danger-bg);
+  }
+  &[data-tone='info'] {
+    color: var(--tone-info-fg);
+    background: var(--tone-info-bg);
   }
 }
 .empty {
@@ -527,7 +615,11 @@
   button[aria-pressed='true'] {
     color: var(--blue);
     border-bottom-color: var(--blue);
-    background: var(--soft);
+    font-weight: 700;
+  }
+
+  .pill {
+    font-variant-numeric: tabular-nums;
   }
 }
 .fields,
@@ -825,6 +917,14 @@
 }
 
 @media (min-width: 701px) {
+  .admin .editorBody {
+    padding-block-end: var(--editor-footer-clearance);
+
+    :focus {
+      scroll-margin-block-end: var(--editor-footer-clearance);
+    }
+  }
+
   .editorFooter {
     position: sticky;
     bottom: 0;

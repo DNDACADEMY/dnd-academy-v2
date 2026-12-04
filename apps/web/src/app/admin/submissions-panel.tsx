@@ -10,12 +10,13 @@ import { OrganizerSubmissionLinks } from './submission-links';
 import { TeamSubmissionLinks } from './submission-team-links';
 import { approvalOverview, type IssuedLink, type SubmissionTarget } from './submission-workspace';
 
+import adminStyles from './styles.module.scss';
 import styles from './submissions.module.scss';
 
 const views = [
-  { id: 'approvals', label: '승인 대기', description: '제출안 검토 · 게시 상태' },
-  { id: 'teams', label: '조별 링크 관리', description: '프로젝트 · 참여 후기' },
-  { id: 'organizers', label: '운영진 링크 관리', description: '운영진 소개 등록 · 수정' },
+  { id: 'approvals', label: '승인 대기' },
+  { id: 'teams', label: '조별 링크 관리' },
+  { id: 'organizers', label: '운영진 링크 관리' },
 ] as const;
 export default function SubmissionsPanel({
   workspace,
@@ -51,18 +52,21 @@ export default function SubmissionsPanel({
           <p>작성 링크를 발급하고 제출된 콘텐츠를 검토합니다.</p>
         </div>
       </header>
-      <nav className={styles.tabs} aria-label="제출 관리 메뉴">
-        {views.map(({ id, label, description }) => (
+      <nav className={adminStyles.tabs} aria-label="제출 관리 메뉴">
+        {views.map(({ id, label }) => (
           <button type="button" key={id} aria-pressed={id === view} onClick={() => selectView(id)}>
-            <strong>{label}</strong>
-            <small>{description}</small>
-            {id === 'approvals' && waitingCount > 0 && <span>{waitingCount}건</span>}
+            {label}
+            {id === 'approvals' && waitingCount > 0 && (
+              <span className={adminStyles.pill} data-tone="warning">
+                {waitingCount}건
+              </span>
+            )}
           </button>
         ))}
       </nav>
       {view !== 'organizers' && workspace.cohorts.length > 0 && (
         <div className={styles.scope}>
-          <label className={styles.cohort}>
+          <label className={adminStyles.inlineLabel}>
             기수
             <select
               value={cohort?.ordinal ?? ''}

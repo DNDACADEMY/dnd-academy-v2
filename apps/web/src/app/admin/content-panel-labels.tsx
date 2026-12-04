@@ -18,7 +18,7 @@ export function Publication({ row }: { row: ContentSummary }) {
   return (
     <span
       className={styles.pill}
-      data-tone={row.state === 'published' ? 'green' : row.state === 'draft' ? 'amber' : 'neutral'}
+      data-tone={row.state === 'published' ? 'success' : row.state === 'draft' ? 'warning' : 'neutral'}
     >
       {publication(row)}
     </span>

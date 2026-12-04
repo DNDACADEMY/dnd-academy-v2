@@ -117,7 +117,7 @@ export function ApplicationCountHistory({
       <div className={styles.heading}>
         <h3 id="application-history-heading">접수 추이</h3>
         <div className={styles.historyFilters}>
-          <div className={styles.period} role="group" aria-label="집계 단위">
+          <div className={adminStyles.segmented} role="group" aria-label="집계 단위">
             {(['일별', '시간별'] as const).map((option) => (
               <button key={option} type="button" aria-pressed={period === option} onClick={() => setPeriod(option)}>
                 {option}

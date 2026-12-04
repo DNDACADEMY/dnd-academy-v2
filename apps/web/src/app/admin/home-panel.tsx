@@ -82,7 +82,7 @@ function Editor({ initial }: { initial: HomeWorkspace }) {
           <h1>홈 관리</h1>
           <p>네 섹션을 편집하고, 저장한 초안을 미리 본 뒤 홈에 게시하세요.</p>
         </div>
-        <Link href="/admin/home-preview" className={styles.primary} target="_blank">
+        <Link href="/admin/home-preview" className={styles.secondary} target="_blank">
           저장한 초안 미리보기 ↗
         </Link>
       </div>
@@ -104,7 +104,7 @@ function Editor({ initial }: { initial: HomeWorkspace }) {
             {notice}
           </p>
         )}
-        <fieldset disabled={busy}>
+        <fieldset className={styles.editorBody} disabled={busy}>
           {tab === 'faqs' && <FaqEditor rows={input.faqs} onChange={(faqs) => change({ faqs })} />}
           {tab === 'sponsors' && (
             <SponsorEditor sponsors={input.sponsors} sponsorInfo={input.sponsorInfo} onChange={change} />

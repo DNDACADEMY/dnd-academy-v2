@@ -1,7 +1,7 @@
 import type { AdmissionsState, positions } from '@/lib/cms/admissions-contract';
 
 export const positionLabels: Record<(typeof positions)[number], string> = {
-  FRONTEND: '프런트엔드',
+  FRONTEND: '프론트엔드',
   BACKEND: '백엔드',
   ANDROID: '안드로이드',
   IOS: 'iOS',

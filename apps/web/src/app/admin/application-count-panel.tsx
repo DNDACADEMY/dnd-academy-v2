@@ -37,7 +37,7 @@ export function ApplicationCountPanel({ cohorts, current }: { cohorts: Cohort[];
       <div className={styles.heading}>
         <h2 id="application-count-heading">접수 현황</h2>
         {cohort && (
-          <label>
+          <label className={adminStyles.inlineLabel}>
             기수
             <select value={cohort.ordinal} onChange={(event) => setChosen(Number(event.target.value))}>
               {cohorts.map(({ id, ordinal }) => (
