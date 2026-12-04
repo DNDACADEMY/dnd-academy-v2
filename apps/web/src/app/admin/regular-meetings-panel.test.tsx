@@ -13,6 +13,10 @@ it('saves the chosen channel and designated Slack member with the Tuesday mornin
       configured: true,
       meetings: [],
       channels: [{ id: 'CTEST', name: 'dnd-bot-테스트', isPrivate: true }],
+      members: [
+        { id: 'UAPPROVER', name: '[개발]김성호', handle: 'seongho', realName: '김성호' },
+        { id: 'UOTHER', name: '김성준', handle: 'seongjun', realName: '김성준' },
+      ],
     }),
   );
   request.mockResolvedValueOnce(Response.json({ settings }));
@@ -20,8 +24,13 @@ it('saves the chosen channel and designated Slack member with the Tuesday mornin
 
   render(<RegularMeetingsPanel />);
   expect(screen.getByText(/화요일 오전 9시/)).toBeInTheDocument();
-  const member = await screen.findByRole('textbox', { name: '확인 담당자 Slack 멤버 ID' });
-  fireEvent.change(member, { target: { value: 'UAPPROVER' } });
+  const member = await screen.findByRole('combobox', { name: '확인 담당자' });
+  fireEvent.focus(member);
+  fireEvent.change(member, { target: { value: '김성호' } });
+  expect(screen.queryByRole('option', { name: /김성준/ })).not.toBeInTheDocument();
+  fireEvent.keyDown(member, { key: 'ArrowDown' });
+  fireEvent.keyDown(member, { key: 'Enter' });
+  expect(member).toHaveValue('[개발]김성호');
   const channel = screen.getByRole('combobox', { name: '발송 채널' });
   fireEvent.focus(channel);
   fireEvent.change(channel, { target: { value: 'dnd-bot' } });
@@ -36,5 +45,34 @@ it('saves the chosen channel and designated Slack member with the Tuesday mornin
       method: 'POST',
       body: JSON.stringify(settings),
     }),
+  );
+});
+
+it('keeps the saved approver and allows disabling when Slack member lookup is unavailable', async () => {
+  const settings = { enabled: true, approver_id: 'UAPPROVER', channel_id: 'CTEST' };
+  const request = vi
+    .fn<typeof fetch>()
+    .mockResolvedValueOnce(
+      Response.json({
+        settings,
+        configured: true,
+        meetings: [],
+        members: null,
+        channels: [{ id: 'CTEST', name: 'dnd-bot-테스트', isPrivate: true }],
+      }),
+    )
+    .mockResolvedValueOnce(Response.json({ settings: { ...settings, enabled: false } }));
+  vi.stubGlobal('fetch', request);
+
+  render(<RegularMeetingsPanel />);
+  expect(await screen.findByRole('combobox', { name: '확인 담당자' })).toBeDisabled();
+  expect(screen.getByText('기존 확인 담당자가 저장되어 있습니다.')).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('checkbox', { name: '정기회의 자동화 사용' }));
+  fireEvent.click(screen.getByRole('button', { name: '설정 저장' }));
+
+  await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('설정을 저장했습니다.'));
+  expect(request).toHaveBeenLastCalledWith(
+    '/api/admin/regular-meetings',
+    expect.objectContaining({ body: JSON.stringify({ ...settings, enabled: false }) }),
   );
 });

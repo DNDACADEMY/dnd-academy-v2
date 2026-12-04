@@ -41,4 +41,9 @@ export type MeetingWorkspace = {
     slack_ts: string | null;
   }[];
 };
-export type MeetingPanelData = MeetingWorkspace & { channels: SlackChannel[] | null; configured: boolean };
+export type SlackMeetingMember = { id: string; name: string; handle: string; realName: string };
+export type MeetingPanelData = MeetingWorkspace & {
+  channels: SlackChannel[] | null;
+  members: SlackMeetingMember[] | null;
+  configured: boolean;
+};

@@ -1,6 +1,11 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
-import { findScheduledSlackReceipt, scheduleSlackMessage } from './slack-bot';
+import {
+  findScheduledSlackReceipt,
+  listSlackMeetingMembers,
+  readSlackMeetingMember,
+  scheduleSlackMessage,
+} from './slack-bot';
 
 vi.mock('server-only', () => ({}));
 
@@ -18,6 +23,44 @@ beforeEach(() => {
 afterEach(() => {
   vi.unstubAllGlobals();
   vi.unstubAllEnvs();
+});
+
+it('reads later member pages and exposes only active internal people and their name fields', async () => {
+  fetcher
+    .mockResolvedValueOnce(
+      Response.json({
+        ok: true,
+        members: [
+          { id: 'USLACKBOT', name: 'slackbot' },
+          { id: 'UBOT', is_app_user: true, name: 'bot' },
+          { id: 'UGONE', deleted: true, name: 'old' },
+          { id: 'UOTHER', is_stranger: true, name: 'external' },
+        ],
+        response_metadata: { next_cursor: 'later' },
+      }),
+    )
+    .mockResolvedValueOnce(
+      Response.json({
+        ok: true,
+        members: [
+          {
+            id: 'UAPPROVER',
+            name: 'seongho',
+            profile: { display_name: '[개발]김성호', real_name: '김성호', email: 'test@example.com' },
+          },
+        ],
+      }),
+    );
+
+  await expect(listSlackMeetingMembers()).resolves.toEqual([
+    { id: 'UAPPROVER', name: '[개발]김성호', handle: 'seongho', realName: '김성호' },
+  ]);
+  expect(new URL(String(fetcher.mock.calls[1][0])).searchParams.get('cursor')).toBe('later');
+});
+
+it('rejects a deactivated Slack member when validating a new approver', async () => {
+  fetcher.mockResolvedValueOnce(Response.json({ ok: true, user: { id: 'UGONE', deleted: true, name: 'old' } }));
+  await expect(readSlackMeetingMember('UGONE')).resolves.toBeNull();
 });
 
 it('places the receipt in a plain-text block and avoids Slack scheduled metadata', async () => {
