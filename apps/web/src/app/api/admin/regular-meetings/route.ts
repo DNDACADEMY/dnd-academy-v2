@@ -7,6 +7,7 @@ import {
   regularMeetingSettings,
 } from '@/lib/cms/regular-meeting-contract';
 import { regularMeetingsConfigured } from '@/lib/cms/regular-meeting-worker';
+import { listSlackMeetingMembers, readSlackMeetingMember } from '@/lib/cms/slack-bot';
 import { readNoticeChannels } from '@/lib/cms/slack-notice-delivery';
 import { rpc } from '@/lib/cms/supabase';
 
@@ -18,11 +19,17 @@ export async function GET() {
   const actor = await canAdmin('content');
   if (!actor) return json({ message: '콘텐츠 담당 권한이 필요합니다.' }, 403);
   try {
-    const [workspace, channels] = await Promise.all([
+    const [workspace, channels, members] = await Promise.all([
       rpc<MeetingWorkspace>('read_regular_meetings', { actor }),
       readNoticeChannels(),
+      listSlackMeetingMembers().catch(() => null),
     ]);
-    return json({ ...workspace, channels, configured: regularMeetingsConfigured() } satisfies MeetingPanelData);
+    return json({
+      ...workspace,
+      channels,
+      members,
+      configured: regularMeetingsConfigured(),
+    } satisfies MeetingPanelData);
   } catch {
     return json({ message: '정기회의 설정을 불러오지 못했습니다.' }, 503);
   }
@@ -35,10 +42,14 @@ export async function POST(request: Request) {
   const actor = await canAdmin('content');
   if (!actor) return json({ message: '콘텐츠 담당 권한이 필요합니다.' }, 403);
   const setting = regularMeetingSettings.safeParse(await request.json().catch(() => null));
-  if (!setting.success) return json({ message: '담당자 Slack 멤버 ID와 발송 채널을 확인해 주세요.' }, 422);
+  if (!setting.success) return json({ message: 'Slack 확인 담당자와 발송 채널을 선택해 주세요.' }, 422);
   const { enabled, approver_id, channel_id } = setting.data;
 
   try {
+    const { settings } = await rpc<MeetingWorkspace>('read_regular_meetings', { actor });
+    if (settings?.approver_id !== approver_id && !(await readSlackMeetingMember(approver_id))) {
+      return json({ message: 'Slack에서 활동 중인 확인 담당자를 선택해 주세요.' }, 422);
+    }
     if (enabled) {
       if (!regularMeetingsConfigured() || !(await checkMeetingNotion())) {
         return json({ message: '운영 Notion 연결과 Slack 승인 설정을 확인해 주세요.' }, 422);
