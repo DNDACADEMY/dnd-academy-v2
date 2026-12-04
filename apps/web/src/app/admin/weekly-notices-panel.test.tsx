@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { WeeklyNotice, WeeklyNoticeWorkspace } from '@/lib/cms/weekly-slack-notices-contract';
@@ -64,10 +64,12 @@ describe('WeeklyNoticesPanel', () => {
 
     const editor = within(await screen.findByRole('article'));
     expect(editor.getByRole('status')).toHaveTextContent('예약 시각 경과 (Slack 확인)');
-    expect(fetcher).toHaveBeenLastCalledWith(
-      '/api/admin/weekly-notices/delivery',
-      expect.objectContaining({ method: 'POST', body: JSON.stringify({ cohortId: 16, week: 1 }) }),
-    );
+    await waitFor(() => {
+      expect(fetcher).toHaveBeenLastCalledWith(
+        '/api/admin/weekly-notices/delivery',
+        expect.objectContaining({ method: 'POST', body: JSON.stringify({ cohortId: 16, week: 1 }) }),
+      );
+    });
 
     verify(
       Response.json({
