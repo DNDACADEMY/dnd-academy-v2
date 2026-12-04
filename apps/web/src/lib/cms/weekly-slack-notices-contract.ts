@@ -4,26 +4,31 @@ import type { SlackChannel } from './slack-admissions-contract';
 
 export const SLACK_CANCEL_BUFFER_MS = 5 * 60_000;
 
-const noticeKey = z.object({
-  cohortId: z.number().int().positive(),
-  week: z.number().int().min(1).max(52),
+const noticeRevision = z.object({
+  cohortId: z.number().int().positive().safe(),
   revision: z.number().int().min(0).max(2_147_483_646),
 });
 
-export const weeklyNoticeRequest = z.discriminatedUnion('action', [
-  noticeKey.extend({
-    action: z.literal('save'),
-    channelId: z.string().regex(/^[CG][A-Z0-9]{2,49}$/),
-    title: z.string().trim().min(1).max(120),
-    body: z.string().trim().min(1).max(2800),
-  }),
-  noticeKey.extend({ action: z.literal('send') }),
-  noticeKey.extend({
-    action: z.literal('schedule'),
-    scheduledLocal: z.string().regex(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/),
-  }),
-  noticeKey.extend({ action: z.literal('cancel') }),
-]);
+function noticeActions<T extends z.ZodRawShape>(key: z.ZodObject<T>) {
+  return z.discriminatedUnion('action', [
+    key.extend({
+      action: z.literal('save'),
+      channelId: z.string().regex(/^[CG][A-Z0-9]{2,49}$/),
+      title: z.string().trim().min(1).max(120),
+      body: z.string().trim().min(1).max(2800),
+    }),
+    key.extend({ action: z.literal('send') }),
+    key.extend({
+      action: z.literal('schedule'),
+      scheduledLocal: z.string().regex(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/),
+    }),
+    key.extend({ action: z.literal('cancel') }),
+  ]);
+}
+
+export const weeklyNoticeRequest = noticeActions(noticeRevision.extend({ week: z.number().int().min(1).max(52) }));
+export const standaloneNoticeKey = z.object({ cohortId: z.number().int().positive().safe(), noticeId: z.uuid() });
+export const standaloneNoticeRequest = noticeActions(noticeRevision.extend(standaloneNoticeKey.shape));
 
 const period = z.object({
   week: z.number().int().min(1).max(52),
@@ -46,10 +51,10 @@ export function noticeTimeInSeoul(local: string) {
 }
 
 export type WeeklyNoticeRequest = z.infer<typeof weeklyNoticeRequest>;
+export type StandaloneNoticeRequest = z.infer<typeof standaloneNoticeRequest>;
 
-export type WeeklyNotice = {
+export type SlackNotice = {
   cohort_id: number;
-  week: number;
   channel_id: string;
   title: string;
   body: string;
@@ -62,6 +67,14 @@ export type WeeklyNotice = {
   delivery_ref?: string | null;
 };
 
+export type WeeklyNotice = SlackNotice & { week: number };
+export type StandaloneNotice = SlackNotice & { id: string; created_at: string };
+export type StandaloneNoticeWorkspace = {
+  cohort: { id: number; ordinal: number };
+  notices: StandaloneNotice[];
+  channels: SlackChannel[] | null;
+};
+
 export type WeeklyNoticeWorkspace = {
   cohorts: { id: number; ordinal: number }[];
   notices: WeeklyNotice[];
@@ -71,7 +84,7 @@ export type WeeklyNoticeWorkspace = {
 
 export function formatWeeklyNotice(
   ordinal: number,
-  week: number,
+  week: number | undefined,
   title: string,
   body: string,
   period?: WeeklyPeriod,
@@ -80,5 +93,6 @@ export function formatWeeklyNotice(
   const safe = (value: string) =>
     plainText ? value : value.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
   const dates = period ? `\n활동 기간 ${period.starts_on} ~ ${period.ends_on} (KST)` : '';
-  return `DND ${ordinal}기 · ${week}주차 공지${dates}\n${safe(title)}\n\n${safe(body)}`;
+  const label = week === undefined ? '별도 공지' : `${week}주차 공지`;
+  return `DND ${ordinal}기 · ${label}${dates}\n${safe(title)}\n\n${safe(body)}`;
 }
