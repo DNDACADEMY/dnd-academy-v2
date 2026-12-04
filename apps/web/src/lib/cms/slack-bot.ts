@@ -1,6 +1,7 @@
 import 'server-only';
 import { z } from 'zod';
 
+import { slackMemberId, type SlackMeetingMember } from './regular-meeting-contract';
 import { slackChannelId, type SlackChannel } from './slack-channel-contract';
 
 const channelPage = z.object({
@@ -32,6 +33,8 @@ export function slackBotConfigured() {
 async function slackRequest(
   method:
     | 'users.conversations'
+    | 'users.list'
+    | 'users.info'
     | 'auth.test'
     | 'conversations.history'
     | 'chat.postMessage'
@@ -108,6 +111,74 @@ export async function listSlackChannels(): Promise<SlackChannel[]> {
   } while (cursor);
 
   return [...channels.values()].sort((a, b) => a.name.localeCompare(b.name));
+}
+
+const workspaceMember = z.object({
+  id: z.string(),
+  name: z.string().optional(),
+  real_name: z.string().optional(),
+  deleted: z.boolean().optional(),
+  is_bot: z.boolean().optional(),
+  is_app_user: z.boolean().optional(),
+  is_stranger: z.boolean().optional(),
+  is_invited_user: z.boolean().optional(),
+  profile: z.object({ display_name: z.string().optional(), real_name: z.string().optional() }).optional(),
+});
+const memberPage = z.object({
+  members: z.array(workspaceMember),
+  response_metadata: z.object({ next_cursor: z.string().optional() }).optional(),
+});
+
+function meetingMember(member: z.infer<typeof workspaceMember>): SlackMeetingMember | null {
+  if (
+    member.deleted ||
+    member.is_bot ||
+    member.is_app_user ||
+    member.is_stranger ||
+    member.is_invited_user ||
+    member.id === 'USLACKBOT' ||
+    !slackMemberId.safeParse(member.id).success
+  )
+    return null;
+
+  const handle = member.name?.trim() ?? '';
+  const realName = member.profile?.real_name?.trim() || member.real_name?.trim() || '';
+  const name = member.profile?.display_name?.trim() || realName || handle;
+  return name ? { id: member.id, name, handle, realName } : null;
+}
+
+export async function listSlackMeetingMembers(): Promise<SlackMeetingMember[]> {
+  const members = new Map<string, SlackMeetingMember>();
+  const seenCursors = new Set<string>();
+  let cursor = '';
+  do {
+    const params = new URLSearchParams({ limit: '200' });
+    if (cursor) params.set('cursor', cursor);
+    const page = memberPage.safeParse(await slackRequest('users.list', { params }));
+    if (!page.success) throw new SlackBotError('invalid_member_list');
+    for (const item of page.data.members) {
+      const member = meetingMember(item);
+      if (member) members.set(member.id, member);
+    }
+    cursor = page.data.response_metadata?.next_cursor ?? '';
+    if (cursor && (seenCursors.has(cursor) || seenCursors.size >= 19)) throw new SlackBotError('member_list_limit');
+    seenCursors.add(cursor);
+  } while (cursor);
+
+  return [...members.values()].sort((a, b) => a.name.localeCompare(b.name, 'ko') || a.handle.localeCompare(b.handle));
+}
+
+export async function readSlackMeetingMember(id: string): Promise<SlackMeetingMember | null> {
+  try {
+    const result = z
+      .object({ user: workspaceMember })
+      .safeParse(await slackRequest('users.info', { params: new URLSearchParams({ user: id }) }));
+    if (!result.success || result.data.user.id !== id) throw new SlackBotError('invalid_member');
+    return meetingMember(result.data.user);
+  } catch (error) {
+    if (error instanceof SlackBotError && error.code === 'user_not_found') return null;
+    throw error;
+  }
 }
 
 type SlackMarkdown = { type: 'mrkdwn'; text: string };

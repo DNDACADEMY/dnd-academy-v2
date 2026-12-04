@@ -5,6 +5,7 @@ import { useEffect, useState } from 'react';
 import { type MeetingPanelData, type MeetingSettings, meetingLabels } from '@/lib/cms/regular-meeting-contract';
 
 import SlackChannelPicker from './slack-channel-picker';
+import SlackPicker from './slack-picker';
 
 import styles from './styles.module.scss';
 
@@ -75,15 +76,29 @@ export default function RegularMeetingsPanel() {
             }}
           >
             <fieldset className={styles.fields} disabled={saving}>
-              <label>
-                확인 담당자 Slack 멤버 ID
-                <input
-                  required
-                  value={settings.approver_id}
-                  onChange={(event) => setSettings({ ...settings, approver_id: event.target.value })}
-                  placeholder="Slack 프로필에서 멤버 ID 복사"
-                />
-              </label>
+              <SlackPicker
+                options={(data.members ?? []).map(({ id, name, handle, realName }) => ({
+                  id,
+                  label: name,
+                  detail: [realName !== name && realName, handle !== name && handle && `@${handle}`]
+                    .filter(Boolean)
+                    .join(' · '),
+                  searchText: `${name} ${realName} ${handle}`,
+                }))}
+                selectedId={settings.approver_id}
+                onSelect={(approver_id) => setSettings({ ...settings, approver_id })}
+                label="확인 담당자"
+                placeholder="Slack 이름으로 검색"
+                resultsLabel="Slack 담당자 검색 결과"
+                disabled={saving}
+              />
+              {data.members === null && (
+                <p>Slack 멤버 목록을 불러오지 못했습니다. 디디의 멤버 조회 권한을 확인해 주세요.</p>
+              )}
+              {data.members?.length === 0 && <p>선택할 수 있는 Slack 멤버가 없습니다.</p>}
+              {settings.approver_id && !data.members?.some(({ id }) => id === settings.approver_id) && (
+                <p>기존 확인 담당자가 저장되어 있습니다.</p>
+              )}
               <SlackChannelPicker
                 channels={data.channels}
                 channelId={settings.channel_id}
