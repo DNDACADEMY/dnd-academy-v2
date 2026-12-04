@@ -44,7 +44,14 @@ begin
     raise exception 'admissions-only account accessed organizer links';
   exception when insufficient_privilege then null;
   end;
+  begin
+    perform public.admin_submission_waiting_summary(other_admin,cohort);
+    raise exception 'admissions-only account accessed waiting counts';
+  exception when insufficient_privilege then null;
+  end;
   assert not has_function_privilege('authenticated','public.admin_submission_view(uuid,text,integer)','execute');
+  assert not has_function_privilege('authenticated','public.admin_submission_waiting_summary(uuid,bigint)','execute');
+  assert not has_function_privilege('anon','public.submission_waiting_summary(bigint)','execute');
   assert not has_function_privilege('anon','public.save_submission(uuid,text,integer,jsonb,boolean)','execute');
   assert not has_table_privilege('anon','public.content_submission_links','select');
   assert public.admin_submission_action(editor,'teams',jsonb_build_object('cohortId',cohort,'count',8))->>'changed'='8';
@@ -108,6 +115,9 @@ begin
   assert jsonb_array_length(teams_view->'links')=2 and not (teams_view ? 'jobs');
   assert jsonb_array_length(organizers_view->'links')=2 and not (organizers_view ?| array['teams','cohorts','jobs']);
   assert teams_view->>'waitingCount' = '3' and organizers_view->>'waitingCount' = '3';
+  assert approval_view->>'waitingCount' = '3';
+  assert public.admin_submission_waiting_summary(editor,cohort) = '{"total":3,"project":1,"review":1,"organizer":1}'::jsonb;
+  assert public.admin_submission_waiting_summary(editor,null) = '{"total":1,"project":0,"review":0,"organizer":1}'::jsonb;
   assert jsonb_array_length(approval_view->'links')=3 and jsonb_array_length(approval_view->'teams')=1;
   assert approval_view->'teams'->0->>'id'=team::text and not (approval_view->'teams'->0 ? 'members');
   assert jsonb_array_length(public.admin_submission_view(editor,'approvals',9990)->'links')=1;
@@ -137,6 +147,12 @@ begin
   assert public.admin_submission_view(editor,'teams',9989)->>'waitingCount'='1';
   assert public.admin_submission_view(editor,'organizers',9989)->>'waitingCount'='1';
   assert public.admin_submission_view(editor,'approvals',9989)->'jobs'->0->>'id'=job::text;
+  assert public.admin_submission_view(editor,'approvals',9989)->>'waitingCount'='1';
+  assert public.admin_submission_waiting_summary(editor,cohort)->>'total'='1';
+  update public.submission_publication_jobs set state='failed' where id=job;
+  assert public.admin_submission_waiting_summary(editor,cohort)->>'total'='3';
+  assert public.admin_submission_view(editor,'approvals',9989)->>'waitingCount'='3';
+  update public.submission_publication_jobs set state='queued' where id=job;
   assert public.queue_reviewed_submission_publication(editor,team,array[review_link,project_link],fingerprint,expected_versions)=job;
   assert public.queue_submission_publication(editor,array[review_link,project_link],fingerprint)=job;
   assert public.claim_submission_publication(job,worker)->>'actor'=editor::text;
@@ -150,6 +166,7 @@ begin
   end;
   perform public.release_submission_publication(job,worker);
   assert public.read_submission_publication(editor,job)->>'state'='processing';
+  assert public.admin_submission_waiting_summary(editor,cohort)->>'total'='1';
   perform public.release_submission_publication(job,recovery);
   assert public.read_submission_publication(editor,job)->>'state'='queued';
   assert public.claim_submission_publication(job,recovery)->>'actor'=editor::text;
@@ -168,6 +185,7 @@ begin
   assert (select t.project_id from public.submission_teams t where id=team)=project_id;
   assert jsonb_array_length(public.admin_submission_view(editor,'approvals',9989)->'links')=1;
   assert public.admin_submission_view(editor,'teams',9989)->'links' @> '[{"state":"published"}]';
+  assert public.admin_submission_waiting_summary(editor,cohort)->>'total'='1';
   begin
     perform public.publish_submission_batch(editor,jsonb_build_array(
       jsonb_build_object('linkId',project_link,'kind','project','input',project)

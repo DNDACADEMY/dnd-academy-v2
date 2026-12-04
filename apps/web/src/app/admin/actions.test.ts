@@ -72,3 +72,12 @@ it('clears a session for an account without admin permissions', async () => {
   expect(signOut).toHaveBeenCalledWith({ scope: 'local' });
   expect(redirect).toHaveBeenCalledWith('/admin?login=failed');
 });
+
+it('returns to the original admin bookmark after signing in', async () => {
+  vi.mocked(rpc).mockResolvedValue(['admissions']);
+  const credentials = form();
+  const bookmark = '/admin?section=cohorts&cohort=42&event=901#announcements';
+  credentials.set('returnTo', bookmark);
+  await signIn(credentials);
+  expect(redirect).toHaveBeenCalledWith(bookmark);
+});

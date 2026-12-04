@@ -121,7 +121,7 @@ export function TeamSubmissionLinks({
       ) : (
         <div className={styles.empty}>
           <h3>등록된 기수가 없습니다</h3>
-          <p>모집 관리에서 기수를 등록해 주세요.</p>
+          <p>모집 담당자가 기수를 등록하면 조별 링크를 발급할 수 있습니다.</p>
         </div>
       )}
       {cohort && cohortExtension && (

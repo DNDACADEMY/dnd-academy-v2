@@ -5,6 +5,8 @@ import { z } from 'zod';
 
 import type { WeeklyPeriod } from '@/lib/cms/weekly-slack-notices-contract';
 
+import { EditorActionBar, editorStatuses } from './editor-action-bar';
+
 import styles from './styles.module.scss';
 import noticeStyles from './weekly-notices.module.scss';
 
@@ -109,7 +111,7 @@ export default function CohortWeekPeriodsEditor({
         <p className={styles.muted}>
           첫 시작일과 주차 수로 7일씩 채운 뒤, 각 주차의 날짜를 조정할 수 있습니다. 날짜는 한국시간 기준입니다.
         </p>
-        <fieldset className={styles.fields} disabled={busy}>
+        <fieldset className={`${styles.fields} ${styles.editorBody}`} disabled={busy}>
           <div className={styles.buttons}>
             <label>
               활동 시작일 (1주차)
@@ -131,9 +133,6 @@ export default function CohortWeekPeriodsEditor({
           </div>
           {rows.length > 0 && (
             <div className={noticeStyles.periodTable}>
-              <p role="status" className={noticeStyles.hint}>
-                {dirty ? '저장 전 · 날짜를 검토하고 저장해 주세요.' : `${rows.length}주 저장됨`}
-              </p>
               <table>
                 <thead>
                   <tr>
@@ -170,17 +169,21 @@ export default function CohortWeekPeriodsEditor({
               </table>
             </div>
           )}
-          <div className={styles.buttons}>
-            <button type="submit" className={styles.primary} disabled={!rows.length || !dirty}>
-              활동 기간 저장
-            </button>
-          </div>
         </fieldset>
-        {error && (
-          <p className={styles.error} role="alert">
-            {error}
-          </p>
-        )}
+        <EditorActionBar
+          status={
+            busy
+              ? editorStatuses.busy
+              : dirty
+                ? editorStatuses.dirty
+                : { label: rows.length ? `${rows.length}주 저장됨` : '활동 기간 미등록', tone: 'neutral' }
+          }
+          feedback={error ? { message: error, error: true } : undefined}
+        >
+          <button type="submit" className={styles.primary} disabled={busy || !rows.length || !dirty}>
+            활동 기간 저장
+          </button>
+        </EditorActionBar>
       </form>
     </dialog>
   );

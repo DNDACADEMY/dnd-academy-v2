@@ -1,7 +1,11 @@
+import { useState } from 'react';
+
 import type { AdmissionsEventSelection, AdmissionsMutation, AdmissionsState } from '@/lib/cms/admissions-contract';
 
 import { readAdmissionEvent } from './admissions-api';
+import { EditorActionBar, editorStatuses } from './editor-action-bar';
 import type { AdmissionsRequests } from './use-admissions-requests';
+import { confirmAdminNavigation, useUnsavedChanges } from './use-unsaved-changes';
 
 import styles from './styles.module.scss';
 
@@ -32,11 +36,15 @@ export function AdmissionsSchedule({
   const eventId = selectedEvent?.id ?? 0;
   const schedule = editingNewEvent ? undefined : selectedEvent;
   const savingDisabled = requests.disabled;
+  const formKey = schedule ? JSON.stringify(schedule) : 'new';
+  const [dirtyForm, setDirtyForm] = useState<string>();
+  useUnsavedChanges(dirtyForm === formKey);
 
-  function saveSchedule(request: Extract<AdmissionsMutation, { action: 'event' | 'ready' | 'close' }>) {
-    return requests.save(request, async ({ id }) => {
+  async function saveSchedule(request: Extract<AdmissionsMutation, { action: 'event' | 'ready' | 'close' }>) {
+    const saved = await requests.save(request, async ({ id }) => {
       if (typeof id === 'number') onEventChange(await readAdmissionEvent(id));
     });
+    if (saved && request.action === 'event') setDirtyForm(undefined);
   }
 
   return (
@@ -48,7 +56,16 @@ export function AdmissionsSchedule({
             <p>모든 시각은 한국 표준시(KST)입니다.</p>
           </div>
           {selectedEvent && (
-            <button type="button" disabled={savingDisabled} onClick={() => setEditingNewEvent(!editingNewEvent)}>
+            <button
+              type="button"
+              disabled={savingDisabled}
+              onClick={() => {
+                if (confirmAdminNavigation()) {
+                  setDirtyForm(undefined);
+                  setEditingNewEvent(!editingNewEvent);
+                }
+              }}
+            >
               {editingNewEvent ? '기존 일정으로' : '＋ 새 일정'}
             </button>
           )}
@@ -56,7 +73,8 @@ export function AdmissionsSchedule({
         <form
           method="post"
           className={styles.form}
-          key={schedule ? JSON.stringify(schedule) : 'new'}
+          key={formKey}
+          onChange={() => setDirtyForm(formKey)}
           onSubmit={(event) => {
             event.preventDefault();
             const data = new FormData(event.currentTarget);
@@ -73,7 +91,7 @@ export function AdmissionsSchedule({
             });
           }}
         >
-          <fieldset disabled={savingDisabled} className={styles.fields}>
+          <fieldset disabled={savingDisabled} className={`${styles.fields} ${styles.editorBody}`}>
             <div className={styles.grid}>
               <label>
                 이벤트 ID{' '}
@@ -104,10 +122,22 @@ export function AdmissionsSchedule({
               이벤트로 표시
             </label>
             <p className={styles.muted}>일정을 저장하면 공개 준비 상태를 다시 확정해야 합니다.</p>
-            <div className={styles.buttons}>
-              <button className={styles.primary}>일정 저장</button>
-            </div>
           </fieldset>
+          <EditorActionBar
+            status={
+              requests.busy
+                ? editorStatuses.busy
+                : dirtyForm === formKey
+                  ? editorStatuses.dirty
+                  : schedule
+                    ? { label: '저장된 발표 일정', tone: 'neutral' }
+                    : { label: '일정 미등록', tone: 'neutral' }
+            }
+          >
+            <button type="submit" className={styles.primary} disabled={savingDisabled}>
+              일정 저장
+            </button>
+          </EditorActionBar>
         </form>
       </section>
       {schedule && (

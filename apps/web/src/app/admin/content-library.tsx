@@ -3,12 +3,19 @@ import { type RefObject, useLayoutEffect, useRef } from 'react';
 
 import type { ContentKind, ContentSummary } from '@/lib/cms/content-contract';
 
+import { adminHref } from './admin-route';
 import { activityLabels, contentNames, isPublic, Publication } from './content-panel-labels';
 import AdminLinkStatus from './link-status';
 
 import styles from './styles.module.scss';
 
 const pageSize = 25;
+const publicationFilters = [
+  ['', '전체'],
+  ['published', '공개 중'],
+  ['draft', '초안'],
+  ['archived', '비공개'],
+] as const;
 
 export type ListFilters = {
   query: string;
@@ -34,12 +41,14 @@ function matches(row: ContentSummary, filters: ListFilters, needle: string) {
 
 export function ContentLibrary({
   kind,
+  cohortNumber,
   rows,
   filters,
   onFiltersChange,
   returnPositionRef,
 }: {
   kind: ContentKind;
+  cohortNumber?: number;
   rows: ContentSummary[];
   filters: ListFilters;
   onFiltersChange: (filters: ListFilters) => void;
@@ -49,10 +58,20 @@ export function ContentLibrary({
   const name = contentNames[kind];
   const organizer = kind === 'organizer';
   const hasPosition = kind !== 'project';
-  const cohorts = [...new Set(rows.flatMap(({ cohort }) => (cohort == null ? [] : [cohort])))].sort((a, b) => b - a);
-  const path = `/admin?section=content&kind=${kind}` as const;
+  const cohorts = [
+    ...new Set([
+      ...rows.flatMap(({ cohort }) => (cohort == null ? [] : [cohort])),
+      ...(cohortNumber && !organizer ? [cohortNumber] : []),
+    ]),
+  ].sort((a, b) => b - a);
+  const destination = { section: 'content', kind, cohortNumber };
   const needle = filters.query.trim().toLocaleLowerCase('ko-KR');
   const listed = rows.filter((row) => matches(row, filters, needle));
+  if (organizer) {
+    listed.sort((a, b) => Number(b.isArchived === false) - Number(a.isArchived === false));
+  } else {
+    listed.sort((a, b) => (b.cohort ?? -1) - (a.cohort ?? -1) || b.id - a.id);
+  }
   const totalPages = Math.max(1, Math.ceil(listed.length / pageSize));
   const page = Math.min(filters.page, totalPages);
   const offset = (page - 1) * pageSize;
@@ -93,7 +112,7 @@ export function ContentLibrary({
         </div>
         <Link
           id="content-add"
-          href={`${path}&id=new`}
+          href={adminHref({ ...destination, id: 'new' })}
           className={styles.primary}
           scroll={false}
           onNavigate={() => rememberPosition('content-add')}
@@ -121,16 +140,18 @@ export function ContentLibrary({
               />
             </label>
             <div className={styles.libraryFilters}>
-              <select
-                aria-label="게시 상태 필터"
-                value={filters.status}
-                onChange={(event) => updateFilters({ status: event.target.value })}
-              >
-                <option value="">모든 게시 상태</option>
-                <option value="published">공개 중</option>
-                <option value="draft">초안</option>
-                <option value="archived">비공개</option>
-              </select>
+              <div className={styles.chips} role="group" aria-label="게시 상태 필터">
+                {publicationFilters.map(([status, label]) => (
+                  <button
+                    key={status}
+                    type="button"
+                    aria-pressed={filters.status === status}
+                    onClick={() => updateFilters({ status })}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
               {organizer && (
                 <select
                   aria-label="활동 상태 필터"
@@ -222,7 +243,7 @@ export function ContentLibrary({
                     <th scope="row">
                       <Link
                         id={focusId}
-                        href={`${path}&id=${row.id}`}
+                        href={adminHref({ ...destination, id: row.id })}
                         prefetch={false}
                         scroll={false}
                         onNavigate={() => rememberPosition(focusId)}
@@ -240,7 +261,7 @@ export function ContentLibrary({
                     <td>
                       <div className={styles.libraryBadges}>
                         {row.state === 'draft' && isPublic(row) && (
-                          <span className={styles.pill} data-tone="green">
+                          <span className={styles.pill} data-tone="success">
                             공개 중
                           </span>
                         )}

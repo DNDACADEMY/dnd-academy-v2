@@ -1,11 +1,13 @@
 'use client';
 
+import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 
 import type { AdmissionsEventSelection, AdmissionsState } from '@/lib/cms/admissions-contract';
 
 import { AdmissionsSchedule } from './admissions-schedule';
 import { useAdmissionsRequests } from './use-admissions-requests';
+import { confirmAdminNavigation } from './use-unsaved-changes';
 
 import styles from './styles.module.scss';
 
@@ -18,6 +20,7 @@ export function CohortAnnouncements({
   initial: AdmissionsState['events'];
   selected?: number;
 }) {
+  const router = useRouter();
   const [events, setEvents] = useState(initial);
   const [eventId, setEventId] = useState(
     initial.find(({ id }) => id === selected)?.id ?? initial.find(({ is_current }) => is_current)?.id ?? initial[0]?.id,
@@ -36,6 +39,7 @@ export function CohortAnnouncements({
     );
     setEventId(event.id);
     setEditingNewEvent(false);
+    router.refresh();
   }
 
   return (
@@ -47,6 +51,7 @@ export function CohortAnnouncements({
             value={eventId}
             disabled={requests.disabled}
             onChange={(event) => {
+              if (!confirmAdminNavigation()) return;
               setEventId(Number(event.target.value));
               setEditingNewEvent(false);
               requests.clearFeedback();
@@ -80,6 +85,7 @@ export function CohortAnnouncements({
         )
       )}
       <AdmissionsSchedule
+        key={eventId ?? 'new'}
         selectedEvent={event}
         cohortId={cohort.id}
         requests={requests}

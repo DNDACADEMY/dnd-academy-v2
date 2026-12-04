@@ -48,7 +48,7 @@ it('saves the selected cohort independently of the homepage and activates only a
     version: null,
     input: { cohortId: 117, startsAt: staged.startsAt },
   });
-  expect(refresh).not.toHaveBeenCalled();
+  expect(refresh).toHaveBeenCalledTimes(1);
 
   fireEvent.click(screen.getByRole('button', { name: '이 기수를 모집에 사용' }));
   expect(request).toHaveBeenCalledTimes(1);
@@ -61,5 +61,5 @@ it('saves the selected cohort independently of the homepage and activates only a
     version: 1,
     activeCohortId: 116,
   });
-  expect(refresh).toHaveBeenCalledTimes(1);
+  expect(refresh).toHaveBeenCalledTimes(2);
 });

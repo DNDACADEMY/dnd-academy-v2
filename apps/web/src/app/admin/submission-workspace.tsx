@@ -36,7 +36,9 @@ export function publicPath(kind: ContentKind, id: number) {
 
 export function approvalOverview({ links, jobs, teams }: SubmissionApprovalsWorkspace) {
   const pending = links.filter(({ state }) => state === 'submitted');
-  const processingIds = new Set(jobs.filter(({ state }) => state !== 'failed').flatMap(({ linkIds }) => linkIds));
+  const processingIds = new Set(
+    jobs.filter(({ state }) => state === 'queued' || state === 'processing').flatMap(({ linkIds }) => linkIds),
+  );
   const processing = pending.filter(({ id }) => processingIds.has(id)).length;
   const available = pending.filter(({ id }) => !processingIds.has(id));
   const organizers = available.filter(({ kind }) => kind === 'organizer');
@@ -49,7 +51,7 @@ export function approvalOverview({ links, jobs, teams }: SubmissionApprovalsWork
     .sort((a, b) => Number(b.ready) - Number(a.ready));
   const readyCount =
     organizers.length + readyTeams.reduce((sum, group) => sum + (group.ready ? group.rows.length : 0), 0);
-  return { pending, readyTeams, organizers, readyCount, processing, waitingCount: available.length };
+  return { pending, readyTeams, organizers, readyCount, processing };
 }
 
 export type ApprovalOverview = ReturnType<typeof approvalOverview>;

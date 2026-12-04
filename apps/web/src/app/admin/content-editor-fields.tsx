@@ -23,10 +23,25 @@ function Description({ initial, required = false }: { initial?: ContentRecord; r
   );
 }
 
-function Cohort({ initial, required = false }: { initial?: ContentRecord; required?: boolean }) {
+function Cohort({
+  initial,
+  required = false,
+  defaultCohort,
+}: {
+  initial?: ContentRecord;
+  required?: boolean;
+  defaultCohort?: number;
+}) {
   return (
     <label>
-      기수 <input name="cohort" type="number" min="1" required={required} defaultValue={initial?.cohort ?? ''} />
+      기수{' '}
+      <input
+        name="cohort"
+        type="number"
+        min="1"
+        required={required}
+        defaultValue={initial?.cohort ?? defaultCohort ?? ''}
+      />
     </label>
   );
 }
@@ -44,14 +59,14 @@ function Position({ initial, options }: { initial?: ContentRecord; options: read
   );
 }
 
-export function ProjectFields({ initial }: { initial?: ContentRecord }) {
+export function ProjectFields({ initial, defaultCohort }: { initial?: ContentRecord; defaultCohort?: number }) {
   return (
     <>
       <label>
         제목 <input name="title" required maxLength={300} defaultValue={initial?.title} />
       </label>
       <Description initial={initial} />
-      <Cohort initial={initial} required />
+      <Cohort initial={initial} defaultCohort={defaultCohort} required />
     </>
   );
 }
@@ -101,17 +116,19 @@ export function OrganizerFields({ initial }: { initial?: ContentRecord }) {
 
 export function ReviewFields({
   initial,
+  defaultCohort,
   projectId,
   onProjectChange,
 }: {
   initial?: ContentRecord;
+  defaultCohort?: number;
   projectId: number | null;
   onProjectChange: (id: number | null) => void;
 }) {
   return (
     <>
       <Description initial={initial} required />
-      <Cohort initial={initial} />
+      <Cohort initial={initial} defaultCohort={defaultCohort} />
       <Position initial={initial} options={reviewPositions} />
       <ReviewProjectPicker value={projectId} fallback={initial?.originalProjectName} onChange={onProjectChange} />
       <label hidden={projectId !== null}>

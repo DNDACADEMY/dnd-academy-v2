@@ -59,9 +59,11 @@ export function RecruitmentAnalyticsPanel({ ordinal }: { ordinal: number }) {
           </button>
         </div>
       ) : !data ? (
-        <p role="status" className={adminStyles.muted}>
-          GA4 집계 조회 중
-        </p>
+        <div role="status" aria-label="GA4 집계 조회 중" className={styles.analyticsSkeleton}>
+          {Array.from({ length: 4 }, (_, index) => (
+            <span key={index} aria-hidden="true" />
+          ))}
+        </div>
       ) : data.status === 'available' ? (
         <>
           <p className={adminStyles.muted}>

@@ -6,6 +6,8 @@ import { redirect } from 'next/navigation';
 import { reserveAdminLogin } from '@/lib/cms/admin-login-limit';
 import { auth, rpc } from '@/lib/cms/supabase';
 
+import { adminReturnHref } from './admin-route';
+
 export async function signIn(form: FormData) {
   const rawEmail = form.get('email');
   const password = form.get('password');
@@ -23,7 +25,11 @@ export async function signIn(form: FormData) {
       outcome = 'unavailable';
     }
   }
-  redirect(outcome === 'success' ? '/admin' : `/admin?login=${outcome}`);
+  const returnTo = adminReturnHref(form.get('returnTo'));
+  if (outcome === 'success') return redirect(returnTo);
+  const destination = new URL(returnTo, 'https://admin.invalid');
+  destination.searchParams.set('login', outcome);
+  redirect(`/admin?${destination.searchParams}${destination.hash}`);
 }
 
 async function authenticateAdmin(email: string, password: string) {

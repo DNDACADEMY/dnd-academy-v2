@@ -8,7 +8,7 @@ import {
   type AdmissionsWriteResult,
 } from './admissions-contract';
 import { blindIndex, encryptIdentity } from './identity';
-import { rpc } from './supabase';
+import { database, DatabaseError, rpc } from './supabase';
 
 function hashes({ name, email }: { name: string; email: string }) {
   return { nameHash: blindIndex('name', name), emailHash: blindIndex('email', email) };
@@ -22,6 +22,16 @@ export function readAdmissions(actor: string, eventId?: number, identity?: { nam
     name_hash: indexed?.nameHash ?? null,
     email_hash: indexed?.emailHash ?? null,
   });
+}
+
+export async function readCohortEvents(cohortId: number): Promise<AdmissionsState['events']> {
+  const { data, error } = await database()
+    .from('admission_events')
+    .select('id,cohort_id,name,starts_at,ends_at,ready,is_current')
+    .eq('cohort_id', cohortId)
+    .order('id', { ascending: false });
+  if (error) throw new DatabaseError(error.code);
+  return data;
 }
 
 export function readAdmissionsSelection(actor: string, selection: AdmissionsSelection) {

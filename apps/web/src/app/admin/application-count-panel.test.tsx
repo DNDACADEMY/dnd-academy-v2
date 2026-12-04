@@ -26,7 +26,7 @@ it('reads persisted counts hourly and clears displayed results if permission is 
   });
   vi.stubGlobal('fetch', request);
   try {
-    const { unmount } = render(<ApplicationCountPanel cohorts={[{ id: 42, ordinal: 16 }]} current={16} />);
+    const { unmount } = render(<ApplicationCountPanel cohortNumber={16} />);
     await act(async () => {});
     expect(screen.getByText('6건')).toBeVisible();
     expect(screen.queryByText('React Native')).not.toBeInTheDocument();
@@ -94,7 +94,7 @@ it('shows a daily chart first and loads the hourly graph and detailed table for 
   });
   vi.stubGlobal('fetch', request);
   try {
-    render(<ApplicationCountPanel cohorts={[{ id: 42, ordinal: 16 }]} current={16} />);
+    render(<ApplicationCountPanel cohortNumber={16} />);
     expect(await screen.findByRole('figure', { name: '일별 누적 접수' })).toBeVisible();
     expect(await screen.findByText('12.5%')).toBeVisible();
     expect(screen.getByText('instagram')).toBeVisible();
@@ -135,3 +135,40 @@ it('shows a daily chart first and loads the hourly graph and detailed table for 
     vi.unstubAllGlobals();
   }
 });
+
+it.each([
+  { frontend: 6, total: '44건', backendRatio: '63.6%', visibleBars: 3 },
+  { frontend: 'unavailable', total: '38건', backendRatio: '73.7%', visibleBars: 2 },
+] as const)(
+  'includes unclassified applicants in the denominator while distinguishing missing tracks',
+  async ({ frontend, total, backendRatio, visibleBars }) => {
+    const readAt = '2026-12-04T00:00:00Z';
+    const request = vi.fn<typeof fetch>((url) => {
+      const path = String(url);
+      if (path.includes('/analytics?')) return Promise.resolve(Response.json({ status: 'unconfigured' }));
+      return Promise.resolve(
+        Response.json({
+          hourAt: null,
+          tracks: {
+            designer: { count: 8, readAt },
+            backend: { count: 28, readAt },
+            frontend: typeof frontend === 'number' ? { count: frontend, readAt } : frontend,
+          },
+          development: { positions: { backend: 28 }, unclassified: 2 },
+        }),
+      );
+    });
+    vi.stubGlobal('fetch', request);
+    try {
+      render(<ApplicationCountPanel cohortNumber={16} />);
+      expect(await screen.findByText(total)).toBeVisible();
+      const tracks = screen.getByLabelText('직군별 접수');
+      expect(tracks).toHaveTextContent(backendRatio);
+      expect(tracks.querySelectorAll('progress')).toHaveLength(visibleBars);
+      expect(screen.getByText('개발자 미분류 2건은 전체에만 포함했습니다.')).toBeVisible();
+      expect(Boolean(screen.queryByText('이번 집계 누락'))).toBe(frontend === 'unavailable');
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  },
+);
