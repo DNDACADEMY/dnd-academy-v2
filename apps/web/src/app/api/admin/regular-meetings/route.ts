@@ -9,7 +9,7 @@ import {
 import { regularMeetingsConfigured } from '@/lib/cms/regular-meeting-worker';
 import { listSlackMeetingMembers, readSlackMeetingMember } from '@/lib/cms/slack-bot';
 import { readNoticeChannels } from '@/lib/cms/slack-notice-delivery';
-import { rpc } from '@/lib/cms/supabase';
+import { DatabaseError, rpc } from '@/lib/cms/supabase';
 
 function json(body: object, status = 200) {
   return Response.json(body, { status, headers: { 'Cache-Control': 'private, no-store' } });
@@ -42,8 +42,8 @@ export async function POST(request: Request) {
   const actor = await canAdmin('content');
   if (!actor) return json({ message: '콘텐츠 담당 권한이 필요합니다.' }, 403);
   const setting = regularMeetingSettings.safeParse(await request.json().catch(() => null));
-  if (!setting.success) return json({ message: 'Slack 확인 담당자와 발송 채널을 선택해 주세요.' }, 422);
-  const { enabled, approver_id, channel_id } = setting.data;
+  if (!setting.success) return json({ message: '확인 담당자, 발송 채널과 회의 날짜를 확인해 주세요.' }, 422);
+  const { enabled, approver_id, channel_id, next_meeting_date } = setting.data;
 
   try {
     const { settings } = await rpc<MeetingWorkspace>('read_regular_meetings', { actor });
@@ -64,9 +64,16 @@ export async function POST(request: Request) {
       active: enabled,
       member_id: approver_id,
       destination: channel_id,
+      ...(next_meeting_date !== undefined ? { selected_date: next_meeting_date } : {}),
     });
     return json({ settings: setting.data });
-  } catch {
+  } catch (error) {
+    if (error instanceof DatabaseError && error.code === '22023') {
+      return json(
+        { message: '확인 DM을 보낼 화요일이 지나지 않았고, 아직 확인 DM을 보내지 않은 회의 날짜를 선택해 주세요.' },
+        422,
+      );
+    }
     return json({ message: '정기회의 설정을 저장하지 못했습니다.' }, 503);
   }
 }

@@ -12,6 +12,12 @@ type MeetingClaim = {
   channel_id: string;
 };
 
+function formatMeetingDate(day: string) {
+  const [year, month, dayOfMonth] = day.split('-').map(Number);
+  const weekday = ['일', '월', '화', '수', '목', '금', '토'][new Date(`${day}T00:00:00Z`).getUTCDay()];
+  return `${year}년 ${month}월 ${dayOfMonth}일 (${weekday})`;
+}
+
 export function regularMeetingsConfigured() {
   return Boolean(
     notionMeetingsConfigured() &&
@@ -34,7 +40,7 @@ export async function runRegularMeeting(selectedDay?: string) {
 
   try {
     if (state === 'requesting') {
-      const text = `${day} (수) 오후 9시 정기회의를 진행할까요? 진행을 누르면 회의록을 만들고 지정 채널에 공지합니다. 화요일 자정(수요일 오전 0시)까지 응답이 없으면 건너뜁니다.`;
+      const text = `${formatMeetingDate(day)} 오후 9시 정기회의를 진행할까요? 진행을 누르면 회의록을 만들고 지정 채널에 공지합니다. 화요일 자정(수요일 오전 0시)까지 응답이 없으면 건너뜁니다.`;
       await postSlackMessage(approver, {
         text,
         blocks: [
@@ -66,13 +72,12 @@ export async function runRegularMeeting(selectedDay?: string) {
     const pageUrl = await createMeetingMinutes(day);
     await finish('publishing', pageUrl);
     await requireNoticeChannel(channel);
-    const [year, month, dayOfMonth] = day.split('-').map(Number);
     const ts = await postSlackMessage(
       channel,
       [
         '<!channel> *DND 정기회의 안내*',
         '',
-        `*일시*  ${year}년 ${month}월 ${dayOfMonth}일 (수) 오후 9시 (한국 시간)`,
+        `*일시*  ${formatMeetingDate(day)} 오후 9시 (한국 시간)`,
         `*회의록*  <${pageUrl}|Notion 회의록 열기>`,
         '',
         '공유하거나 논의할 내용은 회의 전에 회의록의 *안건*에 적어 주세요.',
@@ -85,4 +90,29 @@ export async function runRegularMeeting(selectedDay?: string) {
     await finish('needs_review');
     return 'needs_review';
   }
+}
+
+export async function runRegularMeetingReminder() {
+  const meeting = await rpc<{ meeting_date: string; channel_id: string; notion_url: string } | null>(
+    'claim_regular_meeting_reminder',
+  );
+  if (!meeting) return 'idle';
+
+  const { meeting_date: day, channel_id: channel, notion_url: page } = meeting;
+  let messageTs: string | undefined;
+  try {
+    await requireNoticeChannel(channel);
+    messageTs = await postSlackMessage(
+      channel,
+      [
+        '<!channel> *오늘 DND 정기회의가 있습니다*',
+        '*일시*  오늘 오후 9시 (한국 시간)',
+        `*회의록*  <${page}|Notion 회의록 열기>`,
+      ].join('\n'),
+    );
+  } catch {
+    // Avoid duplicating a Slack post if the delivery result is uncertain.
+  }
+  await rpc('finish_regular_meeting_reminder', messageTs ? { day, message_ts: messageTs } : { day });
+  return messageTs ? 'sent' : 'needs_review';
 }

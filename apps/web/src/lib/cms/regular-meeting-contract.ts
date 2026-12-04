@@ -10,6 +10,7 @@ export const regularMeetingSettings = z.object({
   enabled: z.boolean(),
   approver_id: slackMemberId,
   channel_id: slackChannelId,
+  next_meeting_date: z.iso.date().nullable().optional(),
 });
 
 export const meetingActions = {
@@ -39,6 +40,7 @@ export type MeetingWorkspace = {
     channel_id: string;
     notion_url: string | null;
     slack_ts: string | null;
+    reminder_state?: 'sending' | 'sent' | 'needs_review' | null;
   }[];
 };
 export type SlackMeetingMember = { id: string; name: string; handle: string; realName: string };
