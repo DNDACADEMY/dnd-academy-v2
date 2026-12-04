@@ -1,12 +1,12 @@
 import 'server-only';
 import { readApplicationCountDailyHistory, readApplicationCounts } from '@/lib/cms/application-count-snapshots';
 import { readCohortRecruitment } from '@/lib/cms/recruitment';
+import type { WeeklyPeriod } from '@/lib/cms/slack-notice-contract';
 import { database } from '@/lib/cms/supabase';
-import type { WeeklyPeriod } from '@/lib/cms/weekly-slack-notices-contract';
 
 import type { AdminCohort } from './admin-route';
 import { kstDay } from './application-count-summary';
-import type { ReceiptCandidate } from './use-weekly-notice-receipt';
+import type { ReceiptCandidate } from './use-slack-notice-receipt';
 
 async function available<T>(request: PromiseLike<T>): Promise<T | undefined> {
   try {

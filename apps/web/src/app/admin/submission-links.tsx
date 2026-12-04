@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 
 import { type ContentKind, organizerPositions, reviewPositions } from '@/lib/cms/content-contract';
 import {
@@ -16,6 +16,7 @@ import {
 
 import { adminRequest } from './admin-request';
 import SubmissionContentPicker from './submission-content-picker';
+import { planMissingTeamLinks } from './submission-link-plan';
 import {
   type Expiry,
   type IssuedLink,
@@ -125,16 +126,9 @@ export function LinkManagement({
       : defaultDeadline();
     setExtension({ ...scope, label: title, value });
   }
-  const toIssue = (context?.teams ?? []).map((owner) => {
-    const issued = (context?.links ?? []).filter(
-      (entry) => entry.teamId === owner.id && !['revoked', 'rejected'].includes(entry.state),
-    );
-    return {
-      owner,
-      project: !issued.some((entry) => entry.kind === 'project'),
-      members: owner.members.filter((member) => !issued.some((entry) => entry.memberId === member.id)),
-    };
-  });
+  const cohortTeams = context?.teams;
+  const cohortLinks = context?.links;
+  const toIssue = useMemo(() => planMissingTeamLinks(cohortTeams ?? [], cohortLinks ?? []), [cohortTeams, cohortLinks]);
   const countToIssue = (group: (typeof toIssue)[number]) => Number(group.project) + group.members.length;
   const cohortLinkCount = toIssue.reduce((count, group) => count + countToIssue(group), 0);
   const teamLinks = toIssue.filter(({ owner }) => owner.id === team?.id);

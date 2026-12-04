@@ -1,5 +1,5 @@
 import { contentPreviewRequest } from '@/lib/cms/content-contract';
-import { previewMedia } from '@/lib/cms/media';
+import { previewMedia } from '@/lib/cms/media-assets';
 import { canAdmin } from '@/lib/cms/permissions';
 import { rpc } from '@/lib/cms/supabase';
 

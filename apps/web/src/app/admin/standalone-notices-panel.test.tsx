@@ -1,7 +1,7 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 
-import type { StandaloneNotice, StandaloneNoticeWorkspace } from '@/lib/cms/weekly-slack-notices-contract';
+import type { StandaloneNotice, StandaloneNoticeWorkspace } from '@/lib/cms/slack-notice-contract';
 
 import StandaloneNoticesPanel from './standalone-notices-panel';
 

@@ -2,7 +2,7 @@
 
 import { useEffect, useId, useState } from 'react';
 
-import type { SlackChannel } from '@/lib/cms/slack-admissions-contract';
+import type { SlackChannel } from '@/lib/cms/slack-channel-contract';
 
 import styles from './weekly-notices.module.scss';
 

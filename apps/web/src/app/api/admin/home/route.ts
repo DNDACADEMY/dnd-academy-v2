@@ -2,7 +2,8 @@ import { revalidatePath } from 'next/cache';
 
 import { editableHome, homeLogoIds } from '@/lib/cms/home';
 import { homeRequest, type HomeWorkspace } from '@/lib/cms/home-contract';
-import { mediaAssets, publishWithMedia } from '@/lib/cms/media';
+import { mediaAssets } from '@/lib/cms/media-assets';
+import { publishWithMedia } from '@/lib/cms/media-publication';
 import { canAdmin } from '@/lib/cms/permissions';
 import { DatabaseError, rpc } from '@/lib/cms/supabase';
 

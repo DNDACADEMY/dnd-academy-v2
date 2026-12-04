@@ -2,7 +2,8 @@ import { cookies } from 'next/headers';
 import { z } from 'zod';
 
 import { mediaRequest } from '@/lib/cms/content-contract';
-import { handleMedia, previewMedia } from '@/lib/cms/media';
+import { handleMedia } from '@/lib/cms/media';
+import { previewMedia } from '@/lib/cms/media-assets';
 import {
   submissionCookie,
   submissionError,

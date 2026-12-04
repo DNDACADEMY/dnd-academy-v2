@@ -2,7 +2,8 @@ import 'server-only';
 import { randomUUID } from 'node:crypto';
 
 import { contentAssets } from './content';
-import { mediaAssets, publishWithMedia } from './media';
+import { mediaAssets } from './media-assets';
+import { publishWithMedia } from './media-publication';
 import { prepareApproval } from './submission-approval';
 import type { Submission, SubmissionJob } from './submission-contract';
 import { DatabaseError, rpc } from './supabase';

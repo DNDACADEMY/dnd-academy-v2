@@ -1,21 +1,9 @@
 'use client';
 
-import { useEffect, useState } from 'react';
-
-import { type ReceiptCandidate, useWeeklyNoticeReceipt } from './use-weekly-notice-receipt';
+import { type ReceiptCandidate, useNoticeClock, useWeeklyNoticeReceipt } from './use-slack-notice-receipt';
 import { weeklyNoticeStatus } from './weekly-notice-status';
 
 import styles from './styles.module.scss';
-
-export function useNoticeClock(enabled: boolean, initialNow?: number) {
-  const [now, setNow] = useState(() => initialNow ?? Date.now());
-  useEffect(() => {
-    if (!enabled) return;
-    const timer = window.setInterval(() => setNow(Date.now()), 15_000);
-    return () => window.clearInterval(timer);
-  }, [enabled]);
-  return Math.max(initialNow ?? 0, now);
-}
 
 export function WeeklyNoticeStatusBadge({
   notice,

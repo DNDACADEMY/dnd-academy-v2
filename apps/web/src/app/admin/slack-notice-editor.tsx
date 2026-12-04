@@ -9,7 +9,7 @@ import {
   type WeeklyNoticeRequest,
   type WeeklyNoticeWorkspace,
   type WeeklyPeriod,
-} from '@/lib/cms/weekly-slack-notices-contract';
+} from '@/lib/cms/slack-notice-contract';
 
 import { EditorActionBar, editorStatuses } from './editor-action-bar';
 import SlackChannelPicker from './slack-channel-picker';

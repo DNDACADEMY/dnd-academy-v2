@@ -2,15 +2,24 @@
 
 import { useEffect, useState } from 'react';
 
-import type { SlackNotice, StandaloneNotice, WeeklyNotice } from '@/lib/cms/weekly-slack-notices-contract';
+import type { SlackNotice, SlackNoticeTarget, StandaloneNotice, WeeklyNotice } from '@/lib/cms/slack-notice-contract';
 
 export type ReceiptCandidate = Pick<
   WeeklyNotice,
   'state' | 'scheduled_at' | 'delivery_ref' | 'cohort_id' | 'week' | 'revision'
 >;
 
-type ReceiptKey = { cohortId: number } & ({ week: number } | { noticeId: string });
 type DeliveryCandidate = Pick<SlackNotice, 'state' | 'scheduled_at' | 'delivery_ref' | 'revision'>;
+
+export function useNoticeClock(enabled: boolean, initialNow?: number) {
+  const [now, setNow] = useState(() => initialNow ?? Date.now());
+  useEffect(() => {
+    if (!enabled) return;
+    const timer = window.setInterval(() => setNow(Date.now()), 15_000);
+    return () => window.clearInterval(timer);
+  }, [enabled]);
+  return Math.max(initialNow ?? 0, now);
+}
 
 const checkInterval = 30_000;
 
@@ -37,7 +46,7 @@ export function useStandaloneNoticeReceipt(
 
 function useNoticeReceipt<T extends SlackNotice>(
   notice: DeliveryCandidate | null | undefined,
-  target: ReceiptKey | undefined,
+  target: SlackNoticeTarget | undefined,
   now: number,
   onConfirmed?: (notice: T) => void,
 ) {

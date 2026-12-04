@@ -2,7 +2,7 @@ import 'server-only';
 import { getProjectCards } from '@/lib/apis/project';
 
 import type { HomeInput, HomeWorkspace } from './home-contract';
-import { mediaAssets, previewMedia, publicMedia } from './media';
+import { mediaAssets, previewMedia, publicBucket, publicMedia } from './media-assets';
 import { rpc } from './supabase';
 
 export const publishedHome = () => rpc<HomeInput | null>('published_home');
@@ -19,7 +19,7 @@ export async function homePresentation(input: HomeInput, preview = false) {
       ? previewMedia(ids).then((items) => items.map(({ id, url }) => [id, url] as const))
       : mediaAssets(ids).then((assets) =>
           [...assets].flatMap(([id, asset]) =>
-            asset.bucket === 'cms-public' && asset.ready ? [[id, publicMedia(asset.object_key)] as const] : [],
+            asset.bucket === publicBucket && asset.ready ? [[id, publicMedia(asset.object_key)] as const] : [],
           ),
         ),
   ]);
