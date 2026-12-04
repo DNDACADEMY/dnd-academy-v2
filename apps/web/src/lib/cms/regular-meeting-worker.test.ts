@@ -23,7 +23,9 @@ it('sends the confirmation DM without creating a Notion page or posting the chan
   expect(createMeetingMinutes).not.toHaveBeenCalled();
   expect(postSlackMessage).toHaveBeenCalledExactlyOnceWith(
     'UMEMBER',
-    expect.objectContaining({ text: expect.stringContaining('수요일 오전 0시') }),
+    expect.objectContaining({
+      text: expect.stringMatching(/회의는 운영진 디스코드 채널에서 진행합니다\.\n.*수요일 오전 0시/),
+    }),
   );
 });
 
@@ -37,7 +39,15 @@ it('posts the page only after approval and persists the announcement receipt', a
   expect(createMeetingMinutes).toHaveBeenCalledExactlyOnceWith(meeting_date);
   expect(postSlackMessage).toHaveBeenCalledExactlyOnceWith(
     'CSELECTED',
-    `<!channel> *DND 정기회의 안내*\n\n*일시*  2026년 12월 9일 (수) 오후 9시 (한국 시간)\n*회의록*  <${page}|Notion 회의록 열기>\n\n공유하거나 논의할 내용은 회의 전에 회의록의 *안건*에 적어 주세요.`,
+    [
+      '<!channel> *DND 정기회의 안내*',
+      '',
+      '*일시*  2026년 12월 9일 (수) 오후 9시 (한국 시간)',
+      '회의는 운영진 디스코드 채널에서 진행합니다.',
+      `*회의록*  <${page}|Notion 회의록 열기>`,
+      '',
+      '공유하거나 논의할 내용은 회의 전에 회의록의 *안건*에 적어 주세요.',
+    ].join('\n'),
   );
   expect(rpc).toHaveBeenLastCalledWith('finish_regular_meeting', {
     day: meeting_date,
@@ -95,7 +105,12 @@ it('posts the claimed reminder with the existing Notion link and records its own
   expect(await runRegularMeetingReminder()).toBe('sent');
   expect(postSlackMessage).toHaveBeenCalledExactlyOnceWith(
     'CREMINDERS',
-    expect.stringMatching(/오후 8시 30분.*\n.*https:\/\/www.notion.so\/meeting/),
+    [
+      '<!channel> *오늘 DND 정기회의가 있습니다*',
+      '*일시*  오늘 오후 8시 30분 (한국 시간)',
+      '회의는 운영진 디스코드 채널에서 진행합니다.',
+      `*회의록*  <${page}|Notion 회의록 열기>`,
+    ].join('\n'),
   );
   expect(createMeetingMinutes).not.toHaveBeenCalled();
   expect(rpc).toHaveBeenLastCalledWith('finish_regular_meeting_reminder', {
