@@ -1,12 +1,13 @@
 'use client';
 
 import Link from 'next/link';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 
 import { homeInput, type HomeInput, type HomeWorkspace } from '@/lib/cms/home-contract';
 
 import { adminRequest } from './admin-request';
-import { FaqEditor } from './home/faq-editor';
+import { EditorActionBar, editorStatuses } from './editor-action-bar';
+import { FaqEditor, type FaqDraft } from './home/faq-editor';
 import { ProjectEditor } from './home/project-editor';
 import { SponsorEditor } from './home/sponsor-editor';
 import { Statistics } from './home/statistics';
@@ -16,12 +17,13 @@ import styles from './styles.module.scss';
 
 const tabs = { faqs: 'FAQ', sponsors: '후원사', projectIds: '프로젝트 슬라이더', stats: '누적 실적' } as const;
 type Tab = keyof typeof tabs;
+type HomeDraft = Omit<HomeInput, 'faqs'> & { faqs: FaqDraft[] };
 
 export default function HomePanel({ initial, cohortNumber }: { initial: HomeWorkspace | null; cohortNumber?: number }) {
   if (!initial) {
     return (
       <section className={styles.card}>
-        <h1>홈 관리</h1>
+        <h1>홈 화면 관리</h1>
         <p>기존 홈페이지 콘텐츠 이관이 필요합니다.</p>
       </section>
     );
@@ -31,7 +33,12 @@ export default function HomePanel({ initial, cohortNumber }: { initial: HomeWork
 
 function Editor({ initial, cohortNumber }: { initial: HomeWorkspace; cohortNumber?: number }) {
   const [workspace, setWorkspace] = useState(initial);
-  const [input, setInput] = useState(initial.input);
+  const nextFaqId = useRef(initial.input.faqs.length);
+  const [input, setInput] = useState<HomeDraft>(() => ({
+    ...initial.input,
+    faqs: initial.input.faqs.map((row, editorId) => ({ ...row, editorId })),
+  }));
+  const [expandedFaqs, setExpandedFaqs] = useState<ReadonlySet<number>>(() => new Set());
   const [tab, setTab] = useState<Tab>('faqs');
   const [dirty, setDirty] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -40,11 +47,26 @@ function Editor({ initial, cohortNumber }: { initial: HomeWorkspace; cohortNumbe
 
   useUnsavedChanges(dirty);
 
-  function change(update: Partial<HomeInput>) {
+  function change(update: Partial<HomeDraft>) {
     setInput((previous) => ({ ...previous, ...update }));
     setDirty(true);
     setError('');
     setNotice('');
+  }
+
+  function toggleFaq(id: number) {
+    setExpandedFaqs((previous) => {
+      const next = new Set(previous);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  }
+
+  function addFaq() {
+    const editorId = nextFaqId.current++;
+    change({ faqs: [...input.faqs, { editorId, question: '', answer: '', visible: true }] });
+    setExpandedFaqs((previous) => new Set([...previous, editorId]));
   }
 
   async function submit(action: 'save' | 'publish') {
@@ -52,7 +74,9 @@ function Editor({ initial, cohortNumber }: { initial: HomeWorkspace; cohortNumbe
     setError('');
     const valid = homeInput.safeParse(input);
     if (!valid.success) {
-      const field = valid.error.issues[0]?.path[0];
+      const [field, index] = valid.error.issues[0]?.path ?? [];
+      const invalidFaq = field === 'faqs' && typeof index === 'number' ? input.faqs[index] : undefined;
+      if (invalidFaq) setExpandedFaqs((previous) => new Set([...previous, invalidFaq.editorId]));
       setTab(field === 'sponsorInfo' ? 'sponsors' : field && field in tabs ? (field as Tab) : tab);
       setError('필수 항목, 링크 주소, 후원사 로고를 확인해 주세요.');
       return;
@@ -65,7 +89,13 @@ function Editor({ initial, cohortNumber }: { initial: HomeWorkspace; cohortNumbe
         ...(action === 'save' ? { input: valid.data } : {}),
       });
       setWorkspace(saved);
-      setInput(saved.input);
+      setInput({
+        ...saved.input,
+        faqs: saved.input.faqs.map((row, index) => ({
+          ...row,
+          editorId: input.faqs[index]?.editorId ?? nextFaqId.current++,
+        })),
+      });
       setDirty(false);
       setNotice(action === 'save' ? '홈 초안을 저장했습니다.' : '홈에 게시했습니다.');
     } catch (error) {
@@ -75,11 +105,21 @@ function Editor({ initial, cohortNumber }: { initial: HomeWorkspace; cohortNumbe
     }
   }
 
+  const status = busy
+    ? editorStatuses.busy
+    : dirty
+      ? editorStatuses.dirty
+      : workspace.revisionId === workspace.publishedId
+        ? editorStatuses.published
+        : workspace.publishedId != null
+          ? editorStatuses.changedDraft
+          : editorStatuses.draft;
+
   return (
     <section>
       <div className={styles.pageHeading}>
         <div>
-          <h1>홈 관리</h1>
+          <h1>홈 화면 관리</h1>
           <p>네 섹션을 편집하고, 저장한 초안을 미리 본 뒤 홈에 게시하세요.</p>
         </div>
         <Link
@@ -98,18 +138,16 @@ function Editor({ initial, cohortNumber }: { initial: HomeWorkspace; cohortNumbe
             </button>
           ))}
         </div>
-        {error && (
-          <p role="alert" className={styles.error}>
-            {error}
-          </p>
-        )}
-        {notice && (
-          <p role="status" className={styles.status}>
-            {notice}
-          </p>
-        )}
         <fieldset className={styles.editorBody} disabled={busy}>
-          {tab === 'faqs' && <FaqEditor rows={input.faqs} onChange={(faqs) => change({ faqs })} />}
+          {tab === 'faqs' && (
+            <FaqEditor
+              rows={input.faqs}
+              expanded={expandedFaqs}
+              onToggle={toggleFaq}
+              onAdd={addFaq}
+              onChange={(faqs) => change({ faqs })}
+            />
+          )}
           {tab === 'sponsors' && (
             <SponsorEditor sponsors={input.sponsors} sponsorInfo={input.sponsorInfo} onChange={change} />
           )}
@@ -122,30 +160,24 @@ function Editor({ initial, cohortNumber }: { initial: HomeWorkspace; cohortNumbe
           )}
           {tab === 'stats' && <Statistics rows={input.stats} onChange={(stats) => change({ stats })} />}
         </fieldset>
-        <footer className={styles.editorFooter}>
-          <span className={styles.muted}>
-            {dirty
-              ? '저장하지 않은 변경 사항'
-              : workspace.revisionId !== workspace.publishedId
-                ? '게시 대기 중인 초안'
-                : '현재 게시본'}
-          </span>
-          <div className={styles.buttons}>
-            <button type="button" disabled={busy || !dirty} onClick={() => void submit('save')}>
-              초안 저장
-            </button>
-            <button
-              type="button"
-              className={styles.primary}
-              disabled={busy || dirty || workspace.publishedId === workspace.revisionId}
-              onClick={() => {
-                if (window.confirm('저장한 홈 초안을 게시할까요?')) void submit('publish');
-              }}
-            >
-              홈 게시
-            </button>
-          </div>
-        </footer>
+        <EditorActionBar
+          status={status}
+          feedback={error ? { message: error, error: true } : notice ? { message: notice } : undefined}
+        >
+          <button type="button" disabled={busy || !dirty} onClick={() => void submit('save')}>
+            초안 저장
+          </button>
+          <button
+            type="button"
+            className={styles.primary}
+            disabled={busy || dirty || workspace.publishedId === workspace.revisionId}
+            onClick={() => {
+              if (window.confirm('저장한 홈 초안을 게시할까요?')) void submit('publish');
+            }}
+          >
+            홈 게시
+          </button>
+        </EditorActionBar>
       </div>
     </section>
   );

@@ -165,19 +165,13 @@
 
 .editor .deliveryActions {
   margin-top: 0;
-  padding: 0.65rem 1rem;
+  padding: 0.65rem 1rem calc(0.65rem + env(safe-area-inset-bottom));
   border-radius: 0 0 var(--radius) var(--radius);
   box-shadow: 0 -3px 14px #18223a0c;
-
-  [role='alert'] {
-    flex-basis: 100%;
-    margin: 0 !important;
-  }
 }
 
 .deliveryModes,
-.actions,
-.actionButtons {
+.actions {
   display: flex;
   flex-wrap: wrap;
   align-items: center;

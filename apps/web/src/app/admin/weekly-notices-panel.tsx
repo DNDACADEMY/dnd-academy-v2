@@ -13,6 +13,7 @@ import {
 } from '@/lib/cms/weekly-slack-notices-contract';
 
 import { adminHref } from './admin-route';
+import { EditorActionBar, editorStatuses } from './editor-action-bar';
 import SlackChannelPicker from './slack-channel-picker';
 import { useUnsavedChanges } from './use-unsaved-changes';
 import { weeklyNoticeStatus } from './weekly-notice-status';
@@ -244,37 +245,45 @@ function NoticeEditor({
             </div>
           </section>
         </div>
-        <footer className={`${styles.editorFooter} ${editorStyles.deliveryActions}`}>
+        <EditorActionBar
+          className={editorStyles.deliveryActions}
+          status={
+            editable
+              ? busy
+                ? editorStatuses.busy
+                : unsaved
+                  ? editorStatuses.dirty
+                  : notice
+                    ? { label: '발송 대기 중인 초안', tone: 'warning' }
+                    : editorStatuses.fresh
+              : undefined
+          }
+          extraStatus={
+            editable && !valid ? <p className={editorStyles.hint}>제목, 본문, 발송 채널을 입력해 주세요.</p> : undefined
+          }
+          feedback={
+            error ? { message: error, error: true } : saved && !dirty ? { message: '초안을 저장했습니다.' } : undefined
+          }
+        >
           {editable ? (
             <>
-              <p className={editorStyles.hint} role="status">
-                {!valid
-                  ? '제목, 본문, 발송 채널을 입력해 주세요.'
-                  : dirty
-                    ? '초안을 저장하면 발송할 수 있습니다.'
-                    : saved
-                      ? '초안을 저장했습니다.'
-                      : '저장된 공지를 발송할 수 있습니다.'}
-              </p>
-              <div className={editorStyles.actionButtons}>
-                <button type="submit" disabled={busy || !dirty || !valid}>
-                  {pendingAction === 'save' ? '저장 중…' : '초안 저장'}
-                </button>
-                <button
-                  type="button"
-                  className={styles.primary}
-                  disabled={!ready || (delivery === 'schedule' && !scheduledLocal)}
-                  onClick={publish}
-                >
-                  {pendingAction === 'send' || pendingAction === 'schedule'
-                    ? '처리 중…'
-                    : delivery === 'schedule'
-                      ? '발송 예약'
-                      : notice?.state === 'failed'
-                        ? 'Slack 다시 발송'
-                        : 'Slack에 발송'}
-                </button>
-              </div>
+              <button type="submit" disabled={busy || !dirty || !valid}>
+                {pendingAction === 'save' ? '저장 중…' : '초안 저장'}
+              </button>
+              <button
+                type="button"
+                className={styles.primary}
+                disabled={!ready || (delivery === 'schedule' && !scheduledLocal)}
+                onClick={publish}
+              >
+                {pendingAction === 'send' || pendingAction === 'schedule'
+                  ? '처리 중…'
+                  : delivery === 'schedule'
+                    ? '발송 예약'
+                    : notice?.state === 'failed'
+                      ? 'Slack 다시 발송'
+                      : 'Slack에 발송'}
+              </button>
             </>
           ) : (
             <div className={editorStyles.actions}>
@@ -309,12 +318,7 @@ function NoticeEditor({
               )}
             </div>
           )}
-          {error && (
-            <p role="alert" className={styles.error}>
-              {error}
-            </p>
-          )}
-        </footer>
+        </EditorActionBar>
       </form>
     </article>
   );

@@ -12,6 +12,7 @@ import { adminHref } from './admin-route';
 import { readDraft } from './content-editor-draft';
 import { OrganizerFields, ProjectFields, ReviewFields } from './content-editor-fields';
 import { contentNames, Publication } from './content-panel-labels';
+import { EditorActionBar, editorStatuses } from './editor-action-bar';
 import LinkFields from './link-fields';
 import type { MediaSelection } from './media-fields';
 import SkillTagPicker from './skill-tag-picker';
@@ -114,6 +115,20 @@ export default function ContentEditor({
     void mutate('save', input);
   }
 
+  const status = busy
+    ? editorStatuses.busy
+    : dirty
+      ? editorStatuses.dirty
+      : !initial
+        ? editorStatuses.fresh
+        : initial.state === 'draft'
+          ? initial.liveRevisionId != null
+            ? editorStatuses.changedDraft
+            : editorStatuses.draft
+          : initial.state === 'published'
+            ? editorStatuses.published
+            : editorStatuses.hidden;
+
   return (
     <section className={`${styles.card} ${styles.editorCard}`}>
       <div className={styles.editorHeading}>
@@ -171,70 +186,59 @@ export default function ContentEditor({
           </button>
         )}
       </div>
-      {message && (
-        <p role={failed ? 'alert' : 'status'} className={failed ? styles.error : styles.status}>
-          {message}
-        </p>
-      )}
-      {kind !== 'review' && tab === 'media' && (
-        <MediaFields
-          kind={kind}
-          selection={media}
-          disabled={busy}
-          onChange={(selection) => {
-            setMediaEdit(selection);
-            setDirty(true);
-          }}
-        />
-      )}
-      <form
-        className={styles.editorBody}
-        ref={formRef}
-        method="post"
-        noValidate
-        onSubmit={editorSubmit}
-        onChange={() => setDirty(true)}
-        key={initial?.revisionId ?? 'new'}
-      >
-        <fieldset disabled={busy} className={styles.editor}>
-          <div className={styles.fields} hidden={tab !== 'basic'}>
-            <label>
-              이름 <input name="name" required maxLength={160} defaultValue={initial?.name} />
-            </label>
-            {kind === 'project' && (
-              <ProjectFields initial={initial} defaultCohort={initial ? undefined : cohortNumber} />
-            )}
-            {kind === 'organizer' && <OrganizerFields initial={initial} />}
-            {kind === 'review' && (
-              <ReviewFields
-                initial={initial}
-                defaultCohort={initial ? undefined : cohortNumber}
-                projectId={projectId}
-                onProjectChange={(id) => {
-                  setProjectEdit(id);
-                  setDirty(true);
-                }}
-              />
-            )}
-            {kind !== 'review' && <SkillTagPicker initial={initial?.skills ?? []} onChange={() => setDirty(true)} />}
-          </div>
-          <div className={styles.fields} hidden={tab !== 'links'}>
-            <LinkFields kind={kind} initial={initial?.links ?? []} onEdit={() => setDirty(true)} />
-          </div>
-        </fieldset>
-      </form>
-      <footer className={styles.editorFooter}>
-        <div className={styles.editorSaveState}>
-          <span className={styles.muted}>
-            {busy
-              ? '처리 중…'
-              : dirty
-                ? '저장하지 않은 변경 사항'
-                : initial?.state === 'draft'
-                  ? '게시할 준비가 된 초안'
-                  : ''}
-          </span>
-          {initial?.liveRevisionId != null && (
+      <div className={styles.editorBody}>
+        {kind !== 'review' && tab === 'media' && (
+          <MediaFields
+            kind={kind}
+            selection={media}
+            disabled={busy}
+            onChange={(selection) => {
+              setMediaEdit(selection);
+              setDirty(true);
+            }}
+          />
+        )}
+        <form
+          ref={formRef}
+          method="post"
+          noValidate
+          onSubmit={editorSubmit}
+          onChange={() => setDirty(true)}
+          key={initial?.revisionId ?? 'new'}
+        >
+          <fieldset disabled={busy} className={styles.editor}>
+            <div className={styles.fields} hidden={tab !== 'basic'}>
+              <label>
+                이름 <input name="name" required maxLength={160} defaultValue={initial?.name} />
+              </label>
+              {kind === 'project' && (
+                <ProjectFields initial={initial} defaultCohort={initial ? undefined : cohortNumber} />
+              )}
+              {kind === 'organizer' && <OrganizerFields initial={initial} />}
+              {kind === 'review' && (
+                <ReviewFields
+                  initial={initial}
+                  defaultCohort={initial ? undefined : cohortNumber}
+                  projectId={projectId}
+                  onProjectChange={(id) => {
+                    setProjectEdit(id);
+                    setDirty(true);
+                  }}
+                />
+              )}
+              {kind !== 'review' && <SkillTagPicker initial={initial?.skills ?? []} onChange={() => setDirty(true)} />}
+            </div>
+            <div className={styles.fields} hidden={tab !== 'links'}>
+              <LinkFields kind={kind} initial={initial?.links ?? []} onEdit={() => setDirty(true)} />
+            </div>
+          </fieldset>
+        </form>
+      </div>
+      <EditorActionBar
+        status={status}
+        feedback={message ? { message, error: failed } : undefined}
+        extraStatus={
+          initial?.liveRevisionId != null ? (
             <a
               className={styles.inlineLink}
               href={kind === 'review' ? '/reviews' : `/${kind}s/${initial.id}`}
@@ -243,61 +247,60 @@ export default function ContentEditor({
             >
               {kind === 'review' ? '공개 후기 보기' : '공개 상세 보기'} ↗
             </a>
-          )}
-        </div>
-        <div className={styles.buttons}>
-          {initial?.liveRevisionId != null && (
-            <button
-              type="button"
-              className={styles.danger}
-              disabled={busy || dirty}
-              onClick={() => {
-                if (window.confirm('현재 게시본의 공개를 중단할까요?')) void mutate('unpublish');
-              }}
-            >
-              공개 중단
-            </button>
-          )}
-          {kind === 'organizer' && initial && (
-            <button
-              type="button"
-              className={styles.danger}
-              disabled={busy || dirty}
-              onClick={() => {
-                if (
-                  window.confirm(
-                    `'${initial.name}' 프로필을 삭제할까요? 공개 페이지와 관리자 목록에서 제거되고 기존 수정 링크는 사용할 수 없게 됩니다.`,
-                  )
-                ) {
-                  void mutate('delete');
-                }
-              }}
-            >
-              프로필 삭제
-            </button>
-          )}
+          ) : undefined
+        }
+      >
+        {initial?.liveRevisionId != null && (
           <button
             type="button"
-            className={initial?.state === 'draft' && !dirty ? undefined : styles.primary}
-            disabled={busy}
-            onClick={() => formRef.current?.requestSubmit()}
+            className={styles.danger}
+            disabled={busy || dirty}
+            onClick={() => {
+              if (window.confirm('현재 게시본의 공개를 중단할까요?')) void mutate('unpublish');
+            }}
           >
-            초안 저장
+            공개 중단
           </button>
-          {initial?.state === 'draft' && (
-            <button
-              type="button"
-              className={!dirty ? styles.primary : undefined}
-              disabled={busy || dirty}
-              onClick={() => {
-                if (window.confirm('저장한 초안을 공개할까요?')) void mutate('publish');
-              }}
-            >
-              저장한 초안 게시
-            </button>
-          )}
-        </div>
-      </footer>
+        )}
+        {kind === 'organizer' && initial && (
+          <button
+            type="button"
+            className={styles.danger}
+            disabled={busy || dirty}
+            onClick={() => {
+              if (
+                window.confirm(
+                  `'${initial.name}' 프로필을 삭제할까요? 공개 페이지와 관리자 목록에서 제거되고 기존 수정 링크는 사용할 수 없게 됩니다.`,
+                )
+              ) {
+                void mutate('delete');
+              }
+            }}
+          >
+            프로필 삭제
+          </button>
+        )}
+        <button
+          type="button"
+          className={initial?.state === 'draft' && !dirty ? undefined : styles.primary}
+          disabled={busy}
+          onClick={() => formRef.current?.requestSubmit()}
+        >
+          초안 저장
+        </button>
+        {initial?.state === 'draft' && (
+          <button
+            type="button"
+            className={!dirty ? styles.primary : undefined}
+            disabled={busy || dirty}
+            onClick={() => {
+              if (window.confirm('저장한 초안을 공개할까요?')) void mutate('publish');
+            }}
+          >
+            저장한 초안 게시
+          </button>
+        )}
+      </EditorActionBar>
       {preview && <ContentPreview input={preview} kind={kind} id={initial?.id} onClose={() => setPreview(undefined)} />}
     </section>
   );

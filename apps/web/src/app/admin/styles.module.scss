@@ -803,6 +803,10 @@
   gap: 0.6rem;
 }
 .editorFooter {
+  position: sticky;
+  bottom: 0;
+  z-index: 1;
+  background: var(--paper);
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -811,6 +815,22 @@
   border-top: 1px solid var(--line);
   margin-top: 1.15rem;
   padding-top: 0.9rem;
+  padding-bottom: calc(0.7rem + env(safe-area-inset-bottom));
+
+  .buttons {
+    justify-content: flex-end;
+  }
+}
+.editorFooter .editorFeedback {
+  flex-basis: 100%;
+  margin-bottom: 0 !important;
+}
+.admin .editorBody {
+  padding-block-end: var(--editor-footer-clearance);
+
+  :focus {
+    scroll-margin-block-end: var(--editor-footer-clearance);
+  }
 }
 .inlineLink {
   color: var(--blue);
@@ -1098,24 +1118,6 @@
   }
 }
 
-@media (min-width: 701px) {
-  .admin .editorBody {
-    padding-block-end: var(--editor-footer-clearance);
-
-    :focus {
-      scroll-margin-block-end: var(--editor-footer-clearance);
-    }
-  }
-
-  .editorFooter {
-    position: sticky;
-    bottom: 0;
-    z-index: 1;
-    background: var(--paper);
-    padding-bottom: 0.7rem;
-  }
-}
-
 .linkStatus {
   display: inline-block;
   width: 12px;
@@ -1349,6 +1351,53 @@
   overscroll-behavior: contain;
 }
 
+.faqRow {
+  min-width: 0;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+.faqSummary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.55rem;
+}
+.admin .faqToggle {
+  flex: 1 1 14rem;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 0.6rem;
+  white-space: normal;
+  text-align: start;
+
+  &::before {
+    content: '';
+    width: 0.5rem;
+    height: 0.5rem;
+    flex: none;
+    border: solid currentColor;
+    border-width: 0 1.5px 1.5px 0;
+    transform: rotate(-45deg);
+  }
+
+  &[aria-expanded='true']::before {
+    transform: rotate(45deg);
+  }
+}
+.faqQuestion {
+  flex: 1;
+  overflow-wrap: anywhere;
+}
+.faqFields:not([hidden]) {
+  display: grid;
+  gap: 0.65rem;
+  padding: 0.75rem;
+  border-top: 1px solid var(--line);
+}
+
 .homeFields {
   display: grid;
   gap: 0.9rem;
@@ -1462,16 +1511,11 @@
   margin-top: 0;
 }
 
-.editorFooter {
-  z-index: 1;
-  background: var(--paper);
-
-  .buttons {
-    justify-content: flex-end;
-  }
-}
-
 @media (max-width: 700px) {
+  .admin {
+    --editor-footer-clearance: 10rem;
+  }
+
   .editorFooter .buttons {
     justify-content: flex-start;
   }

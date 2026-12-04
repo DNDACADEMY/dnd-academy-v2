@@ -3,6 +3,7 @@ import { useState } from 'react';
 import type { AdmissionsEventSelection, AdmissionsMutation, AdmissionsState } from '@/lib/cms/admissions-contract';
 
 import { readAdmissionEvent } from './admissions-api';
+import { EditorActionBar, editorStatuses } from './editor-action-bar';
 import type { AdmissionsRequests } from './use-admissions-requests';
 import { confirmAdminNavigation, useUnsavedChanges } from './use-unsaved-changes';
 
@@ -90,7 +91,7 @@ export function AdmissionsSchedule({
             });
           }}
         >
-          <fieldset disabled={savingDisabled} className={styles.fields}>
+          <fieldset disabled={savingDisabled} className={`${styles.fields} ${styles.editorBody}`}>
             <div className={styles.grid}>
               <label>
                 이벤트 ID{' '}
@@ -121,10 +122,22 @@ export function AdmissionsSchedule({
               이벤트로 표시
             </label>
             <p className={styles.muted}>일정을 저장하면 공개 준비 상태를 다시 확정해야 합니다.</p>
-            <div className={styles.buttons}>
-              <button className={styles.primary}>일정 저장</button>
-            </div>
           </fieldset>
+          <EditorActionBar
+            status={
+              requests.busy
+                ? editorStatuses.busy
+                : dirtyForm === formKey
+                  ? editorStatuses.dirty
+                  : schedule
+                    ? { label: '저장된 발표 일정', tone: 'neutral' }
+                    : { label: '일정 미등록', tone: 'neutral' }
+            }
+          >
+            <button type="submit" className={styles.primary} disabled={savingDisabled}>
+              일정 저장
+            </button>
+          </EditorActionBar>
         </form>
       </section>
       {schedule && (

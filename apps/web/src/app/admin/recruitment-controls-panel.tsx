@@ -10,6 +10,7 @@ import {
 } from '@/lib/cms/recruitment-contract';
 
 import { adminRequest } from './admin-request';
+import { EditorActionBar, editorStatuses } from './editor-action-bar';
 import { useUnsavedChanges } from './use-unsaved-changes';
 
 import styles from './styles.module.scss';
@@ -108,11 +109,6 @@ export function RecruitmentControlsPanel({
               : '이 기수의 모집 설정을 미리 저장할 수 있습니다.'}
           </p>
         </div>
-        {!active && (
-          <button type="button" onClick={activate} disabled={busy || dirty || !saved}>
-            이 기수를 모집에 사용
-          </button>
-        )}
       </div>
       <form
         key={saved?.version ?? 'new'}
@@ -123,7 +119,7 @@ export function RecruitmentControlsPanel({
           setError('');
         }}
       >
-        <fieldset className={styles.homeFields} disabled={busy}>
+        <fieldset className={`${styles.homeFields} ${styles.editorBody}`} disabled={busy}>
           <section className={styles.mediaSlot} aria-label="지원하기 설정">
             <h3>지원하기</h3>
             <label>
@@ -203,22 +199,28 @@ export function RecruitmentControlsPanel({
               자동 노출은 표시 기수의 현재 발표가 열렸을 때 적용됩니다. 링크 노출과 실제 결과 공개는 각각 관리합니다.
             </p>
           </section>
-          <div className={styles.buttons}>
-            <button type="submit" className={styles.primary} disabled={!dirty && !!saved}>
-              모집 설정 저장
-            </button>
-          </div>
-          {error && (
-            <p role="alert" className={styles.error}>
-              {error}
-            </p>
-          )}
-          {notice && (
-            <p role="status" className={styles.status}>
-              {notice}
-            </p>
-          )}
         </fieldset>
+        <EditorActionBar
+          status={
+            busy
+              ? editorStatuses.busy
+              : dirty
+                ? editorStatuses.dirty
+                : active
+                  ? { label: '홈페이지 모집 기수', tone: 'success' }
+                  : { label: saved ? '저장된 모집 설정' : '모집 설정 미등록', tone: 'neutral' }
+          }
+          feedback={error ? { message: error, error: true } : notice ? { message: notice } : undefined}
+        >
+          {!active && (
+            <button type="button" onClick={activate} disabled={busy || dirty || !saved}>
+              이 기수를 모집에 사용
+            </button>
+          )}
+          <button type="submit" className={styles.primary} disabled={busy || (!dirty && !!saved)}>
+            모집 설정 저장
+          </button>
+        </EditorActionBar>
       </form>
     </section>
   );
