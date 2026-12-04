@@ -20,6 +20,7 @@ import adminStyles from './styles.module.scss';
 const hourMs = 60 * 60 * 1000;
 const refreshOffsetMs = 60 * 1000;
 const number = new Intl.NumberFormat('ko-KR');
+const percent = new Intl.NumberFormat('ko-KR', { style: 'percent', maximumFractionDigits: 1 });
 const time = new Intl.DateTimeFormat('ko-KR', {
   timeZone: 'Asia/Seoul',
   dateStyle: 'short',
@@ -115,24 +116,41 @@ function Counts({ ordinal }: { ordinal: number }) {
           {error}
         </p>
       )}
-      <dl className={styles.tracks} aria-busy={busy}>
+      <dl className={styles.tracks} aria-label="직군별 접수" aria-busy={busy}>
         {tracks.map(([track, label]) => {
           const result = data?.tracks[track];
           return (
             <div key={track}>
               <dt>{label}</dt>
-              <dd>{typeof result === 'object' ? number.format(result.count) + '건' : '—'}</dd>
-              <small>
-                {typeof result === 'object' ? (
-                  <time dateTime={result.readAt}>{time.format(new Date(result.readAt))} 확인</time>
-                ) : result === 'unconfigured' ? (
-                  '저장된 집계 없음'
-                ) : result === 'unavailable' ? (
-                  '이번 집계 누락'
-                ) : (
-                  '집계 대기'
+              <dd>
+                <span className={styles.trackCount}>
+                  <span>{typeof result === 'object' ? number.format(result.count) + '건' : '—'}</span>
+                  {typeof result === 'object' && total !== null && (
+                    <span className={styles.trackPercent}>
+                      {percent.format(total === 0 ? 0 : result.count / total)}
+                    </span>
+                  )}
+                </span>
+                {typeof result === 'object' && total !== null && (
+                  <progress
+                    className={styles.trackProgress}
+                    aria-hidden="true"
+                    max={Math.max(1, total)}
+                    value={result.count}
+                  />
                 )}
-              </small>
+                <small>
+                  {typeof result === 'object' ? (
+                    <time dateTime={result.readAt}>{time.format(new Date(result.readAt))} 확인</time>
+                  ) : result === 'unconfigured' ? (
+                    '저장된 집계 없음'
+                  ) : result === 'unavailable' ? (
+                    '이번 집계 누락'
+                  ) : (
+                    '집계 대기'
+                  )}
+                </small>
+              </dd>
             </div>
           );
         })}

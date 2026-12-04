@@ -4,8 +4,11 @@ import { useRouter } from 'next/navigation';
 import { AdminCohortSwitcher, NormalizeAdminUrl } from './admin-cohort-switcher';
 import { useUnsavedChanges } from './use-unsaved-changes';
 
-const push = vi.hoisted(() => vi.fn<ReturnType<typeof useRouter>['push']>());
-vi.mock('next/navigation', () => ({ useRouter: () => ({ push }) }));
+const { push, replace } = vi.hoisted(() => ({
+  push: vi.fn<ReturnType<typeof useRouter>['push']>(),
+  replace: vi.fn<ReturnType<typeof useRouter>['replace']>(),
+}));
+vi.mock('next/navigation', () => ({ useRouter: () => ({ push, replace }) }));
 
 it('switches only the URL and respects an unsaved editor', () => {
   const active = { id: 42, ordinal: 16 };
@@ -38,6 +41,8 @@ it('switches only the URL and respects an unsaved editor', () => {
 it('keeps the original fragment when replacing a legacy bookmark', () => {
   window.history.replaceState(null, '', '/admin?section=cohorts&cohort=42#announcements');
   render(<NormalizeAdminUrl href="/admin?section=cohorts&cohortNumber=16" />);
-  expect(window.location.search + window.location.hash).toBe('?section=cohorts&cohortNumber=16#announcements');
+  expect(replace).toHaveBeenCalledExactlyOnceWith(
+    '/admin?section=cohorts&tab=announcements&cohortNumber=16#announcements',
+  );
   window.history.replaceState(null, '', '/');
 });

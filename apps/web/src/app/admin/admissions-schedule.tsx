@@ -1,7 +1,10 @@
+import { useState } from 'react';
+
 import type { AdmissionsEventSelection, AdmissionsMutation, AdmissionsState } from '@/lib/cms/admissions-contract';
 
 import { readAdmissionEvent } from './admissions-api';
 import type { AdmissionsRequests } from './use-admissions-requests';
+import { confirmAdminNavigation, useUnsavedChanges } from './use-unsaved-changes';
 
 import styles from './styles.module.scss';
 
@@ -32,11 +35,15 @@ export function AdmissionsSchedule({
   const eventId = selectedEvent?.id ?? 0;
   const schedule = editingNewEvent ? undefined : selectedEvent;
   const savingDisabled = requests.disabled;
+  const formKey = schedule ? JSON.stringify(schedule) : 'new';
+  const [dirtyForm, setDirtyForm] = useState<string>();
+  useUnsavedChanges(dirtyForm === formKey);
 
-  function saveSchedule(request: Extract<AdmissionsMutation, { action: 'event' | 'ready' | 'close' }>) {
-    return requests.save(request, async ({ id }) => {
+  async function saveSchedule(request: Extract<AdmissionsMutation, { action: 'event' | 'ready' | 'close' }>) {
+    const saved = await requests.save(request, async ({ id }) => {
       if (typeof id === 'number') onEventChange(await readAdmissionEvent(id));
     });
+    if (saved && request.action === 'event') setDirtyForm(undefined);
   }
 
   return (
@@ -48,7 +55,16 @@ export function AdmissionsSchedule({
             <p>모든 시각은 한국 표준시(KST)입니다.</p>
           </div>
           {selectedEvent && (
-            <button type="button" disabled={savingDisabled} onClick={() => setEditingNewEvent(!editingNewEvent)}>
+            <button
+              type="button"
+              disabled={savingDisabled}
+              onClick={() => {
+                if (confirmAdminNavigation()) {
+                  setDirtyForm(undefined);
+                  setEditingNewEvent(!editingNewEvent);
+                }
+              }}
+            >
               {editingNewEvent ? '기존 일정으로' : '＋ 새 일정'}
             </button>
           )}
@@ -56,7 +72,8 @@ export function AdmissionsSchedule({
         <form
           method="post"
           className={styles.form}
-          key={schedule ? JSON.stringify(schedule) : 'new'}
+          key={formKey}
+          onChange={() => setDirtyForm(formKey)}
           onSubmit={(event) => {
             event.preventDefault();
             const data = new FormData(event.currentTarget);

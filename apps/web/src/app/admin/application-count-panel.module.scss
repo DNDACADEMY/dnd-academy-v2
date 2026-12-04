@@ -40,6 +40,23 @@
   }
 }
 
+.trackCount {
+  display: flex;
+  gap: 0.5rem;
+  align-items: baseline;
+  justify-content: space-between;
+}
+.trackPercent {
+  color: var(--blue);
+  font-size: 0.86rem;
+}
+.trackProgress {
+  display: block;
+  height: 0.42rem;
+  margin-block: 0.45rem;
+  accent-color: var(--blue);
+}
+
 .breakdown {
   display: flex;
   flex-wrap: wrap;

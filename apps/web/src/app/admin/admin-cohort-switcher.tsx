@@ -3,7 +3,7 @@
 import { useRouter } from 'next/navigation';
 import { useEffect } from 'react';
 
-import type { AdminCohort, AdminHref } from './admin-route';
+import { adminHref, adminQueryParams, type AdminCohort, type AdminHref } from './admin-route';
 import { confirmAdminNavigation } from './use-unsaved-changes';
 
 import styles from './styles.module.scss';
@@ -45,11 +45,21 @@ export function AdminCohortSwitcher({
 }
 
 export function NormalizeAdminUrl({ href }: { href: AdminHref }) {
+  const router = useRouter();
   useEffect(() => {
     const { pathname, search, hash } = window.location;
     const next = href.includes('#') ? href : href + hash;
+    if (hash === '#announcements') {
+      const params = new URL(next, window.location.origin).searchParams;
+      if (params.get('section') === 'cohorts' && !params.has('tab') && !params.has('modal')) {
+        router.replace(
+          adminHref({ ...adminQueryParams(Object.fromEntries(params)), tab: 'announcements' }, '#announcements'),
+        );
+        return;
+      }
+    }
     if (pathname + search + hash !== next) window.history.replaceState(null, '', next);
     if (next.endsWith('#announcements')) document.getElementById('announcements')?.scrollIntoView();
-  }, [href]);
+  }, [href, router]);
   return null;
 }

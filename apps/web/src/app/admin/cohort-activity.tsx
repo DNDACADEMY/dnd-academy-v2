@@ -1,6 +1,7 @@
 'use client';
 
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 
 import type { WeeklyPeriod } from '@/lib/cms/weekly-slack-notices-contract';
@@ -21,6 +22,7 @@ export function CohortActivity({
   initial: WeeklyPeriod[];
   editable: boolean;
 }) {
+  const router = useRouter();
   const [periods, setPeriods] = useState(initial);
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -38,6 +40,7 @@ export function CohortActivity({
       if (!response.ok) throw new Error(result.message ?? '활동 기간을 저장하지 못했습니다.');
       setPeriods(result.periods);
       setSaved(true);
+      router.refresh();
     } finally {
       setBusy(false);
     }

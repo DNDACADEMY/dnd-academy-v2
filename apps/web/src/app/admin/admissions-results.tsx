@@ -1,26 +1,24 @@
-import Link from 'next/link';
 import { useState } from 'react';
 
 import { type AdmissionsState, statuses } from '@/lib/cms/admissions-contract';
 
-import { adminHref } from './admin-route';
 import { findAdmissionResult, readAdmissionResult } from './admissions-api';
 import { AdmissionIdentityFields, positionLabels } from './admissions-fields';
 import { parseResultCsv } from './parse-result-csv';
 import type { AdmissionsRequests } from './use-admissions-requests';
+import { useUnsavedChanges } from './use-unsaved-changes';
 
 import styles from './styles.module.scss';
 
+const sampleCsv = '\uFEFFname,email,status\r\n테스트,test@example.com,PASSED\r\n';
 const statusLabels = { NONE: '미정', PASSED: '합격', FAILED: '불합격', WAITLISTED: '예비 합격' };
 
 export function AdmissionsResults({
   selectedEvent,
-  cohortNumber,
   requests,
   resetVersion,
 }: {
   selectedEvent?: AdmissionsState['events'][number];
-  cohortNumber?: number;
   requests: AdmissionsRequests;
   resetVersion: number;
 }) {
@@ -30,6 +28,9 @@ export function AdmissionsResults({
   });
   const match = selection.resetVersion === resetVersion ? selection.match : undefined;
   const savingDisabled = requests.disabled;
+  const [resultDraft, setResultDraft] = useState<number>();
+  const [csvDraft, setCsvDraft] = useState<number>();
+  useUnsavedChanges((Boolean(match) && resultDraft === resetVersion) || csvDraft === resetVersion);
 
   function setMatch(match: AdmissionsState['match'] | undefined) {
     setSelection({ resetVersion, match });
@@ -47,25 +48,34 @@ export function AdmissionsResults({
         <form
           method="post"
           className={styles.form}
-          onSubmit={(event) => {
+          onSubmit={async (event) => {
             const button = (event.nativeEvent as SubmitEvent).submitter as HTMLButtonElement | null;
             event.preventDefault();
             const data = new FormData(event.currentTarget);
             const identity = { name: String(data.get('name')), email: String(data.get('email')) };
             if (button?.value === 'save') {
               const status = statuses.find((value) => value === data.get('status'));
-              if (status)
-                void requests.save(
+              if (
+                status &&
+                (await requests.save(
                   { action: 'results', eventId, rows: [{ ...identity, status }] },
                   refreshSelectedResult,
-                );
+                ))
+              )
+                setResultDraft(undefined);
             } else {
               void requests.run(async () => setMatch(await findAdmissionResult(eventId, identity)));
             }
           }}
         >
           <fieldset className={styles.fields} disabled={savingDisabled}>
-            <div className={styles.grid} onChange={() => setMatch(undefined)}>
+            <div
+              className={styles.grid}
+              onChange={() => {
+                setMatch(undefined);
+                setResultDraft(undefined);
+              }}
+            >
               <AdmissionIdentityFields />
             </div>
             <div className={styles.buttons}>
@@ -86,7 +96,14 @@ export function AdmissionsResults({
                 </div>
                 <label>
                   새 결과{' '}
-                  <select name="status" key={`${match.id}:${match.status}`} defaultValue={match.status ?? 'NONE'}>
+                  <select
+                    name="status"
+                    key={`${match.id}:${match.status}`}
+                    defaultValue={match.status ?? 'NONE'}
+                    onChange={(event) =>
+                      setResultDraft(event.target.value === (match.status ?? 'NONE') ? undefined : resetVersion)
+                    }
+                  >
                     {statuses.map((status) => (
                       <option key={status} value={status}>
                         {statusLabels[status]}
@@ -108,6 +125,7 @@ export function AdmissionsResults({
           <p>선택한 발표 이벤트에 적용됩니다. 파일은 최대 1 MiB, 1,000행까지 올릴 수 있습니다.</p>
         </div>
         <form
+          key={resetVersion}
           method="post"
           className={styles.form}
           onSubmit={async (event) => {
@@ -121,16 +139,33 @@ export function AdmissionsResults({
               if (window.confirm(`${selectedEvent.name}에 결과 ${rows.length}건을 반영할까요?`))
                 return { action: 'results', eventId, rows };
             }, refreshSelectedResult);
-            if (saved) form.reset();
+            if (saved) {
+              form.reset();
+              setCsvDraft(undefined);
+            }
           }}
         >
           <fieldset disabled={savingDisabled} className={styles.fields}>
             <label>
-              결과 CSV <input type="file" name="csv" accept=".csv,text/csv" required />
+              결과 CSV{' '}
+              <input
+                type="file"
+                name="csv"
+                accept=".csv,text/csv"
+                required
+                onChange={(event) => setCsvDraft(event.target.files?.length ? resetVersion : undefined)}
+              />
             </label>
-            <p className={styles.muted}>
-              <code>name,email,status</code>
-            </p>
+            <div className={styles.buttons}>
+              <a
+                className={styles.secondary}
+                download="admission-results-sample.csv"
+                href={`data:text/csv;charset=utf-8,${encodeURIComponent(sampleCsv)}`}
+              >
+                샘플 CSV 다운로드
+              </a>
+              <code className={styles.muted}>name,email,status</code>
+            </div>
             <div className={styles.buttons}>
               <button type="submit">일괄 결과 반영</button>
             </div>
@@ -139,11 +174,6 @@ export function AdmissionsResults({
       </section>
     </div>
   ) : (
-    <div className={styles.empty}>
-      발표 일정을 먼저 등록하세요.{' '}
-      <Link href={adminHref({ section: 'cohorts', tab: 'announcements', cohortNumber }, '#announcements')}>
-        발표 일정으로 이동
-      </Link>
-    </div>
+    <p className={styles.empty}>발표 이벤트를 선택하면 결과를 조회하고 반영할 수 있습니다.</p>
   );
 }

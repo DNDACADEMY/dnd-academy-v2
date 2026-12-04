@@ -78,12 +78,12 @@ export function RecruitmentControlsPanel({
       setSaved(await adminRequest<RecruitmentControls>('recruitment-controls', request));
       if (request.action === 'activate') {
         setActiveCohortId(cohortId);
-        router.refresh();
         setNotice('홈페이지와 접수 집계·Slack 모집 요약의 대상 기수를 변경했습니다.');
       } else {
         setDirty(false);
         setNotice('모집 설정을 저장했습니다.');
       }
+      router.refresh();
     } catch (error) {
       setError(error instanceof Error ? error.message : '모집 설정을 저장하지 못했습니다.');
     } finally {

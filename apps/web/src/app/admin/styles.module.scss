@@ -872,6 +872,48 @@
     margin-top: 0.25rem;
   }
 }
+.cohortScheduleSummary {
+  display: flex;
+  flex-wrap: wrap;
+  column-gap: 1.4rem;
+  row-gap: 0.6rem;
+  margin: 0;
+  padding: 0.7rem 1rem;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface-subtle);
+
+  > div {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.2rem 0.5rem;
+    align-items: center;
+  }
+
+  dt {
+    color: var(--muted);
+  }
+
+  dd {
+    margin: 0;
+    font-size: 0.9rem;
+    font-weight: 650;
+  }
+}
+.cohortRegistrationDialog {
+  width: min(calc(100% - 2rem), 25rem);
+  margin: auto;
+  padding: 1.15rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--paper);
+  color: var(--ink);
+
+  &::backdrop {
+    background: #11182780;
+  }
+}
+
 .admissionsGrid {
   display: grid;
   grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);
@@ -887,8 +929,11 @@
   gap: 0.75rem;
   margin-bottom: 1rem;
 }
+.eventCard {
+  padding-block: 0.8rem;
+}
 .eventPicker {
-  flex: 1;
+  flex: 1 1 14rem;
   max-width: 390px;
 }
 .eventStatus {

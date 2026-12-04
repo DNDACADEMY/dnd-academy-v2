@@ -1,6 +1,7 @@
 const routeKeys = [
   'section',
   'tab',
+  'modal',
   'cohortNumber',
   'cohort',
   'kind',
@@ -70,6 +71,13 @@ export function resolveAdminCohort(
   };
 }
 
+export const cohortScheduleTabs = {
+  settings: '모집 · 홈페이지 버튼',
+  announcements: '합격 발표 일정',
+  activity: '활동 주차',
+} as const;
+export type CohortScheduleTab = keyof typeof cohortScheduleTabs;
+
 export function adminRoute(query: AdminQuery, hasAdmissions: boolean, hasContent: boolean, submissions: boolean) {
   const tab = typeof query.tab === 'string' ? query.tab : undefined;
   if (query.section === undefined || query.section === 'overview')
@@ -77,7 +85,14 @@ export function adminRoute(query: AdminQuery, hasAdmissions: boolean, hasContent
   if (query.section === 'cohorts') {
     return {
       section: 'cohorts',
-      tab: tab === 'new' && hasAdmissions ? tab : tab === 'settings' ? tab : tab === 'announcements' ? tab : undefined,
+      tab:
+        tab === 'new' && hasAdmissions
+          ? tab
+          : tab === 'settings' || tab === 'announcements' || tab === 'activity'
+            ? tab
+            : query.event !== undefined
+              ? 'announcements'
+              : undefined,
     } as const;
   }
   if (query.section === 'weekly-notices') {

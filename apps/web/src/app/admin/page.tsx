@@ -2,7 +2,7 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 
 import { DNDLogo } from '@/lib/assets/logos';
-import { readAdmissions } from '@/lib/cms/admissions';
+import { readCohortEvents } from '@/lib/cms/admissions';
 import { contentWorkspace, editableContent } from '@/lib/cms/content';
 import { contentKinds } from '@/lib/cms/content-contract';
 import { editableHome } from '@/lib/cms/home';
@@ -25,6 +25,7 @@ import {
 import { AdminMobileMenu, AdminSidebar, type AdminNavGroup } from './admin-sidebar';
 import AdmissionsPanel from './admissions-panel';
 import CohortManagement from './cohort-management';
+import { CohortRegistration } from './cohort-registration';
 import ContentPanel from './content-panel';
 import HomePanel from './home-panel';
 import LoginForm from './login-form';
@@ -106,11 +107,15 @@ export default async function Admin({ searchParams }: Props) {
   const showSubmissions = route.section === 'submissions';
   const showAdmissions = route.section === 'admissions';
   const showContent = route.section === 'content';
-  const showRegistration = showCohorts && route.tab === 'new';
+  const showRegistration = showCohorts && hasAdmissions && (route.tab === 'new' || query.modal === 'new-cohort');
+  const scheduleTab = route.section === 'cohorts' && route.tab && route.tab !== 'new' ? route.tab : 'settings';
   const kind = contentKinds.find((value) => value === query.kind) ?? 'project';
   const id = adminInteger(query.id, 0, 2147483647);
   const targetId = showSubmissions ? adminInteger(query.target, 0, 2147483647) : undefined;
-  const eventId = showCohorts || (showAdmissions && route.tab === 'results') ? adminInteger(query.event) : undefined;
+  const eventId =
+    (showCohorts && scheduleTab === 'announcements') || (showAdmissions && route.tab === 'results')
+      ? adminInteger(query.event)
+      : undefined;
   const db = database();
   const [cohortsResult, recruitmentResult, targets, eventResult] = await Promise.all([
     db.from('cohorts').select('id,ordinal').order('ordinal', { ascending: false }),
@@ -150,7 +155,8 @@ export default async function Admin({ searchParams }: Props) {
   const scoped = query.cohortNumber !== undefined || query.cohort !== undefined || Boolean(related);
   const params = {
     section,
-    tab: section ? route.tab : undefined,
+    tab: route.tab === 'new' ? scheduleTab : section ? route.tab : undefined,
+    modal: showRegistration ? 'new-cohort' : undefined,
     cohortNumber: scoped ? cohortNumber : undefined,
     kind: showContent || (showSubmissions && targetId !== undefined) ? kind : undefined,
     id: showContent ? (query.id === 'new' ? 'new' : id) : undefined,
@@ -175,6 +181,7 @@ export default async function Admin({ searchParams }: Props) {
             target: undefined,
             event: undefined,
             week: undefined,
+            modal: undefined,
             kind: showContent ? kind : undefined,
           },
           showCohorts && route.tab === 'announcements' ? '#announcements' : '',
@@ -182,8 +189,8 @@ export default async function Admin({ searchParams }: Props) {
       ]),
     ),
   };
-  const [admissions, workspace, submissions, overview, pending] = await Promise.all([
-    !invalid && (showAdmissions || showRegistration) ? readAdmissions(session.id) : null,
+  const [events, workspace, submissions, overview, pending] = await Promise.all([
+    !invalid && showAdmissions && route.tab === 'results' && selected ? readCohortEvents(selected.id) : undefined,
     !invalid && showContent ? contentWorkspace(session.id, kind, id ?? null) : null,
     !invalid && showSubmissions ? submissionWorkspace(session.id, submissionView, cohortNumber ?? null) : null,
     !invalid && showOverview
@@ -267,7 +274,9 @@ export default async function Admin({ searchParams }: Props) {
             {showOverview
               ? '운영 대시보드'
               : showAdmissions
-                ? '모집 관리'
+                ? route.tab === 'results' || route.tab === 'applicants'
+                  ? '지원자 & 합격 발표'
+                  : '모집 현황 & 분석'
                 : showHome
                   ? '콘텐츠 관리 / 홈'
                   : showSubmissions
@@ -277,7 +286,7 @@ export default async function Admin({ searchParams }: Props) {
                         ? '콘텐츠 관리 / 주차 공지'
                         : 'Slack 모집 알림'
                       : showCohorts
-                        ? '기수 관리'
+                        ? '기수 · 일정 관리'
                         : `콘텐츠 관리 / ${contentLabels[kind]}`}
           </span>
           <AdminCohortSwitcher {...switcher} compact />
@@ -301,14 +310,13 @@ export default async function Admin({ searchParams }: Props) {
             </section>
           ) : overview ? (
             <OverviewPanel cohort={selected} data={overview} waiting={pending} />
-          ) : admissions ? (
+          ) : showAdmissions ? (
             <AdmissionsPanel
-              key={showRegistration ? 'registration' : `${selected?.id}:${route.tab}:${eventId}`}
-              initial={admissions}
+              key={`${selected?.id}:${route.tab}:${eventId}`}
+              events={events}
               cohort={selected}
-              initialTab={showRegistration ? 'cohorts' : route.tab}
+              initialTab={route.tab}
               initialEventId={eventId}
-              registrationOnly={showRegistration}
             />
           ) : submissions ? (
             <SubmissionsPanel
@@ -343,12 +351,23 @@ export default async function Admin({ searchParams }: Props) {
               )}
             </>
           ) : showCohorts ? (
-            <CohortManagement
-              permissions={session.permissions}
-              cohort={selected}
-              activeCohortId={active?.id ?? null}
-              eventId={eventId}
-            />
+            <>
+              <CohortManagement
+                permissions={session.permissions}
+                cohort={selected}
+                activeCohortId={active?.id ?? null}
+                eventId={eventId}
+                tab={scheduleTab}
+              />
+              {showRegistration && (
+                <CohortRegistration
+                  returnHref={adminHref(
+                    { ...params, modal: undefined },
+                    scheduleTab === 'announcements' ? '#announcements' : '',
+                  )}
+                />
+              )}
+            </>
           ) : showHome ? (
             <HomePanel initial={await editableHome(session.id)} cohortNumber={cohortNumber} />
           ) : (
