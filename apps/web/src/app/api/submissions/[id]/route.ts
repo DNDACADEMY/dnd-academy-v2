@@ -1,6 +1,7 @@
 import { cookies } from 'next/headers';
 import { z } from 'zod';
 
+import { acceptsRequestOrigin, hasJsonBody } from '@/app/api/request-guards';
 import { contentSkills } from '@/lib/cms/content';
 import { submissionRequest } from '@/lib/cms/submission-contract';
 import {
@@ -17,12 +18,7 @@ import { rpc } from '@/lib/cms/supabase';
 
 export async function POST(request: Request, context: { params: Promise<{ id: string }> }) {
   if (!submissionsEnabled()) return new Response(null, { status: 404, headers: submissionHeaders });
-  const origin = request.headers.get('origin');
-  if (
-    (origin && origin !== new URL(request.url).origin) ||
-    request.headers.get('sec-fetch-site') === 'cross-site' ||
-    !request.headers.get('content-type')?.startsWith('application/json')
-  ) {
+  if (!acceptsRequestOrigin(request) || !hasJsonBody(request)) {
     return Response.json({ message: '요청 형식을 확인해 주세요.' }, { status: 403, headers: submissionHeaders });
   }
   const id = z.uuid().safeParse((await context.params).id);

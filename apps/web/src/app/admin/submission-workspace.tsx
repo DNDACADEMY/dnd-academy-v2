@@ -39,15 +39,25 @@ export function approvalOverview({ links, jobs, teams }: SubmissionApprovalsWork
   const processingIds = new Set(
     jobs.filter(({ state }) => state === 'queued' || state === 'processing').flatMap(({ linkIds }) => linkIds),
   );
-  const processing = pending.filter(({ id }) => processingIds.has(id)).length;
-  const available = pending.filter(({ id }) => !processingIds.has(id));
-  const organizers = available.filter(({ kind }) => kind === 'organizer');
+  let processing = 0;
+  const organizers: SubmissionLink[] = [];
+  const byTeam = new Map<SubmissionLink['teamId'], SubmissionLink[]>();
+  for (const link of pending) {
+    if (processingIds.has(link.id)) {
+      processing++;
+      continue;
+    }
+    if (link.kind === 'organizer') organizers.push(link);
+    const team = byTeam.get(link.teamId);
+    if (team) team.push(link);
+    else byTeam.set(link.teamId, [link]);
+  }
   const readyTeams = teams
-    .map((owner) => {
-      const rows = available.filter(({ teamId }) => teamId === owner.id);
+    .flatMap((owner) => {
+      const rows = byTeam.get(owner.id);
+      if (!rows) return [];
       return { owner, rows, ready: owner.projectId !== null || rows.some(({ kind }) => kind === 'project') };
     })
-    .filter(({ rows }) => rows.length)
     .sort((a, b) => Number(b.ready) - Number(a.ready));
   const readyCount =
     organizers.length + readyTeams.reduce((sum, group) => sum + (group.ready ? group.rows.length : 0), 0);

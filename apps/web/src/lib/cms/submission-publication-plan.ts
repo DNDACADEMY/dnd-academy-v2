@@ -42,6 +42,10 @@ const editableValue = (
 
 const equal = (left: unknown, right: unknown) => JSON.stringify(left) === JSON.stringify(right);
 
+function conflictsWithEdit(previous: unknown, requested: unknown, edited: unknown) {
+  return !equal(previous, edited) && !equal(requested, edited);
+}
+
 export function describeReview(row: ReviewRow, input: ContentInput): SubmissionReview {
   const { submission } = row;
   const draft = { ...input, links: input.links.filter(({ kind }) => kind !== 'email') };
@@ -88,8 +92,7 @@ function organizerEdits({ submission, base, current, editor }: ReviewRow) {
       changed,
       conflict:
         changed &&
-        ((!equal(before[field], live) && !equal(requested, live)) ||
-          (!equal(live, savedDraft) && !equal(requested, savedDraft))),
+        (conflictsWithEdit(before[field], requested, live) || conflictsWithEdit(live, requested, savedDraft)),
     };
   });
 }
@@ -141,8 +144,8 @@ function prepare(row: ReviewRow) {
     if (
       changed &&
       base &&
-      ((!equal(before, liveValue) && !equal(requested, liveValue)) ||
-        (draft && !equal(liveValue, draftValue) && !equal(requested, draftValue)))
+      (conflictsWithEdit(before, requested, liveValue) ||
+        (draft && conflictsWithEdit(liveValue, requested, draftValue)))
     )
       conflicts.push(field);
     Object.assign(payload, { [field]: changed ? requested : liveValue });

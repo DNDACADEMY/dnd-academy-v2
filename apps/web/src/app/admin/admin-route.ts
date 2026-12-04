@@ -31,13 +31,11 @@ export function adminReturnHref(value: FormDataEntryValue | null) {
   const origin = 'https://admin.invalid';
   const url = new URL(value, origin);
   if (url.origin !== origin || url.pathname !== '/admin') return '/admin';
-  const params = adminQueryParams(
-    Object.fromEntries(
-      routeKeys.map((key) => {
-        const values = url.searchParams.getAll(key);
-        return [key, values.length === 1 ? values[0] : values.length > 1 ? values : undefined];
-      }),
-    ),
+  const params = Object.fromEntries(
+    routeKeys.flatMap((key) => {
+      const values = url.searchParams.getAll(key);
+      return values.length === 1 ? [[key, values[0]]] : [];
+    }),
   );
   return adminHref(params, url.hash === '#announcements' ? url.hash : '');
 }
@@ -78,45 +76,61 @@ export const cohortScheduleTabs = {
 } as const;
 export type CohortScheduleTab = keyof typeof cohortScheduleTabs;
 
+const overview = { section: 'overview', tab: undefined } as const;
+
 export function adminRoute(query: AdminQuery, hasAdmissions: boolean, hasContent: boolean, submissions: boolean) {
   const tab = typeof query.tab === 'string' ? query.tab : undefined;
-  if (query.section === undefined || query.section === 'overview')
-    return { section: 'overview', tab: undefined } as const;
-  if (query.section === 'cohorts') {
-    return {
-      section: 'cohorts',
-      tab:
-        tab === 'new' && hasAdmissions
-          ? tab
-          : tab === 'settings' || tab === 'announcements' || tab === 'activity'
-            ? tab
-            : query.event !== undefined
-              ? 'announcements'
-              : undefined,
-    } as const;
+  switch (query.section) {
+    case 'cohorts':
+      return { section: 'cohorts', tab: cohortTab(tab, query.event !== undefined, hasAdmissions) } as const;
+    case 'weekly-notices':
+      if (hasAdmissions && (tab === 'recruitment-alerts' || !hasContent)) {
+        return { section: 'weekly-notices', tab: 'recruitment-alerts' } as const;
+      }
+      return hasContent
+        ? ({ section: 'weekly-notices', tab: tab === 'standalone' ? tab : 'weekly' } as const)
+        : overview;
+    case 'admissions':
+      return hasAdmissions ? admissionsRoute(tab) : overview;
+    case 'home':
+    case 'content':
+      return hasContent ? ({ section: query.section, tab: undefined } as const) : overview;
+    case 'submissions':
+      return submissions ? ({ section: 'submissions', tab: undefined } as const) : overview;
+    default:
+      return overview;
   }
-  if (query.section === 'weekly-notices') {
-    if (tab === 'recruitment-alerts' && hasAdmissions) return { section: 'weekly-notices', tab } as const;
-    if (hasContent)
-      return { section: 'weekly-notices', tab: tab === 'standalone' ? tab : ('weekly' as const) } as const;
-    if (hasAdmissions) return { section: 'weekly-notices', tab: 'recruitment-alerts' } as const;
+}
+
+function cohortTab(tab: string | undefined, hasEvent: boolean, hasAdmissions: boolean) {
+  switch (tab) {
+    case 'settings':
+    case 'announcements':
+    case 'activity':
+      return tab;
+    case 'new':
+      if (hasAdmissions) return tab;
   }
-  if (query.section === 'admissions' && hasAdmissions) {
-    if (tab === 'schedule') return { section: 'cohorts', tab: 'announcements' } as const;
-    if (tab === 'homepage') return { section: 'cohorts', tab: 'settings' } as const;
-    if (tab === 'cohorts') return { section: 'cohorts', tab: 'new' } as const;
-    if (tab === 'slack-alerts') return { section: 'weekly-notices', tab: 'recruitment-alerts' } as const;
+  return hasEvent ? ('announcements' as const) : undefined;
+}
+
+function admissionsRoute(tab: string | undefined) {
+  switch (tab) {
+    case 'schedule':
+      return { section: 'cohorts', tab: 'announcements' } as const;
+    case 'homepage':
+      return { section: 'cohorts', tab: 'settings' } as const;
+    case 'cohorts':
+      return { section: 'cohorts', tab: 'new' } as const;
+    case 'slack-alerts':
+      return { section: 'weekly-notices', tab: 'recruitment-alerts' } as const;
+    case 'results':
+    case 'applicants':
+    case 'organizer-applications':
+      return { section: 'admissions', tab } as const;
+    default:
+      return { section: 'admissions', tab: 'counts' } as const;
   }
-  if (hasContent && query.section === 'home') return { section: 'home', tab: undefined } as const;
-  if (submissions && query.section === 'submissions') return { section: 'submissions', tab: undefined } as const;
-  if (hasContent && query.section === 'content') return { section: 'content', tab: undefined } as const;
-  if (query.section === 'admissions' && hasAdmissions) {
-    return {
-      section: 'admissions',
-      tab: tab === 'results' || tab === 'applicants' || tab === 'organizer-applications' ? tab : 'counts',
-    } as const;
-  }
-  return { section: 'overview', tab: undefined } as const;
 }
 
 export function adminQueryParams(query: AdminQuery): RouteParams {

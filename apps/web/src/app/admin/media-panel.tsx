@@ -7,6 +7,7 @@ import { mediaMax } from '@/lib/cms/content-contract';
 
 import { adminRequest } from './admin-request';
 import { type S3Ticket, uploadToS3 } from './s3-upload';
+import { type SupabaseUploadTicket, uploadToSupabase } from './supabase-upload';
 
 import styles from './styles.module.scss';
 
@@ -130,7 +131,7 @@ export default function MediaPanel({
   const [quality, setQuality] = useState(0.83);
   const [message, setMessage] = useState('');
   const [progress, setProgress] = useState(0);
-  const [pending, setPending] = useState<{ file: File; ticket: UploadTicket }>();
+  const [pending, setPending] = useState<{ file: File; ticket: S3Ticket | SupabaseUploadTicket }>();
   const [cancel, setCancel] = useState<{ label: string; action: () => void }>();
   const isPdf = source?.type === 'application/pdf' && mime === 'application/pdf';
   const rightType = mime === 'application/pdf' ? isPdf : !!candidate;
@@ -201,10 +202,10 @@ export default function MediaPanel({
     setBusy(true);
     setMessage('');
     try {
+      const previousTicket = pending?.file === file ? pending.ticket : undefined;
       const ticket =
-        pending?.file === file
-          ? pending.ticket
-          : await requestMedia<UploadTicket>({ action: 'upload', mime: file.type, bytes: file.size });
+        previousTicket ??
+        (await requestMedia<S3Ticket | SupabaseUploadTicket>({ action: 'upload', mime: file.type, bytes: file.size }));
       setPending({ file, ticket });
       if (ticket.provider === 's3') {
         const controller = new AbortController();
@@ -212,52 +213,13 @@ export default function MediaPanel({
           label: ticket.method === 'multipart' ? '전송 일시 중지' : '전송 취소',
           action: () => controller.abort(),
         });
-        try {
-          await uploadToS3(file, ticket, pending?.file === file, controller.signal, setProgress, requestMedia);
-        } finally {
-          setCancel(undefined);
-        }
-      } else if (file.size > 6 * 1024 * 1024) {
-        const { Upload } = await import('tus-js-client');
-        await new Promise<void>((resolve, reject) => {
-          const upload = new Upload(file, {
-            endpoint: ticket.endpoint,
-            chunkSize: 6 * 1024 * 1024,
-            retryDelays: [0, 1000, 3000, 5000],
-            headers: { 'x-signature': ticket.token },
-            uploadDataDuringCreation: true,
-            removeFingerprintOnSuccess: true,
-            fingerprint: async () => `dnd-cms:${ticket.key}`,
-            metadata: {
-              bucketName: ticket.bucket,
-              objectName: ticket.key,
-              contentType: file.type,
-              cacheControl: '3600',
-            },
-            onProgress: (done, total) => setProgress(Math.round((100 * done) / total)),
-            onError: reject,
-            onSuccess: () => resolve(),
-          });
-          setCancel({
-            label: '전송 일시 중지',
-            action: () => {
-              void upload
-                .abort()
-                .finally(() => reject(new Error('전송을 일시 중지했습니다. 업로드 버튼으로 재개할 수 있습니다.')));
-            },
-          });
-          void upload
-            .findPreviousUploads()
-            .then((previous) => {
-              if (previous[0]) upload.resumeFromPreviousUpload(previous[0]);
-              upload.start();
-            })
-            .catch(reject);
-        });
+        await uploadToS3(file, ticket, Boolean(previousTicket), controller.signal, setProgress, requestMedia);
       } else {
-        const response = await fetch(ticket.url, { method: 'PUT', headers: { 'Content-Type': file.type }, body: file });
-        if (!response.ok && response.status !== 409) throw new Error('파일 전송에 실패했습니다.');
+        await uploadToSupabase(file, ticket, setProgress, (pause) =>
+          setCancel({ label: '전송 일시 중지', action: pause }),
+        );
       }
+      setCancel(undefined);
       const asset = await requestMedia<{ id: string }>({
         action: 'verify',
         key: ticket.key,
@@ -373,10 +335,6 @@ export default function MediaPanel({
     </section>
   );
 }
-
-type UploadTicket =
-  | S3Ticket
-  | { provider: 'supabase'; key: string; url: string; token: string; endpoint: string; bucket: string };
 
 function LocalPreview({ file, url, label }: { file: File; url: string; label: string }) {
   return (

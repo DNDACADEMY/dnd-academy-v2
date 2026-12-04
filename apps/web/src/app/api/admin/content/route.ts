@@ -1,6 +1,7 @@
+import { acceptsJsonMutation } from '@/app/api/request-guards';
 import { contentAssets, editableContent } from '@/lib/cms/content';
 import { contentRequest, safeContentLink } from '@/lib/cms/content-contract';
-import { mediaAssets } from '@/lib/cms/media-assets';
+import { requireAttachableMedia } from '@/lib/cms/media-assets';
 import { publishWithMedia } from '@/lib/cms/media-publication';
 import { canAdmin } from '@/lib/cms/permissions';
 import { DatabaseError, rpc } from '@/lib/cms/supabase';
@@ -9,10 +10,7 @@ export const maxDuration = 60;
 const headers = { 'Cache-Control': 'private, no-store' };
 
 export async function POST(request: Request) {
-  if (
-    !request.headers.get('content-type')?.startsWith('application/json') ||
-    request.headers.get('sec-fetch-site') === 'cross-site'
-  ) {
+  if (!acceptsJsonMutation(request)) {
     return Response.json({ message: '요청 형식을 확인해 주세요.' }, { status: 415, headers });
   }
   try {
@@ -49,14 +47,7 @@ export async function POST(request: Request) {
       const gallery = 'images' in input ? input.images.map(({ mediaId }) => mediaId) : [];
       const pdf = 'pdfId' in input ? input.pdfId : null;
       const images = [thumbnail, ...gallery].filter((id): id is string => Boolean(id));
-      const assets = await mediaAssets([...images, ...(pdf ? [pdf] : [])]);
-      function isAvailable(id: string, mime: string) {
-        const asset = assets.get(id);
-        return asset?.ready && !asset.publication_pending && asset.mime === mime;
-      }
-      if (images.some((id) => !isAvailable(id, 'image/webp')) || (pdf && !isAvailable(pdf, 'application/pdf'))) {
-        throw new DatabaseError('MEDIA_INVALID');
-      }
+      await requireAttachableMedia(images, pdf);
       result = await write(input);
     } else if (action === 'publish') {
       const [draft] = id === null ? [] : await editableContent(actor, kind, id);

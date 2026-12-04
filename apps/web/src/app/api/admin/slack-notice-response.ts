@@ -1,5 +1,6 @@
 import type { z } from 'zod';
 
+import { acceptsJsonMutation } from '@/app/api/request-guards';
 import { canAdmin } from '@/lib/cms/permissions';
 import { SlackBotError } from '@/lib/cms/slack-bot';
 import type { SlackNoticeTarget } from '@/lib/cms/slack-notice-contract';
@@ -10,13 +11,6 @@ const privateHeaders = { 'Cache-Control': 'private, no-store' };
 
 export function noticeResponse(body: object, status = 200) {
   return Response.json(body, { status, headers: privateHeaders });
-}
-
-export function isNoticeJsonRequest(request: Request) {
-  return (
-    Boolean(request.headers.get('content-type')?.startsWith('application/json')) &&
-    request.headers.get('sec-fetch-site') !== 'cross-site'
-  );
 }
 
 export const noticeForbidden = () => noticeResponse({ message: '콘텐츠 담당 권한이 필요합니다.' }, 403);
@@ -45,7 +39,7 @@ export function noticeErrorResponse(error: unknown, invalidDatabaseInput: string
 }
 
 export async function checkNoticeReceipt(request: Request, schema: z.ZodType<SlackNoticeTarget>) {
-  if (!isNoticeJsonRequest(request)) return noticeResponse({ notice: null }, 415);
+  if (!acceptsJsonMutation(request)) return noticeResponse({ notice: null }, 415);
   if (!(await canAdmin('content'))) return noticeResponse({ notice: null }, 403);
   const input = schema.safeParse(await request.json().catch(() => null));
   if (!input.success) return noticeResponse({ notice: null }, 422);
