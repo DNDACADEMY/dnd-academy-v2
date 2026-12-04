@@ -2,7 +2,8 @@
 
 import { useEffect, useState } from 'react';
 
-import { type NoticeDelivery, weeklyNoticeStatus } from './weekly-notice-status';
+import { type ReceiptCandidate, useWeeklyNoticeReceipt } from './use-weekly-notice-receipt';
+import { weeklyNoticeStatus } from './weekly-notice-status';
 
 import styles from './styles.module.scss';
 
@@ -16,9 +17,16 @@ export function useNoticeClock(enabled: boolean, initialNow?: number) {
   return Math.max(initialNow ?? 0, now);
 }
 
-export function WeeklyNoticeStatusBadge({ notice, initialNow }: { notice: NoticeDelivery | null; initialNow: number }) {
+export function WeeklyNoticeStatusBadge({
+  notice,
+  initialNow,
+}: {
+  notice: ReceiptCandidate | null;
+  initialNow: number;
+}) {
   const now = useNoticeClock(notice?.state === 'scheduled', initialNow);
-  const status = weeklyNoticeStatus(notice, now);
+  const confirmed = useWeeklyNoticeReceipt(notice, now);
+  const status = weeklyNoticeStatus(confirmed ?? notice, now);
   return (
     <span className={styles.pill} data-tone={status.tone}>
       {status.label}

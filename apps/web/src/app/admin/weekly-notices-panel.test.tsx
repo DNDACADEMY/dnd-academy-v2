@@ -44,6 +44,51 @@ afterEach(() => {
 });
 
 describe('WeeklyNoticesPanel', () => {
+  it('changes a tracked reservation to sent only after the server verifies a Slack receipt', async () => {
+    const past = new Date(Date.now() - 120_000).toISOString();
+    const scheduled: WeeklyNotice = {
+      ...draft,
+      state: 'scheduled',
+      scheduled_at: past,
+      slack_scheduled_id: 'reservation',
+      delivery_ref: 'df0fec61-037c-4cc8-bdcc-4093ef23b2df',
+    };
+    const fetcher = openEditor([scheduled]);
+    let verify!: (response: Response) => void;
+    fetcher.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          verify = resolve;
+        }),
+    );
+
+    const editor = within(await screen.findByRole('article'));
+    expect(editor.getByRole('status')).toHaveTextContent('예약 시각 경과 (Slack 확인)');
+    expect(fetcher).toHaveBeenLastCalledWith(
+      '/api/admin/weekly-notices/delivery',
+      expect.objectContaining({ method: 'POST', body: JSON.stringify({ cohortId: 16, week: 1 }) }),
+    );
+
+    verify(
+      Response.json({
+        notice: {
+          ...scheduled,
+          state: 'sent',
+          revision: 2,
+          slack_ts: '1796358661.018919',
+          sent_at: past,
+          scheduled_at: null,
+        },
+      }),
+    );
+    expect(await editor.findByRole('link', { name: /Slack 메시지 보기/ })).toHaveAttribute(
+      'href',
+      'https://slack.com/archives/CTEST/p1796358661018919',
+    );
+    expect(editor.getByRole('status')).toHaveTextContent('발송 완료');
+    expect(screen.getByRole('navigation', { name: '주차별 공지 현황' })).toHaveTextContent('발송 완료');
+  });
+
   it('keeps the input and preview in sync and schedules the saved revision', async () => {
     const fetcher = openEditor();
     const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true);
