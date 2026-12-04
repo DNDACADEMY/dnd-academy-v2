@@ -1,7 +1,7 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import type { WeeklyNotice, WeeklyNoticeWorkspace } from '@/lib/cms/weekly-slack-notices-contract';
+import type { WeeklyNotice, WeeklyNoticeWorkspace } from '@/lib/cms/slack-notice-contract';
 
 import WeeklyNoticesPanel from './weekly-notices-panel';
 

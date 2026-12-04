@@ -1,6 +1,6 @@
 import 'server-only';
 import type { ContentRecord } from './content-contract';
-import { publicMedia } from './media';
+import { publicMedia } from './media-assets';
 import type { ProjectReadRepository, RelatedProjectRecord } from './project-reader';
 import { publishedContent } from './published-content-repository';
 import { rpc } from './supabase';

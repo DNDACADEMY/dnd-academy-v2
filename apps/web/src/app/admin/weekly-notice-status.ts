@@ -1,4 +1,4 @@
-import type { WeeklyNotice } from '@/lib/cms/weekly-slack-notices-contract';
+import type { WeeklyNotice } from '@/lib/cms/slack-notice-contract';
 
 export type NoticeDelivery = Pick<WeeklyNotice, 'state' | 'scheduled_at'>;
 

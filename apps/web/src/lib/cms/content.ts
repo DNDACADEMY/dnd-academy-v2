@@ -3,7 +3,7 @@ import type { Organizer, OrganizerCard, OrganizerDirectory, Project } from '@dnd
 
 import { type ContentKind, type ContentRecord, type ContentSummary } from './content-contract';
 import { organizerPresentation } from './content-presentation';
-import { publicMedia } from './media';
+import { publicMedia } from './media-assets';
 import { projectReadRepository } from './project-read-repository';
 import { createProjectReader } from './project-reader';
 import { publishedContent } from './published-content-repository';

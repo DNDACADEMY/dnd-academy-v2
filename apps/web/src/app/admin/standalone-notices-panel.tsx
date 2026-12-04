@@ -2,13 +2,12 @@
 
 import { useCallback, useEffect, useState } from 'react';
 
-import type { StandaloneNotice, StandaloneNoticeWorkspace } from '@/lib/cms/weekly-slack-notices-contract';
+import type { StandaloneNotice, StandaloneNoticeWorkspace } from '@/lib/cms/slack-notice-contract';
 
 import SlackNoticeEditor, { noticeResult } from './slack-notice-editor';
+import { useNoticeClock, useStandaloneNoticeReceipt } from './use-slack-notice-receipt';
 import { useUnsavedChanges } from './use-unsaved-changes';
-import { useStandaloneNoticeReceipt } from './use-weekly-notice-receipt';
 import { weeklyNoticeStatus } from './weekly-notice-status';
-import { useNoticeClock } from './weekly-notice-status-badge';
 
 import styles from './styles.module.scss';
 import editorStyles from './weekly-notices.module.scss';

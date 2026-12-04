@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 
-import type { WeeklyPeriod } from '@/lib/cms/weekly-slack-notices-contract';
+import type { WeeklyPeriod } from '@/lib/cms/slack-notice-contract';
 
 import { adminHref } from './admin-route';
 import CohortWeekPeriodsEditor from './cohort-week-periods-editor';

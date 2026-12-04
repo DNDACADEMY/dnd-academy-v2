@@ -3,7 +3,7 @@
 import { type FormEvent, useId, useRef, useState } from 'react';
 import { z } from 'zod';
 
-import type { WeeklyPeriod } from '@/lib/cms/weekly-slack-notices-contract';
+import type { WeeklyPeriod } from '@/lib/cms/slack-notice-contract';
 
 import { EditorActionBar, editorStatuses } from './editor-action-bar';
 

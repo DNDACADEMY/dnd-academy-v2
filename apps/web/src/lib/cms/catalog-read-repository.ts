@@ -1,7 +1,7 @@
 import 'server-only';
 import type { ProjectListCard, ReviewListCard } from '@dnd-academy/core';
 
-import { publicMedia } from './media';
+import { publicMedia } from './media-assets';
 import { rpc } from './supabase';
 
 type ProjectRow = Omit<ProjectListCard, 'thumbnail'> & {

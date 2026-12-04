@@ -1,6 +1,6 @@
 import 'server-only';
 import { contentAssets } from './content';
-import { previewMedia } from './media';
+import { previewMedia } from './media-assets';
 import type { ApprovalReview, SubmissionApprovalReceipt, SubmissionInspection } from './submission-contract';
 import {
   describeReview,

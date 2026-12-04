@@ -3,14 +3,13 @@
 import Link from 'next/link';
 import { useCallback, useEffect, useState } from 'react';
 
-import type { WeeklyNotice, WeeklyNoticeWorkspace } from '@/lib/cms/weekly-slack-notices-contract';
+import type { WeeklyNotice, WeeklyNoticeWorkspace } from '@/lib/cms/slack-notice-contract';
 
 import { adminHref } from './admin-route';
 import SlackNoticeEditor, { noticeResult } from './slack-notice-editor';
+import { useNoticeClock, useWeeklyNoticeReceipt } from './use-slack-notice-receipt';
 import { useUnsavedChanges } from './use-unsaved-changes';
-import { useWeeklyNoticeReceipt } from './use-weekly-notice-receipt';
 import { weeklyNoticeStatus } from './weekly-notice-status';
-import { useNoticeClock } from './weekly-notice-status-badge';
 
 import styles from './styles.module.scss';
 import editorStyles from './weekly-notices.module.scss';

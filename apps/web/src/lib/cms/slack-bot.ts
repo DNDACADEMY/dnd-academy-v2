@@ -1,12 +1,12 @@
 import 'server-only';
 import { z } from 'zod';
 
-import type { SlackChannel } from './slack-admissions-contract';
+import { slackChannelId, type SlackChannel } from './slack-channel-contract';
 
 const channelPage = z.object({
   channels: z.array(
     z.object({
-      id: z.string().regex(/^[CG][A-Z0-9]{2,49}$/),
+      id: slackChannelId,
       name: z.string(),
       is_private: z.boolean().optional(),
       is_ext_shared: z.boolean().optional(),

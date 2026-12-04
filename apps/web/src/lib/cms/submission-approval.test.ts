@@ -1,13 +1,13 @@
 import { contentAssets } from './content';
 import type { ContentRecord } from './content-contract';
-import type { mediaAssets, previewMedia } from './media';
+import type { mediaAssets, previewMedia } from './media-assets';
 import { approveSubmissions, inspectSubmission, reviewApproval } from './submission-approval';
 import { type Submission, organizerProfileFrom } from './submission-contract';
 import { processSubmissionPublication } from './submission-publication';
 import { rpc } from './supabase';
 
 vi.mock('./content', () => ({ contentAssets: vi.fn<typeof contentAssets>(() => []) }));
-vi.mock('./media', () => ({
+vi.mock('./media-assets', () => ({
   mediaAssets: vi.fn<typeof mediaAssets>(async () => new Map()),
   previewMedia: vi.fn<typeof previewMedia>(async () => []),
 }));
