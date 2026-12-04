@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 
 import { SlackAdmissionsPanel } from './slack-admissions-panel';
 
@@ -44,8 +44,10 @@ it('uses the channel combobox for testing and saving a recruitment summary', asy
       enabled: true,
       sendAt: '16:30',
     });
-    const unload = new Event('beforeunload', { cancelable: true });
-    expect(window.dispatchEvent(unload)).toBe(true);
+    await waitFor(() => {
+      const unload = new Event('beforeunload', { cancelable: true });
+      expect(window.dispatchEvent(unload)).toBe(true);
+    });
     view.unmount();
   } finally {
     vi.unstubAllGlobals();
