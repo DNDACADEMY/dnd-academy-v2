@@ -21,7 +21,7 @@ import {
 
 const headers = { 'Cache-Control': 'private, no-store' };
 const noticeColumns =
-  'cohort_id,week,channel_id,title,body,revision,state,slack_ts,sent_at,scheduled_at,slack_scheduled_id';
+  'cohort_id,week,channel_id,title,body,revision,state,slack_ts,sent_at,scheduled_at,slack_scheduled_id,delivery_ref';
 const periodColumns = 'week,starts_on,ends_on';
 
 function reply(body: object, status = 200) {
@@ -138,7 +138,9 @@ export async function POST(request: Request) {
     const ordinal = cohort.data.ordinal;
     const weekPeriod = (period.data as WeeklyPeriod | null) ?? undefined;
     if (action !== 'send') {
-      const notice = await rpc<WeeklyNotice>('claim_weekly_notice_reservation', {
+      const claim =
+        action === 'schedule' ? 'claim_tracked_weekly_notice_reservation' : 'claim_weekly_notice_reservation';
+      const notice = await rpc<WeeklyNotice>(claim, {
         ...key,
         actor,
         expected_revision: revision,
@@ -149,10 +151,12 @@ export async function POST(request: Request) {
       let outcome: 'scheduled' | 'draft' | 'failed' | 'unknown';
       try {
         if (scheduledAt !== null) {
+          if (!notice.delivery_ref) throw new Error('Missing delivery reference');
           reservationId = await scheduleSlackMessage(
             channelId,
-            formatWeeklyNotice(ordinal, week, notice.title, notice.body, weekPeriod),
+            formatWeeklyNotice(ordinal, week, notice.title, notice.body, weekPeriod, true),
             scheduledAt / 1000,
+            notice.delivery_ref,
           );
           outcome = 'scheduled';
         } else {

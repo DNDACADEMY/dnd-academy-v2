@@ -6,7 +6,7 @@ import type { WeeklyPeriod } from '@/lib/cms/weekly-slack-notices-contract';
 
 import type { AdminCohort } from './admin-route';
 import { kstDay } from './application-count-summary';
-import type { NoticeDelivery } from './weekly-notice-status';
+import type { ReceiptCandidate } from './use-weekly-notice-receipt';
 
 async function available<T>(request: PromiseLike<T>): Promise<T | undefined> {
   try {
@@ -34,10 +34,10 @@ async function noticeForToday(cohortId: number, today: string) {
       .maybeSingle(),
   );
   if (!period) return null;
-  const notice = await readRow<NoticeDelivery | null>(
+  const notice = await readRow<ReceiptCandidate | null>(
     db
       .from('weekly_slack_notices')
-      .select('state,scheduled_at')
+      .select('state,scheduled_at,delivery_ref,cohort_id,week,revision')
       .eq('cohort_id', cohortId)
       .eq('week', period.week)
       .maybeSingle(),

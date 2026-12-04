@@ -59,6 +59,7 @@ export type WeeklyNotice = {
   sent_at: string | null;
   scheduled_at: string | null;
   slack_scheduled_id: string | null;
+  delivery_ref?: string | null;
 };
 
 export type WeeklyNoticeWorkspace = {
@@ -68,8 +69,16 @@ export type WeeklyNoticeWorkspace = {
   channels: SlackChannel[] | null;
 };
 
-export function formatWeeklyNotice(ordinal: number, week: number, title: string, body: string, period?: WeeklyPeriod) {
-  const safe = (value: string) => value.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
+export function formatWeeklyNotice(
+  ordinal: number,
+  week: number,
+  title: string,
+  body: string,
+  period?: WeeklyPeriod,
+  plainText = false,
+) {
+  const safe = (value: string) =>
+    plainText ? value : value.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
   const dates = period ? `\n활동 기간 ${period.starts_on} ~ ${period.ends_on} (KST)` : '';
   return `DND ${ordinal}기 · ${week}주차 공지${dates}\n${safe(title)}\n\n${safe(body)}`;
 }
