@@ -39,6 +39,7 @@ async function slackRequest(
     | 'conversations.history'
     | 'chat.postMessage'
     | 'chat.update'
+    | 'views.open'
     | 'chat.scheduleMessage'
     | 'chat.deleteScheduledMessage',
   { params, body }: { params?: URLSearchParams; body?: Record<string, unknown> },
@@ -52,7 +53,7 @@ async function slackRequest(
       headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json; charset=utf-8' },
       body: body ? JSON.stringify(body) : undefined,
       cache: 'no-store',
-      signal: AbortSignal.timeout(5000),
+      signal: AbortSignal.timeout(method === 'views.open' ? 2400 : 5000),
       redirect: 'error',
     });
   } catch {
@@ -224,6 +225,10 @@ export async function postSlackMessage(
 
 export async function updateSlackMessage(channel: string, ts: string, text: string) {
   await slackRequest('chat.update', { body: { channel, ts, text, blocks: [] } });
+}
+
+export async function openSlackView(triggerId: string, view: Record<string, unknown>) {
+  await slackRequest('views.open', { body: { trigger_id: triggerId, view } });
 }
 
 const slackMessageTimestamp = z.string().regex(/^\d{9,12}\.\d{1,6}$/);

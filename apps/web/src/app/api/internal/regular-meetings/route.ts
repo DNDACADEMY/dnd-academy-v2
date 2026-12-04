@@ -1,4 +1,8 @@
-import { regularMeetingsConfigured, runRegularMeeting } from '@/lib/cms/regular-meeting-worker';
+import {
+  regularMeetingsConfigured,
+  runRegularMeeting,
+  runRegularMeetingReminder,
+} from '@/lib/cms/regular-meeting-worker';
 
 import { hasWorkerCredential } from '../worker-request';
 
@@ -9,10 +13,9 @@ export async function POST(request: Request) {
   const secret = process.env.DND_MEETING_WORKER_SECRET;
   if (!secret || !regularMeetingsConfigured()) return new Response(null, { status: 404, headers });
   if (!hasWorkerCredential(request, secret)) return new Response(null, { status: 403, headers });
-  try {
-    const state = await runRegularMeeting();
-    return Response.json({ state }, { headers, status: state === 'needs_review' ? 503 : 200 });
-  } catch {
-    return Response.json({ state: 'unavailable' }, { headers, status: 503 });
-  }
+  const [claim, reminder] = await Promise.allSettled([runRegularMeeting(), runRegularMeetingReminder()]);
+  const state = claim.status === 'fulfilled' ? claim.value : 'unavailable';
+  const reminderState = reminder.status === 'fulfilled' ? reminder.value : 'unavailable';
+  const failed = [state, reminderState].some((result) => result === 'needs_review' || result === 'unavailable');
+  return Response.json({ state, reminder: reminderState }, { headers, status: failed ? 503 : 200 });
 }

@@ -10,12 +10,27 @@ export const regularMeetingSettings = z.object({
   enabled: z.boolean(),
   approver_id: slackMemberId,
   channel_id: slackChannelId,
+  next_meeting_date: z.iso.date().nullable().optional(),
+  reminder_channel_id: slackChannelId.nullable().optional(),
 });
 
 export const meetingActions = {
   confirm: 'regular_meeting_confirm',
   skip: 'regular_meeting_skip',
+  reschedule: 'regular_meeting_reschedule',
 } as const;
+
+export const meetingRescheduleModal = {
+  callback: 'regular_meeting_reschedule_submit',
+  dateBlock: 'meeting_date',
+  timeBlock: 'meeting_time',
+  input: 'value',
+} as const;
+
+export function formatMeetingTime(time = '21:00') {
+  const [hour, minute] = time.split(':').map(Number);
+  return `${hour < 12 ? '오전' : '오후'} ${hour % 12 || 12}시${minute ? ` ${minute}분` : ''}`;
+}
 
 export const meetingLabels = {
   queued: '확인 요청 준비 중',
@@ -35,10 +50,12 @@ export type MeetingWorkspace = {
   settings: MeetingSettings | null;
   meetings: {
     meeting_date: string;
+    meeting_time?: string;
     state: keyof typeof meetingLabels;
     channel_id: string;
     notion_url: string | null;
     slack_ts: string | null;
+    reminder_state?: 'sending' | 'sent' | 'needs_review' | null;
   }[];
 };
 export type SlackMeetingMember = { id: string; name: string; handle: string; realName: string };
