@@ -2,7 +2,7 @@ import 'server-only';
 import { cache } from 'react';
 
 import type { ContentInput, ContentKind, ContentRecord } from './content-contract';
-import { mediaAssets, publicMedia } from './media';
+import { mediaAssets, publicBucket, publicMedia } from './media-assets';
 import { rpc } from './supabase';
 
 export function contentAssets(row: ContentInput) {
@@ -18,7 +18,7 @@ export const publishedContent = cache(async (kind: ContentKind, id?: number) => 
   for (let start = 0; start < ids.length; start += 80) {
     const assets = await mediaAssets(ids.slice(start, start + 80));
     for (const [id, asset] of assets) {
-      if (asset.bucket === 'cms-public' && asset.ready) media.set(id, publicMedia(asset.object_key));
+      if (asset.bucket === publicBucket && asset.ready) media.set(id, publicMedia(asset.object_key));
     }
   }
   return { rows, media };

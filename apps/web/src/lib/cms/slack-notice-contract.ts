@@ -1,19 +1,18 @@
 import { z } from 'zod';
 
-import type { SlackChannel } from './slack-admissions-contract';
+import { slackChannelId, type SlackChannel } from './slack-channel-contract';
 
 export const SLACK_CANCEL_BUFFER_MS = 5 * 60_000;
 
-const noticeRevision = z.object({
-  cohortId: z.number().int().positive().safe(),
-  revision: z.number().int().min(0).max(2_147_483_646),
-});
+const cohortId = z.number().int().positive().safe();
+const week = z.number().int().min(1).max(52);
+const revision = z.number().int().min(0).max(2_147_483_646);
 
 function noticeActions<T extends z.ZodRawShape>(key: z.ZodObject<T>) {
   return z.discriminatedUnion('action', [
     key.extend({
       action: z.literal('save'),
-      channelId: z.string().regex(/^[CG][A-Z0-9]{2,49}$/),
+      channelId: slackChannelId,
       title: z.string().trim().min(1).max(120),
       body: z.string().trim().min(1).max(2800),
     }),
@@ -26,12 +25,15 @@ function noticeActions<T extends z.ZodRawShape>(key: z.ZodObject<T>) {
   ]);
 }
 
-export const weeklyNoticeRequest = noticeActions(noticeRevision.extend({ week: z.number().int().min(1).max(52) }));
-export const standaloneNoticeKey = z.object({ cohortId: z.number().int().positive().safe(), noticeId: z.uuid() });
-export const standaloneNoticeRequest = noticeActions(noticeRevision.extend(standaloneNoticeKey.shape));
+export const weeklyNoticeKey = z.object({ cohortId, week });
+export const standaloneNoticeKey = z.object({ cohortId, noticeId: z.uuid() });
+export const weeklyNoticeRequest = noticeActions(weeklyNoticeKey.extend({ revision }));
+export const standaloneNoticeRequest = noticeActions(standaloneNoticeKey.extend({ revision }));
+
+export type SlackNoticeTarget = z.infer<typeof weeklyNoticeKey> | z.infer<typeof standaloneNoticeKey>;
 
 const period = z.object({
-  week: z.number().int().min(1).max(52),
+  week,
   starts_on: z.iso.date(),
   ends_on: z.iso.date(),
 });
@@ -52,6 +54,11 @@ export function noticeTimeInSeoul(local: string) {
 
 export type WeeklyNoticeRequest = z.infer<typeof weeklyNoticeRequest>;
 export type StandaloneNoticeRequest = z.infer<typeof standaloneNoticeRequest>;
+
+export type NoticeDeliveryAction = 'send' | 'schedule' | 'cancel';
+export type NoticeDeliveryOutcome =
+  | { outcome: 'sent' | 'scheduled'; slackId: string }
+  | { outcome: 'draft' | 'failed' | 'scheduled' | 'unknown'; slackId: null };
 
 export type SlackNotice = {
   cohort_id: number;
@@ -82,7 +89,7 @@ export type WeeklyNoticeWorkspace = {
   channels: SlackChannel[] | null;
 };
 
-export function formatWeeklyNotice(
+export function formatSlackNotice(
   ordinal: number,
   week: number | undefined,
   title: string,

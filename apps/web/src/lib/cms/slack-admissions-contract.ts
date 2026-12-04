@@ -1,14 +1,15 @@
 import { z } from 'zod';
 
-const channelId = z.string().regex(/^[CG][A-Z0-9]{2,49}$/);
+import { slackChannelId, type SlackChannel } from './slack-channel-contract';
+
 const sendAt = z.string().regex(/^(?:[01]\d|2[0-3]):[0-5]\d$/);
 
 export const slackAdmissionRequest = z.union([
-  z.object({ action: z.literal('test'), channelId }),
+  z.object({ action: z.literal('test'), channelId: slackChannelId }),
   z.object({
     action: z.literal('save'),
     rule: z.literal('summary'),
-    channelId,
+    channelId: slackChannelId,
     enabled: z.boolean(),
     sendAt,
   }),
@@ -16,7 +17,6 @@ export const slackAdmissionRequest = z.union([
 
 export type SlackAdmissionRequest = z.infer<typeof slackAdmissionRequest>;
 export type SlackAdmissionSetting = Omit<Extract<SlackAdmissionRequest, { action: 'save' }>, 'action'>;
-export type SlackChannel = { id: string; name: string; isPrivate: boolean };
 
 export type SlackAdmissionSettings = {
   rules: SlackAdmissionSetting[];

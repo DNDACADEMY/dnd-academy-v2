@@ -6,8 +6,8 @@ import {
   type SlackAdmissionRequest,
   type SlackAdmissionSetting,
   type SlackAdmissionView,
-  type SlackChannel,
 } from '@/lib/cms/slack-admissions-contract';
+import type { SlackChannel } from '@/lib/cms/slack-channel-contract';
 
 import SlackChannelPicker from './slack-channel-picker';
 import { useUnsavedChanges } from './use-unsaved-changes';

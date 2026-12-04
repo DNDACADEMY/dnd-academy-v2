@@ -19,7 +19,7 @@ export async function POST(request: Request) {
     const parsed = mediaRequest.safeParse(await request.json().catch(() => null));
     if (!parsed.success)
       return Response.json({ message: '파일 형식과 크기를 확인해 주세요.' }, { status: 422, headers });
-    return Response.json(await handleMedia(actor, parsed.data), { headers });
+    return Response.json(await handleMedia({ actor }, parsed.data), { headers });
   } catch (error) {
     if (error instanceof DatabaseError && error.code === 'MEDIA_LIMIT') {
       return Response.json(

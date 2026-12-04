@@ -1,6 +1,7 @@
 import { contentAssets, editableContent } from '@/lib/cms/content';
 import { contentRequest, safeContentLink } from '@/lib/cms/content-contract';
-import { mediaAssets, publishWithMedia } from '@/lib/cms/media';
+import { mediaAssets } from '@/lib/cms/media-assets';
+import { publishWithMedia } from '@/lib/cms/media-publication';
 import { canAdmin } from '@/lib/cms/permissions';
 import { DatabaseError, rpc } from '@/lib/cms/supabase';
 
