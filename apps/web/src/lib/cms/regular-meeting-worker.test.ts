@@ -1,5 +1,5 @@
 import { createMeetingMinutes } from './meeting-notion';
-import { runRegularMeeting } from './regular-meeting-worker';
+import { runRegularMeeting, runRegularMeetingReminder } from './regular-meeting-worker';
 import { postSlackMessage } from './slack-bot';
 import { requireNoticeChannel } from './slack-notice-delivery';
 import { rpc } from './supabase';
@@ -75,4 +75,28 @@ it('creates and records the Wednesday minutes even when Slack channel validation
     }),
   );
   expect(postSlackMessage).not.toHaveBeenCalled();
+});
+
+it('uses the changed weekday in the confirmation DM', async () => {
+  vi.mocked(rpc).mockResolvedValueOnce({ ...claim, meeting_date: '2026-12-11', state: 'requesting' });
+  vi.mocked(postSlackMessage).mockResolvedValueOnce('1796745600.000001');
+
+  expect(await runRegularMeeting()).toBe('requested');
+  expect(postSlackMessage).toHaveBeenCalledWith(
+    'UMEMBER',
+    expect.objectContaining({ text: expect.stringContaining('2026년 12월 11일 (금) 오후 9시') }),
+  );
+});
+
+it('posts the claimed reminder with the existing Notion link and records its own Slack receipt', async () => {
+  vi.mocked(rpc).mockResolvedValueOnce({ ...claim, notion_url: page });
+  vi.mocked(postSlackMessage).mockResolvedValueOnce('1796780000.000001');
+
+  expect(await runRegularMeetingReminder()).toBe('sent');
+  expect(postSlackMessage).toHaveBeenCalledExactlyOnceWith('CSELECTED', expect.stringContaining(page));
+  expect(createMeetingMinutes).not.toHaveBeenCalled();
+  expect(rpc).toHaveBeenLastCalledWith('finish_regular_meeting_reminder', {
+    day: meeting_date,
+    message_ts: '1796780000.000001',
+  });
 });

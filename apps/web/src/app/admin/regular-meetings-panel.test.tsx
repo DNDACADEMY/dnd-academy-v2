@@ -4,8 +4,8 @@ import RegularMeetingsPanel from './regular-meetings-panel';
 
 afterEach(() => vi.unstubAllGlobals());
 
-it('saves the chosen channel and designated Slack member with the Tuesday morning schedule', async () => {
-  const settings = { enabled: true, approver_id: 'UAPPROVER', channel_id: 'CTEST' };
+it('saves a changed meeting date without moving the Tuesday confirmation', async () => {
+  const settings = { enabled: true, approver_id: 'UAPPROVER', channel_id: 'CTEST', next_meeting_date: '2026-12-11' };
   const request = vi.fn<typeof fetch>();
   request.mockResolvedValueOnce(
     Response.json({
@@ -24,6 +24,7 @@ it('saves the chosen channel and designated Slack member with the Tuesday mornin
 
   render(<RegularMeetingsPanel />);
   expect(screen.getByText(/화요일 오전 9시/)).toBeInTheDocument();
+  expect(screen.getByText(/회의 당일 오전 9시/)).toBeInTheDocument();
   const member = await screen.findByRole('combobox', { name: '확인 담당자' });
   fireEvent.focus(member);
   fireEvent.change(member, { target: { value: '김성호' } });
@@ -36,6 +37,7 @@ it('saves the chosen channel and designated Slack member with the Tuesday mornin
   fireEvent.change(channel, { target: { value: 'dnd-bot' } });
   fireEvent.click(screen.getByRole('option', { name: /dnd-bot-테스트/ }));
   fireEvent.click(screen.getByRole('checkbox', { name: '정기회의 자동화 사용' }));
+  fireEvent.change(screen.getByLabelText('변경할 회의 날짜'), { target: { value: settings.next_meeting_date } });
   fireEvent.click(screen.getByRole('button', { name: '설정 저장' }));
 
   await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('설정을 저장했습니다.'));
