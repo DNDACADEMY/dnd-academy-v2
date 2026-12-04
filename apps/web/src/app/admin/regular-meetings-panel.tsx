@@ -1,0 +1,146 @@
+'use client';
+
+import { useEffect, useState } from 'react';
+
+import { type MeetingPanelData, type MeetingSettings, meetingLabels } from '@/lib/cms/regular-meeting-contract';
+
+import SlackChannelPicker from './slack-channel-picker';
+
+import styles from './styles.module.scss';
+
+const initialSettings = { enabled: false, approver_id: '', channel_id: '' } satisfies MeetingSettings;
+
+export default function RegularMeetingsPanel() {
+  const [data, setData] = useState<MeetingPanelData>();
+  const [settings, setSettings] = useState<MeetingSettings>(initialSettings);
+  const [saving, setSaving] = useState(false);
+  const [message, setMessage] = useState('');
+
+  useEffect(() => {
+    const controller = new AbortController();
+    async function load() {
+      try {
+        const response = await fetch('/api/admin/regular-meetings', { cache: 'no-store', signal: controller.signal });
+        if (!response.ok) throw new Error('회의 정보를 읽을 수 없습니다.');
+        const result: MeetingPanelData = await response.json();
+        if (controller.signal.aborted) return;
+        setData(result);
+        setSettings(result.settings ?? initialSettings);
+      } catch {
+        if (!controller.signal.aborted) setMessage('정기회의 설정을 불러오지 못했습니다.');
+      }
+    }
+    void load();
+    return () => controller.abort();
+  }, []);
+
+  async function save() {
+    setMessage('');
+    setSaving(true);
+    try {
+      const response = await fetch('/api/admin/regular-meetings', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(settings),
+      });
+      const result = await response.json();
+      if (!response.ok) {
+        setMessage(result.message ?? '정기회의 설정을 저장하지 못했습니다.');
+        return;
+      }
+      setSettings(result.settings);
+      setMessage('설정을 저장했습니다.');
+    } catch {
+      setMessage('정기회의 설정을 저장하지 못했습니다.');
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <section className={styles.fields} aria-labelledby="regular-meetings-heading">
+      <h2 id="regular-meetings-heading">정기회의 자동 공지</h2>
+      <p>
+        화요일 오전 9시에 디디가 담당자에게 확인을 보냅니다. 담당자가 진행을 누르면 수요일 오후 9시 회의의 Notion
+        회의록과 Slack 공지가 생성됩니다.
+      </p>
+      <p>휴회를 누르거나 화요일 자정(수요일 오전 0시)까지 응답이 없으면 그 주는 건너뜁니다. 시간은 한국 기준입니다.</p>
+      {data && (
+        <>
+          {!data.configured && <p>운영 Notion과 Slack 승인 연결을 설정한 뒤 자동화를 시작할 수 있습니다.</p>}
+          <form
+            onSubmit={(event) => {
+              event.preventDefault();
+              void save();
+            }}
+          >
+            <fieldset className={styles.fields} disabled={saving}>
+              <label>
+                확인 담당자 Slack 멤버 ID
+                <input
+                  required
+                  value={settings.approver_id}
+                  onChange={(event) => setSettings({ ...settings, approver_id: event.target.value })}
+                  placeholder="Slack 프로필에서 멤버 ID 복사"
+                />
+              </label>
+              <SlackChannelPicker
+                channels={data.channels}
+                channelId={settings.channel_id}
+                disabled={saving}
+                onSelect={(channel_id) => setSettings({ ...settings, channel_id })}
+              />
+              <label>
+                <input
+                  type="checkbox"
+                  checked={settings.enabled}
+                  disabled={!data.configured && !settings.enabled}
+                  onChange={(event) => setSettings({ ...settings, enabled: event.target.checked })}
+                />
+                정기회의 자동화 사용
+              </label>
+              <button
+                type="submit"
+                disabled={
+                  !settings.approver_id.trim() || !settings.channel_id || (settings.enabled && !data.configured)
+                }
+              >
+                {saving ? '저장 중…' : '설정 저장'}
+              </button>
+            </fieldset>
+          </form>
+          <h3>최근 정기회의</h3>
+          {data.meetings.length === 0 ? (
+            <p>기록된 회의가 없습니다.</p>
+          ) : (
+            <ul>
+              {data.meetings.map((meeting) => (
+                <li key={meeting.meeting_date}>
+                  {meeting.meeting_date} · {meetingLabels[meeting.state]}
+                  {meeting.notion_url && (
+                    <>
+                      {' '}
+                      · <a href={meeting.notion_url}>Notion 회의록</a>
+                    </>
+                  )}
+                  {meeting.slack_ts && (
+                    <>
+                      {' '}
+                      ·{' '}
+                      <a
+                        href={`https://slack.com/archives/${meeting.channel_id}/p${meeting.slack_ts.replace('.', '')}`}
+                      >
+                        Slack 공지
+                      </a>
+                    </>
+                  )}
+                </li>
+              ))}
+            </ul>
+          )}
+        </>
+      )}
+      <p role="status">{message}</p>
+    </section>
+  );
+}
