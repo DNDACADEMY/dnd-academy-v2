@@ -1,0 +1,61 @@
+import { acceptsJsonMutation, acceptsRequestOrigin } from '@/app/api/request-guards';
+import { checkMeetingNotion } from '@/lib/cms/meeting-notion';
+import { canAdmin } from '@/lib/cms/permissions';
+import {
+  type MeetingPanelData,
+  type MeetingWorkspace,
+  regularMeetingSettings,
+} from '@/lib/cms/regular-meeting-contract';
+import { regularMeetingsConfigured } from '@/lib/cms/regular-meeting-worker';
+import { readNoticeChannels } from '@/lib/cms/slack-notice-delivery';
+import { rpc } from '@/lib/cms/supabase';
+
+function json(body: object, status = 200) {
+  return Response.json(body, { status, headers: { 'Cache-Control': 'private, no-store' } });
+}
+
+export async function GET() {
+  const actor = await canAdmin('content');
+  if (!actor) return json({ message: '콘텐츠 담당 권한이 필요합니다.' }, 403);
+  try {
+    const [workspace, channels] = await Promise.all([
+      rpc<MeetingWorkspace>('read_regular_meetings', { actor }),
+      readNoticeChannels(),
+    ]);
+    return json({ ...workspace, channels, configured: regularMeetingsConfigured() } satisfies MeetingPanelData);
+  } catch {
+    return json({ message: '정기회의 설정을 불러오지 못했습니다.' }, 503);
+  }
+}
+
+export async function POST(request: Request) {
+  if (!acceptsRequestOrigin(request) || !acceptsJsonMutation(request)) {
+    return json({ message: '요청 형식과 출처를 확인해 주세요.' }, 415);
+  }
+  const actor = await canAdmin('content');
+  if (!actor) return json({ message: '콘텐츠 담당 권한이 필요합니다.' }, 403);
+  const setting = regularMeetingSettings.safeParse(await request.json().catch(() => null));
+  if (!setting.success) return json({ message: '담당자 Slack 멤버 ID와 발송 채널을 확인해 주세요.' }, 422);
+  const { enabled, approver_id, channel_id } = setting.data;
+
+  try {
+    if (enabled) {
+      if (!regularMeetingsConfigured() || !(await checkMeetingNotion())) {
+        return json({ message: '운영 Notion 연결과 Slack 승인 설정을 확인해 주세요.' }, 422);
+      }
+      const channels = await readNoticeChannels();
+      if (!channels?.some(({ id }) => id === channel_id)) {
+        return json({ message: '디디가 참여 중인 발송 채널을 선택해 주세요.' }, 422);
+      }
+    }
+    await rpc('save_regular_meeting_settings', {
+      actor,
+      active: enabled,
+      member_id: approver_id,
+      destination: channel_id,
+    });
+    return json({ settings: setting.data });
+  } catch {
+    return json({ message: '정기회의 설정을 저장하지 못했습니다.' }, 503);
+  }
+}

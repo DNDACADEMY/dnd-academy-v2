@@ -35,6 +35,7 @@ async function slackRequest(
     | 'auth.test'
     | 'conversations.history'
     | 'chat.postMessage'
+    | 'chat.update'
     | 'chat.scheduleMessage'
     | 'chat.deleteScheduledMessage',
   { params, body }: { params?: URLSearchParams; body?: Record<string, unknown> },
@@ -115,7 +116,17 @@ type SlackBlock =
   | { type: 'section'; text: SlackMarkdown }
   | { type: 'section'; fields: SlackMarkdown[] }
   | { type: 'context'; elements: SlackMarkdown[] }
-  | { type: 'divider' };
+  | { type: 'divider' }
+  | {
+      type: 'actions';
+      elements: {
+        type: 'button';
+        text: { type: 'plain_text'; text: string };
+        action_id: string;
+        value: string;
+        style?: 'primary' | 'danger';
+      }[];
+    };
 
 export type SlackMessage = { text: string; blocks: SlackBlock[] };
 
@@ -138,6 +149,10 @@ export async function postSlackMessage(
   );
   if (!result.success) throw new SlackBotError('message_status_unknown', undefined, true);
   return result.data.ts;
+}
+
+export async function updateSlackMessage(channel: string, ts: string, text: string) {
+  await slackRequest('chat.update', { body: { channel, ts, text, blocks: [] } });
 }
 
 const slackMessageTimestamp = z.string().regex(/^\d{9,12}\.\d{1,6}$/);
