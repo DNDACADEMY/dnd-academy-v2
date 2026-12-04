@@ -205,3 +205,23 @@ end
 $$;
 
 rollback;
+
+-- PostgREST runs stable function calls inside a read-only transaction.
+begin read only;
+do $$
+declare
+  unknown_actor uuid := gen_random_uuid();
+begin
+  begin
+    perform public.admin_submission_waiting_summary(unknown_actor, null);
+    raise exception 'unknown actor read the waiting summary';
+  exception when insufficient_privilege then null;
+  end;
+  begin
+    perform public.admin_submission_view(unknown_actor, 'approvals', null);
+    raise exception 'unknown actor read the approval view';
+  exception when insufficient_privilege then null;
+  end;
+end
+$$;
+rollback;
