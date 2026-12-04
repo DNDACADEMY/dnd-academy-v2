@@ -3,6 +3,7 @@ import { cache } from 'react';
 
 import organizersData from '@/lib/assets/data/organizers.json';
 import { cmsOrganizer, cmsOrganizerDirectory, contentEnabled } from '@/lib/cms/content';
+import { isPublicContentId } from '@/lib/public-content-id';
 
 type LegacyOrganizer = Organizer & { isArchived: boolean };
 const legacyOrganizers: LegacyOrganizer[] = organizersData as LegacyOrganizer[];
@@ -36,7 +37,7 @@ export function filterActiveOrganizers(organizers: OrganizerCard[], position?: s
 }
 
 export function getOrganizer({ id }: { id: number }) {
-  if (!Number.isInteger(id) || id < 0 || id > 2147483647) return undefined;
+  if (!isPublicContentId(id)) return undefined;
   if (contentEnabled()) return cmsOrganizer(id);
 
   return legacyOrganizers.find((organizer) => organizer.id === id);
