@@ -31,8 +31,8 @@ const draft: WeeklyNotice = {
   slack_scheduled_id: null,
 };
 
-function openEditor(notices: WeeklyNotice[] = []) {
-  const fetcher = vi.fn<typeof fetch>().mockResolvedValueOnce(Response.json({ ...workspace, notices }));
+function openEditor(notices: WeeklyNotice[] = [], periods = workspace.periods) {
+  const fetcher = vi.fn<typeof fetch>().mockResolvedValueOnce(Response.json({ ...workspace, notices, periods }));
   vi.stubGlobal('fetch', fetcher);
   render(<WeeklyNoticesPanel cohortId={16} />);
   return fetcher;
@@ -116,9 +116,69 @@ describe('WeeklyNoticesPanel', () => {
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     fireEvent.click(nav.getByRole('button', { name: /^2주차/ }));
     expect(screen.getByRole('combobox', { name: '발송 채널' })).toHaveValue('#일반');
-    fireEvent.change(screen.getByRole('combobox', { name: '다른 주차' }), { target: { value: '3' } });
+    fireEvent.change(screen.getByRole('combobox', { name: '추가 주차' }), { target: { value: '3' } });
     expect(screen.getByRole('combobox', { name: '발송 채널' })).toHaveValue('#dnd-bot-테스트');
     expect(screen.getByText('이전 주차에 발송한 채널')).toBeVisible();
     expect(fetcher).toHaveBeenCalledTimes(1);
+  });
+
+  it('shows the union of registered weeks and older notices with their saved delivery state', async () => {
+    const past = new Date(Date.now() - 60_000).toISOString();
+    const periods = Array.from({ length: 6 }, (_, index) => ({
+      week: index + 1,
+      starts_on: '2026-12-21',
+      ends_on: '2026-12-27',
+    }));
+    const fetcher = openEditor(
+      [
+        { ...draft, week: 5, state: 'sent', sent_at: past, slack_ts: '12345.6789' },
+        { ...draft, week: 8, state: 'scheduled', scheduled_at: past },
+      ],
+      periods,
+    );
+    const nav = within(await screen.findByRole('navigation', { name: '주차별 공지 현황' }));
+    expect(nav.getAllByRole('button')).toHaveLength(7);
+    expect(nav.queryByRole('button', { name: /^7주차/ })).not.toBeInTheDocument();
+    expect(nav.getByRole('option', { name: '7주차' })).toBeInTheDocument();
+    expect(nav.queryByRole('option', { name: '8주차' })).not.toBeInTheDocument();
+
+    fireEvent.click(nav.getByRole('button', { name: /8주차.*예약 시각 경과/ }));
+    const editor = within(screen.getByRole('article'));
+    expect(editor.getByRole('status')).toHaveTextContent('예약 시각 경과 (Slack 확인)');
+    expect(editor.queryByRole('link', { name: /Slack 메시지 보기/ })).not.toBeInTheDocument();
+    expect(editor.queryByRole('button', { name: '예약 취소' })).not.toBeInTheDocument();
+
+    fireEvent.click(nav.getByRole('button', { name: /5주차.*발송 완료/ }));
+    const sentEditor = within(screen.getByRole('article'));
+    expect(sentEditor.getByRole('status')).toHaveTextContent('발송 완료');
+    expect(sentEditor.getByRole('link', { name: /Slack 메시지 보기/ })).toHaveAttribute(
+      'href',
+      'https://slack.com/archives/CTEST/p123456789',
+    );
+    expect(fetcher).toHaveBeenCalledTimes(1);
+  });
+
+  it('puts unregistered weeks in the extra selector until their draft has been saved', async () => {
+    const fetcher = openEditor([], []);
+    const nav = within(await screen.findByRole('navigation', { name: '주차별 공지 현황' }));
+    expect(nav.queryByRole('button')).not.toBeInTheDocument();
+    expect(screen.queryByRole('article')).not.toBeInTheDocument();
+    fireEvent.change(nav.getByRole('combobox', { name: '추가 주차' }), { target: { value: '17' } });
+    expect(screen.getByRole('heading', { name: '16기 17주차 공지' })).toBeVisible();
+    expect(nav.queryByRole('button')).not.toBeInTheDocument();
+    fireEvent.change(screen.getByRole('textbox', { name: '제목' }), { target: { value: draft.title } });
+    fireEvent.change(screen.getByRole('textbox', { name: /^본문/ }), { target: { value: draft.body } });
+    const channel = screen.getByRole('combobox', { name: '발송 채널' });
+    fireEvent.focus(channel);
+    fireEvent.click(screen.getByRole('option', { name: /#dnd-bot-테스트/ }));
+    fetcher.mockResolvedValueOnce(Response.json({ notice: { ...draft, week: 17 } }));
+    fireEvent.click(screen.getByRole('button', { name: '초안 저장' }));
+    expect(await nav.findByRole('button', { name: /17주차.*초안/ })).toHaveAttribute('aria-current', 'true');
+    expect(nav.queryByRole('option', { name: '17주차' })).not.toBeInTheDocument();
+    expect(JSON.parse(fetcher.mock.calls[1][1]!.body as string)).toMatchObject({
+      action: 'save',
+      cohortId: 16,
+      week: 17,
+    });
   });
 });

@@ -1,6 +1,6 @@
 .panel {
   display: grid;
-  gap: 20px;
+  gap: 14px;
   width: 100%;
   max-width: 1240px;
   margin-inline: auto;
@@ -23,7 +23,6 @@
   font-weight: 750;
 }
 
-.heading p,
 .cardHeading p {
   margin-top: 6px;
   color: var(--muted);
@@ -116,9 +115,16 @@
 }
 
 .empty {
-  padding-block: 44px;
+  padding-block: 28px;
   text-align: center;
   justify-items: center;
+}
+
+.emptyActions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0.6rem;
 }
 
 .empty p,
@@ -244,8 +250,7 @@
   padding: 13px 12px;
 }
 
-.teamGrid button[aria-pressed='true'],
-.segment button[aria-pressed='true'] {
+.teamGrid button[aria-pressed='true'] {
   border-color: var(--blue);
   color: var(--blue);
   background: var(--soft);
@@ -285,10 +290,23 @@
   flex-shrink: 0;
 }
 
-.segment {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
+.issueBox[data-organizer] {
+  gap: 12px;
+
+  form {
+    gap: 0.6rem;
+  }
+
+  button[type='submit'] {
+    justify-self: start;
+  }
+}
+
+.organizerFields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 10.5rem), 1fr));
+  align-items: end;
+  gap: 0.55rem 0.8rem;
 }
 
 .selection {

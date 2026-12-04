@@ -282,9 +282,7 @@ export default async function Admin({ searchParams }: Props) {
                   : showSubmissions
                     ? '콘텐츠 관리 / 제출'
                     : showNotices
-                      ? showWeeklyNotices
-                        ? '콘텐츠 관리 / 주차 공지'
-                        : 'Slack 모집 알림'
+                      ? 'Slack 공지 · 알림'
                       : showCohorts
                         ? '기수 · 일정 관리'
                         : `콘텐츠 관리 / ${contentLabels[kind]}`}
@@ -327,9 +325,10 @@ export default async function Admin({ searchParams }: Props) {
               targetMismatch={targetMismatch}
             />
           ) : showNotices ? (
-            <>
+            <section className={styles.fields} aria-labelledby="admin-slack-heading">
+              <h1 id="admin-slack-heading">Slack 공지 · 알림</h1>
               {hasAdmissions && hasContent && (
-                <nav className={styles.tabs} aria-label="Slack 공지 · 알림">
+                <nav className={`${styles.tabs} ${styles.slackTabs}`} aria-label="Slack 공지 · 알림">
                   <Link
                     href={adminHref({ section: 'weekly-notices', tab: 'weekly', cohortNumber })}
                     aria-current={showWeeklyNotices ? 'page' : undefined}
@@ -349,7 +348,7 @@ export default async function Admin({ searchParams }: Props) {
               ) : (
                 <SlackAdmissionsPanel />
               )}
-            </>
+            </section>
           ) : showCohorts ? (
             <>
               <CohortManagement

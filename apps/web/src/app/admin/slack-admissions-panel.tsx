@@ -9,10 +9,14 @@ import {
   type SlackChannel,
 } from '@/lib/cms/slack-admissions-contract';
 
+import SlackChannelPicker from './slack-channel-picker';
+import { useUnsavedChanges } from './use-unsaved-changes';
+
 import styles from './styles.module.scss';
 
 const route = '/api/admin/admissions/slack-alerts';
-const summaryLabel = '모집 현황 요약';
+const summaryLabel = '모집 요약 자동 알림';
+const defaultSendAt = '18:10';
 const deliveryStates = {
   pending: '발송 대기',
   sending: '발송 중',
@@ -47,20 +51,25 @@ function SummaryForm({
   channels: SlackChannel[];
   onSave: (setting: SlackAdmissionSetting) => void;
 }) {
-  const [query, setQuery] = useState('');
   const [channelId, setChannelId] = useState(initial?.channelId ?? '');
   const [enabled, setEnabled] = useState(initial?.enabled ?? false);
+  const [sendAt, setSendAt] = useState(initial?.sendAt ?? defaultSendAt);
+  const [saved, setSaved] = useState(initial);
   const [busy, setBusy] = useState(false);
   const [feedback, setFeedback] = useState<{ error: boolean; message: string }>();
   const canSend = channels.some(({ id }) => id === channelId);
-  const keyword = query.trim().replace(/^#/, '').toLowerCase();
-  const visible = channels.filter(({ id, name }) => id === channelId || name.toLowerCase().includes(keyword));
+  const canSave = Boolean(channelId && (!enabled || canSend));
+  const dirty =
+    channelId !== (saved?.channelId ?? '') ||
+    enabled !== (saved?.enabled ?? false) ||
+    sendAt !== (saved?.sendAt ?? defaultSendAt);
+  useUnsavedChanges(dirty);
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const button = (event.nativeEvent as SubmitEvent).submitter as HTMLButtonElement | null;
     const test = button?.value === 'test';
-    const sendAt = String(new FormData(event.currentTarget).get('sendAt') ?? '');
+    if (busy || (test ? !canSend : !canSave)) return;
     setBusy(true);
     setFeedback(undefined);
     try {
@@ -69,6 +78,7 @@ function SummaryForm({
       } else {
         const setting: SlackAdmissionSetting = { channelId, enabled, rule: 'summary', sendAt };
         await sendRequest({ action: 'save', ...setting });
+        setSaved(setting);
         onSave(setting);
       }
       setFeedback({
@@ -92,43 +102,22 @@ function SummaryForm({
       </div>
       <form className={styles.form} onSubmit={submit}>
         <fieldset className={styles.fields} disabled={busy}>
-          <label>
-            {summaryLabel} 채널 검색
-            <input
-              type="search"
-              value={query}
-              onChange={(event) => setQuery(event.target.value)}
-              placeholder="#채널 이름"
-            />
-          </label>
-          <label>
-            {summaryLabel} 채널
-            <select value={channelId} onChange={(event) => setChannelId(event.target.value)} required>
-              <option value="">채널을 선택하세요</option>
-              {channelId && !canSend && <option value={channelId}>기존 채널 · 재연결 필요</option>}
-              {visible.map((channel) => (
-                <option value={channel.id} key={channel.id}>
-                  #{channel.name}
-                  {channel.isPrivate ? ' · 비공개' : ''}
-                </option>
-              ))}
-            </select>
-          </label>
-          {!visible.length && query && <p className={styles.muted}>일치하는 채널이 없습니다.</p>}
+          <SlackChannelPicker channels={channels} channelId={channelId} onSelect={setChannelId} disabled={busy} />
           <label>
             발송 시각 (KST)
-            <input type="time" name="sendAt" defaultValue={initial?.sendAt ?? '18:10'} required />
+            <input
+              type="time"
+              name="sendAt"
+              value={sendAt}
+              onChange={(event) => setSendAt(event.target.value)}
+              required
+            />
           </label>
           <label>
             <input type="checkbox" checked={enabled} onChange={(event) => setEnabled(event.target.checked)} /> 알림 사용
           </label>
           <div className={styles.buttons}>
-            <button
-              type="submit"
-              value="save"
-              className={styles.primary}
-              disabled={!channelId || (enabled && !canSend)}
-            >
+            <button type="submit" value="save" className={styles.primary} disabled={!canSave}>
               설정 저장
             </button>
             <button type="submit" value="test" formNoValidate disabled={!canSend}>
@@ -154,7 +143,9 @@ export function SlackAdmissionsPanel() {
     const controller = new AbortController();
     void fetch(route, { cache: 'no-store', signal: controller.signal })
       .then(readResponse<SlackAdmissionView>)
-      .then(setView)
+      .then((next) => {
+        if (!controller.signal.aborted) setView(next);
+      })
       .catch((reason: unknown) => {
         if (!controller.signal.aborted) setError(reason instanceof Error ? reason.message : 'Slack 설정 조회 실패');
       });
@@ -168,8 +159,23 @@ export function SlackAdmissionsPanel() {
       <section className={styles.card}>
         <div className={styles.cardHeading}>
           <div>
-            <h2>Slack 알림</h2>
-            <p>봇을 초대한 채널에서 모집 알림을 받을 수 있습니다.</p>
+            <h2>Slack 연결</h2>
+            {view && (
+              <p>
+                <span
+                  className={styles.pill}
+                  data-tone={view.connection === 'ready' && view.channels.length ? 'success' : 'warning'}
+                >
+                  {view.connection === 'unconfigured'
+                    ? 'Slack 봇 연결 필요'
+                    : view.connection === 'unavailable'
+                      ? 'Slack 채널 확인 필요'
+                      : view.channels.length
+                        ? 'Slack 연결됨'
+                        : 'Slack 채널 초대 필요'}
+                </span>
+              </p>
+            )}
           </div>
           <button
             type="button"
@@ -187,12 +193,8 @@ export function SlackAdmissionsPanel() {
           </p>
         )}
         {!view && !error && <p role="status">Slack 알림을 불러오는 중입니다.</p>}
-        {view?.connection === 'unconfigured' && <p role="status">Slack 봇 연결이 필요합니다.</p>}
         {view?.connection === 'unavailable' && (
           <p role="status">Slack 채널을 불러오지 못했습니다. 봇 권한과 연결을 확인해 주세요.</p>
-        )}
-        {view?.connection === 'ready' && !view.channels.length && (
-          <p role="status">봇을 채널에 초대한 뒤 새로고침해 주세요.</p>
         )}
       </section>
       {view && (
@@ -219,7 +221,18 @@ export function SlackAdmissionsPanel() {
                           : ''}
                       </p>
                     </div>
-                    <span className={styles.pill} data-tone={delivery.state === 'sent' ? 'green' : 'neutral'}>
+                    <span
+                      className={styles.pill}
+                      data-tone={
+                        delivery.state === 'sent'
+                          ? 'success'
+                          : delivery.state === 'failed'
+                            ? 'danger'
+                            : delivery.state === 'unknown'
+                              ? 'warning'
+                              : 'neutral'
+                      }
+                    >
                       {delivery.errorCode === 'channel_unavailable'
                         ? '채널 재연결 필요'
                         : deliveryStates[delivery.state]}

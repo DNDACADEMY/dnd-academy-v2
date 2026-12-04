@@ -2,22 +2,22 @@
 
 import { useEffect, useId, useState } from 'react';
 
-import type { WeeklyNoticeWorkspace } from '@/lib/cms/weekly-slack-notices-contract';
+import type { SlackChannel } from '@/lib/cms/slack-admissions-contract';
 
 import styles from './weekly-notices.module.scss';
 
-export default function WeeklyNoticeChannelPicker({
+export default function SlackChannelPicker({
   channels,
   channelId,
   disabled,
   onSelect,
-  inherited,
+  inherited = false,
 }: {
-  channels: WeeklyNoticeWorkspace['channels'];
+  channels: SlackChannel[] | null;
   channelId: string;
   disabled: boolean;
   onSelect: (id: string) => void;
-  inherited: boolean;
+  inherited?: boolean;
 }) {
   const fieldId = useId();
   const resultsId = useId();
@@ -57,7 +57,7 @@ export default function WeeklyNoticeChannelPicker({
         aria-controls={resultsId}
         aria-expanded={open}
         aria-activedescendant={activeOptionId}
-        placeholder="예: #16기-공지"
+        placeholder="#채널 이름"
         disabled={disabled || !channels?.length}
         value={search ?? (channel ? `#${channel.name}` : '')}
         onFocus={(event) => {

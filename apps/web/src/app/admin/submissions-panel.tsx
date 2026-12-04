@@ -55,10 +55,7 @@ export default function SubmissionsPanel({
   return (
     <section className={styles.panel}>
       <header className={styles.heading}>
-        <div>
-          <h1>제출 관리</h1>
-          <p>작성 링크를 발급하고 제출된 콘텐츠를 검토합니다.</p>
-        </div>
+        <h1>제출 관리</h1>
       </header>
       <nav className={adminStyles.tabs} aria-label="제출 관리 메뉴">
         {views.map(({ id, label }) => (

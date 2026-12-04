@@ -13,8 +13,8 @@ import {
 } from '@/lib/cms/weekly-slack-notices-contract';
 
 import { adminHref } from './admin-route';
+import SlackChannelPicker from './slack-channel-picker';
 import { useUnsavedChanges } from './use-unsaved-changes';
-import WeeklyNoticeChannelPicker from './weekly-notice-channel-picker';
 import { weeklyNoticeStatus } from './weekly-notice-status';
 import { useNoticeClock } from './weekly-notice-status-badge';
 
@@ -118,7 +118,8 @@ function NoticeEditor({
 
   const scheduledAt = notice?.scheduled_at ? Date.parse(notice.scheduled_at) : null;
   const pastReservation = scheduledAt !== null && scheduledAt <= now;
-  const canCancel = scheduledAt !== null && scheduledAt - now > SLACK_CANCEL_BUFFER_MS;
+  const hasReservationTime = scheduledAt !== null && Number.isFinite(scheduledAt);
+  const canCancel = hasReservationTime && scheduledAt - now > SLACK_CANCEL_BUFFER_MS;
   const scheduledTime = scheduledLocal ? noticeTimeInSeoul(scheduledLocal) : NaN;
   const ready = !busy && editable && !dirty && valid;
   const status = weeklyNoticeStatus(notice, now);
@@ -147,68 +148,41 @@ function NoticeEditor({
         </span>
       </header>
       <form className={editorStyles.form} onSubmit={save}>
-        <div className={editorStyles.columns}>
-          <fieldset className={editorStyles.fields} disabled={busy || !editable} aria-label="공지 내용">
-            <label>
-              제목
-              <input
-                value={title}
-                onChange={(event) => setTitle(event.target.value)}
-                placeholder="예: 1주차 킥오프 안내"
-                maxLength={120}
-                required
+        <div className={`${editorStyles.columns} ${styles.editorBody}`}>
+          <div className={editorStyles.compose}>
+            <fieldset className={editorStyles.fields} disabled={busy || !editable} aria-label="공지 내용">
+              <label>
+                제목
+                <input
+                  value={title}
+                  onChange={(event) => setTitle(event.target.value)}
+                  placeholder="예: 1주차 킥오프 안내"
+                  maxLength={120}
+                  required
+                />
+              </label>
+              <label>
+                <span className={editorStyles.fieldHeading}>
+                  본문 <small>{body.length.toLocaleString('ko-KR')} / 2,800</small>
+                </span>
+                <textarea
+                  value={body}
+                  onChange={(event) => setBody(event.target.value)}
+                  placeholder="일정, 준비물, 참여 링크 등을 입력하세요."
+                  maxLength={2800}
+                  rows={4}
+                  required
+                />
+              </label>
+              <SlackChannelPicker
+                channels={channels}
+                channelId={channelId}
+                disabled={!editable || busy}
+                inherited={!notice && Boolean(defaultChannelId) && channelId === defaultChannelId}
+                onSelect={setChannelId}
               />
-            </label>
-            <label>
-              <span className={editorStyles.fieldHeading}>
-                본문 <small>{body.length.toLocaleString('ko-KR')} / 2,800</small>
-              </span>
-              <textarea
-                value={body}
-                onChange={(event) => setBody(event.target.value)}
-                placeholder="일정, 준비물, 참여 링크 등을 입력하세요."
-                maxLength={2800}
-                rows={6}
-                required
-              />
-            </label>
-            <WeeklyNoticeChannelPicker
-              channels={channels}
-              channelId={channelId}
-              disabled={!editable || busy}
-              inherited={!notice && Boolean(defaultChannelId) && channelId === defaultChannelId}
-              onSelect={setChannelId}
-            />
-          </fieldset>
-          <section className={editorStyles.preview} aria-label="Slack 메시지 미리보기">
-            <div className={editorStyles.previewHeading}>
-              <h3>Slack 미리보기</h3>
-              <span>{channel ? `#${channel.name}` : '채널 미선택'}</span>
-            </div>
-            <div className={editorStyles.message}>
-              <strong>
-                디디 <small>앱</small>
-              </strong>
-              <div>
-                <p>
-                  DND {cohort.ordinal}기 · {week}주차 공지
-                </p>
-                {period && (
-                  <p>
-                    활동 기간 {period.starts_on} ~ {period.ends_on} (KST)
-                  </p>
-                )}
-                <p>{title.trim() || '공지 제목'}</p>
-                <p className={editorStyles.body} data-empty={!body.trim()}>
-                  {body.trim() || '입력한 본문이 여기에 표시됩니다.'}
-                </p>
-              </div>
-            </div>
-          </section>
-        </div>
-        <div className={editorStyles.delivery}>
-          {editable ? (
-            <>
+            </fieldset>
+            {editable && (
               <fieldset disabled={busy} className={editorStyles.deliveryFields}>
                 <legend>발송 방법</legend>
                 <div className={editorStyles.deliveryModes}>
@@ -242,35 +216,64 @@ function NoticeEditor({
                   </label>
                 )}
               </fieldset>
-              <div className={editorStyles.actions}>
-                <p className={editorStyles.hint} role="status">
-                  {!valid
-                    ? '제목, 본문, 발송 채널을 입력해 주세요.'
-                    : dirty
-                      ? '초안을 저장하면 발송할 수 있습니다.'
-                      : saved
-                        ? '초안을 저장했습니다.'
-                        : '저장된 공지를 발송할 수 있습니다.'}
+            )}
+          </div>
+          <section className={editorStyles.preview} aria-label="Slack 메시지 미리보기">
+            <div className={editorStyles.previewHeading}>
+              <h3>Slack 미리보기</h3>
+              <span>{channel ? `#${channel.name}` : '채널 미선택'}</span>
+            </div>
+            <div className={editorStyles.message} tabIndex={0}>
+              <strong>
+                디디 <small>앱</small>
+              </strong>
+              <div>
+                <p>
+                  DND {cohort.ordinal}기 · {week}주차 공지
                 </p>
-                <div className={editorStyles.actionButtons}>
-                  <button type="submit" disabled={busy || !dirty || !valid}>
-                    {pendingAction === 'save' ? '저장 중…' : '초안 저장'}
-                  </button>
-                  <button
-                    type="button"
-                    className={styles.primary}
-                    disabled={!ready || (delivery === 'schedule' && !scheduledLocal)}
-                    onClick={publish}
-                  >
-                    {pendingAction === 'send' || pendingAction === 'schedule'
-                      ? '처리 중…'
-                      : delivery === 'schedule'
-                        ? '발송 예약'
-                        : notice?.state === 'failed'
-                          ? 'Slack 다시 발송'
-                          : 'Slack에 발송'}
-                  </button>
-                </div>
+                {period && (
+                  <p>
+                    활동 기간 {period.starts_on} ~ {period.ends_on} (KST)
+                  </p>
+                )}
+                <p>{title.trim() || '공지 제목'}</p>
+                <p className={editorStyles.body} data-empty={!body.trim()}>
+                  {body.trim() || '입력한 본문이 여기에 표시됩니다.'}
+                </p>
+              </div>
+            </div>
+          </section>
+        </div>
+        <footer className={`${styles.editorFooter} ${editorStyles.deliveryActions}`}>
+          {editable ? (
+            <>
+              <p className={editorStyles.hint} role="status">
+                {!valid
+                  ? '제목, 본문, 발송 채널을 입력해 주세요.'
+                  : dirty
+                    ? '초안을 저장하면 발송할 수 있습니다.'
+                    : saved
+                      ? '초안을 저장했습니다.'
+                      : '저장된 공지를 발송할 수 있습니다.'}
+              </p>
+              <div className={editorStyles.actionButtons}>
+                <button type="submit" disabled={busy || !dirty || !valid}>
+                  {pendingAction === 'save' ? '저장 중…' : '초안 저장'}
+                </button>
+                <button
+                  type="button"
+                  className={styles.primary}
+                  disabled={!ready || (delivery === 'schedule' && !scheduledLocal)}
+                  onClick={publish}
+                >
+                  {pendingAction === 'send' || pendingAction === 'schedule'
+                    ? '처리 중…'
+                    : delivery === 'schedule'
+                      ? '발송 예약'
+                      : notice?.state === 'failed'
+                        ? 'Slack 다시 발송'
+                        : 'Slack에 발송'}
+                </button>
               </div>
             </>
           ) : (
@@ -279,7 +282,7 @@ function NoticeEditor({
               {notice?.state === 'sent' && notice.sent_at && (
                 <p>발송 완료 · {dateFormat.format(new Date(notice.sent_at))} KST</p>
               )}
-              {notice?.state === 'scheduled' && !pastReservation && (
+              {notice?.state === 'scheduled' && hasReservationTime && !pastReservation && (
                 <>
                   {!canCancel && (
                     <p className={editorStyles.hint}>발송까지 5분 이하로 남아 예약을 취소할 수 없습니다.</p>
@@ -311,15 +314,15 @@ function NoticeEditor({
               {error}
             </p>
           )}
-        </div>
+        </footer>
       </form>
     </article>
   );
 }
 
-export default function WeeklyNoticesPanel({ cohortId, initialWeek = 1 }: { cohortId?: number; initialWeek?: number }) {
+export default function WeeklyNoticesPanel({ cohortId, initialWeek }: { cohortId?: number; initialWeek?: number }) {
   const [workspace, setWorkspace] = useState<WeeklyNoticeWorkspace>();
-  const [week, setWeek] = useState(initialWeek);
+  const [chosenWeek, setChosenWeek] = useState<number>();
   const [refresh, setRefresh] = useState(0);
   const [unsaved, setUnsaved] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -349,20 +352,17 @@ export default function WeeklyNoticesPanel({ cohortId, initialWeek = 1 }: { coho
   const now = useNoticeClock(notices.some(({ state }) => state === 'scheduled'));
   const periodsByWeek = new Map(periods.map((item) => [item.week, item]));
   const noticesByWeek = new Map(notices.map((item) => [item.week, item]));
-  const notice = noticesByWeek.get(week);
-  const visibleWeeks = [
-    ...new Set([
-      ...(periods.length ? periods.map((item) => item.week) : Array.from({ length: 8 }, (_, index) => index + 1)),
-      ...notices.map((item) => item.week),
-      week,
-    ]),
-  ].sort((left, right) => left - right);
-  const otherWeeks = Array.from({ length: 52 }, (_, index) => index + 1).filter(
-    (value) => !visibleWeeks.includes(value),
+  const visibleWeeks = [...new Set([...periodsByWeek.keys(), ...noticesByWeek.keys()])].sort(
+    (left, right) => left - right,
   );
-  const previousChannel = [...notices]
-    .sort((left, right) => right.week - left.week)
-    .find((item) => item.week < week && item.state === 'sent')?.channel_id;
+  const week = chosenWeek ?? initialWeek ?? visibleWeeks[0];
+  const notice = week === undefined ? undefined : noticesByWeek.get(week);
+  const otherWeeks = Array.from({ length: 52 }, (_, index) => index + 1).filter(
+    (value) => !periodsByWeek.has(value) && !noticesByWeek.has(value),
+  );
+  const previousChannel = notices
+    .filter((item) => week !== undefined && item.week < week && item.state === 'sent')
+    .sort((left, right) => right.week - left.week)[0]?.channel_id;
   const defaultChannelId = workspace?.channels?.some(({ id }) => id === previousChannel) ? previousChannel : undefined;
 
   function confirmNavigation() {
@@ -372,29 +372,34 @@ export default function WeeklyNoticesPanel({ cohortId, initialWeek = 1 }: { coho
   function chooseWeek(nextWeek: number) {
     if (nextWeek !== week && confirmNavigation()) {
       setUnsaved(false);
-      setWeek(nextWeek);
+      setChosenWeek(nextWeek);
     }
   }
 
   return (
-    <section className={editorStyles.workspace}>
-      <header className={editorStyles.toolbar}>
-        <div>
-          <h1>주차 공지</h1>
-        </div>
-        {workspace && cohort && (
-          <div className={editorStyles.periodSummary}>
-            <p className={editorStyles.hint}>
-              {periods.length
-                ? `${periods[0].starts_on.replaceAll('-', '.')} ~ ${periods.at(-1)?.ends_on.replaceAll('-', '.')} · ${periods.length}주`
-                : '활동 기간 미설정'}
-            </p>
-            <Link className={styles.primary} href={adminHref({ section: 'cohorts', cohortNumber: cohort.ordinal })}>
-              기수 일정 관리
-            </Link>
-          </div>
-        )}
-      </header>
+    <section className={editorStyles.workspace} aria-label="주차 공지 발송">
+      {workspace && cohort && (
+        <header className={editorStyles.toolbar}>
+          <p className={editorStyles.hint}>
+            {periods.length
+              ? `${periods[0].starts_on.replaceAll('-', '.')} ~ ${periods.at(-1)?.ends_on.replaceAll('-', '.')} · ${periods.length}주`
+              : '활동 기간 미설정'}
+          </p>
+          <span className={styles.pill} data-tone={workspace.channels?.length ? 'success' : 'warning'}>
+            {workspace.channels?.length
+              ? 'Slack 연결됨'
+              : workspace.channels === null
+                ? 'Slack 채널 확인 필요'
+                : 'Slack 채널 초대 필요'}
+          </span>
+          <Link
+            className={styles.secondary}
+            href={adminHref({ section: 'cohorts', tab: 'activity', cohortNumber: cohort.ordinal })}
+          >
+            활동 주차 관리 →
+          </Link>
+        </header>
+      )}
       {error ? (
         <div className={editorStyles.loadError}>
           <p role="alert" className={styles.error}>
@@ -418,6 +423,7 @@ export default function WeeklyNoticesPanel({ cohortId, initialWeek = 1 }: { coho
         <>
           <div className={editorStyles.workspaceColumns}>
             <nav className={editorStyles.weekNavigator} aria-label="주차별 공지 현황">
+              {!visibleWeeks.length && <p className={editorStyles.hint}>등록된 활동 주차와 공지가 없습니다.</p>}
               <ul className={editorStyles.weekList}>
                 {visibleWeeks.map((value) => {
                   const dates = periodsByWeek.get(value);
@@ -446,8 +452,12 @@ export default function WeeklyNoticesPanel({ cohortId, initialWeek = 1 }: { coho
               </ul>
               {otherWeeks.length > 0 && (
                 <label className={editorStyles.otherWeeks}>
-                  다른 주차
-                  <select value="" disabled={busy} onChange={(event) => chooseWeek(Number(event.target.value))}>
+                  추가 주차
+                  <select
+                    value={week !== undefined && otherWeeks.includes(week) ? week : ''}
+                    disabled={busy}
+                    onChange={(event) => chooseWeek(Number(event.target.value))}
+                  >
                     <option value="" disabled>
                       주차 선택
                     </option>
@@ -460,25 +470,29 @@ export default function WeeklyNoticesPanel({ cohortId, initialWeek = 1 }: { coho
                 </label>
               )}
             </nav>
-            <NoticeEditor
-              key={`${cohort.id}:${week}`}
-              cohort={cohort}
-              week={week}
-              notice={notice}
-              channels={workspace.channels}
-              period={periodsByWeek.get(week)}
-              defaultChannelId={defaultChannelId}
-              busy={busy}
-              setBusy={setBusy}
-              onUnsavedChange={setUnsaved}
-              now={now}
-              onChange={(updated) =>
-                setWorkspace({
-                  ...workspace,
-                  notices: [...workspace.notices.filter((item) => item.week !== updated.week), updated],
-                })
-              }
-            />
+            {week === undefined ? (
+              <p className={styles.card}>추가 주차를 선택해 공지를 작성할 수 있습니다.</p>
+            ) : (
+              <NoticeEditor
+                key={`${cohort.id}:${week}`}
+                cohort={cohort}
+                week={week}
+                notice={notice}
+                channels={workspace.channels}
+                period={periodsByWeek.get(week)}
+                defaultChannelId={defaultChannelId}
+                busy={busy}
+                setBusy={setBusy}
+                onUnsavedChange={setUnsaved}
+                now={now}
+                onChange={(updated) =>
+                  setWorkspace({
+                    ...workspace,
+                    notices: [...workspace.notices.filter((item) => item.week !== updated.week), updated],
+                  })
+                }
+              />
+            )}
           </div>
         </>
       ) : (

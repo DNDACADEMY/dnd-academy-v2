@@ -301,12 +301,14 @@ export default function SubmissionApprovals({
         <div className={styles.empty}>
           <h2>검토할 제출안이 없습니다</h2>
           <p>작성자가 제출을 완료하면 여기에서 검토할 수 있습니다.</p>
-          <button type="button" className={adminStyles.primary} onClick={onOpenTeams}>
-            조별 링크 관리
-          </button>
-          <button type="button" onClick={onOpenOrganizers}>
-            운영진 링크 관리
-          </button>
+          <div className={styles.emptyActions}>
+            <button type="button" className={adminStyles.primary} onClick={onOpenTeams}>
+              조별 링크 관리
+            </button>
+            <button type="button" onClick={onOpenOrganizers}>
+              운영진 링크 관리
+            </button>
+          </div>
         </div>
       )}
       {readyTeams.map(({ owner, rows, ready }) => (
