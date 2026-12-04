@@ -55,6 +55,10 @@ it('does not route restricted tabs to gated workspaces', () => {
   expect(adminRoute({ section: 'submissions' }, false, true, false).section).toBe('overview');
   expect(adminRoute({ section: 'weekly-notices', tab: 'recruitment-alerts' }, false, true, true).tab).toBe('weekly');
   expect(adminRoute({ section: 'weekly-notices' }, true, false, false).tab).toBe('recruitment-alerts');
+  expect(adminRoute({ section: 'weekly-notices', tab: 'standalone' }, false, true, false).tab).toBe('standalone');
+  expect(adminRoute({ section: 'weekly-notices', tab: 'standalone' }, true, false, false).tab).toBe(
+    'recruitment-alerts',
+  );
   expect(adminRoute({ section: 'cohorts', tab: 'new' }, false, true, true).tab).toBeUndefined();
 });
 

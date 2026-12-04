@@ -31,6 +31,7 @@ import HomePanel from './home-panel';
 import LoginForm from './login-form';
 import OverviewPanel from './overview-panel';
 import { SlackAdmissionsPanel } from './slack-admissions-panel';
+import StandaloneNoticesPanel from './standalone-notices-panel';
 import SubmissionsPanel from './submissions-panel';
 import WeeklyNoticesPanel from './weekly-notices-panel';
 
@@ -103,6 +104,7 @@ export default async function Admin({ searchParams }: Props) {
   const showCohorts = route.section === 'cohorts';
   const showNotices = route.section === 'weekly-notices';
   const showWeeklyNotices = showNotices && route.tab === 'weekly';
+  const showStandaloneNotices = showNotices && route.tab === 'standalone';
   const showHome = route.section === 'home';
   const showSubmissions = route.section === 'submissions';
   const showAdmissions = route.section === 'admissions';
@@ -327,7 +329,7 @@ export default async function Admin({ searchParams }: Props) {
           ) : showNotices ? (
             <section className={styles.fields} aria-labelledby="admin-slack-heading">
               <h1 id="admin-slack-heading">Slack 공지 · 알림</h1>
-              {hasAdmissions && hasContent && (
+              {hasContent && (
                 <nav className={`${styles.tabs} ${styles.slackTabs}`} aria-label="Slack 공지 · 알림">
                   <Link
                     href={adminHref({ section: 'weekly-notices', tab: 'weekly', cohortNumber })}
@@ -336,15 +338,25 @@ export default async function Admin({ searchParams }: Props) {
                     주차 공지 발송
                   </Link>
                   <Link
-                    href={adminHref({ section: 'weekly-notices', tab: 'recruitment-alerts', cohortNumber })}
-                    aria-current={!showWeeklyNotices ? 'page' : undefined}
+                    href={adminHref({ section: 'weekly-notices', tab: 'standalone', cohortNumber })}
+                    aria-current={showStandaloneNotices ? 'page' : undefined}
                   >
-                    모집 요약 자동 알림
+                    별도 공지 발송
                   </Link>
+                  {hasAdmissions && (
+                    <Link
+                      href={adminHref({ section: 'weekly-notices', tab: 'recruitment-alerts', cohortNumber })}
+                      aria-current={route.tab === 'recruitment-alerts' ? 'page' : undefined}
+                    >
+                      모집 요약 자동 알림
+                    </Link>
+                  )}
                 </nav>
               )}
               {showWeeklyNotices ? (
                 <WeeklyNoticesPanel key={`${selected?.id}:${week}`} cohortId={selected?.id} initialWeek={week} />
+              ) : showStandaloneNotices ? (
+                <StandaloneNoticesPanel key={selected?.id} cohortId={selected?.id} />
               ) : (
                 <SlackAdmissionsPanel />
               )}
