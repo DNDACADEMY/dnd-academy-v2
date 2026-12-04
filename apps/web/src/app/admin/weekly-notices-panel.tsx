@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { type FormEvent, useEffect, useState } from 'react';
+import { type FormEvent, useCallback, useEffect, useState } from 'react';
 
 import {
   noticeTimeInSeoul,
@@ -16,6 +16,7 @@ import { adminHref } from './admin-route';
 import { EditorActionBar, editorStatuses } from './editor-action-bar';
 import SlackChannelPicker from './slack-channel-picker';
 import { useUnsavedChanges } from './use-unsaved-changes';
+import { useWeeklyNoticeReceipt } from './use-weekly-notice-receipt';
 import { weeklyNoticeStatus } from './weekly-notice-status';
 import { useNoticeClock } from './weekly-notice-status-badge';
 
@@ -361,6 +362,20 @@ export default function WeeklyNoticesPanel({ cohortId, initialWeek }: { cohortId
   );
   const week = chosenWeek ?? initialWeek ?? visibleWeeks[0];
   const notice = week === undefined ? undefined : noticesByWeek.get(week);
+  const updateReceipt = useCallback((confirmed: WeeklyNotice) => {
+    setWorkspace((current) => {
+      if (!current) return current;
+      return {
+        ...current,
+        notices: current.notices.map((item) =>
+          item.cohort_id === confirmed.cohort_id && item.week === confirmed.week && item.revision < confirmed.revision
+            ? confirmed
+            : item,
+        ),
+      };
+    });
+  }, []);
+  useWeeklyNoticeReceipt(notice, now, updateReceipt);
   const otherWeeks = Array.from({ length: 52 }, (_, index) => index + 1).filter(
     (value) => !periodsByWeek.has(value) && !noticesByWeek.has(value),
   );
@@ -490,10 +505,14 @@ export default function WeeklyNoticesPanel({ cohortId, initialWeek }: { cohortId
                 onUnsavedChange={setUnsaved}
                 now={now}
                 onChange={(updated) =>
-                  setWorkspace({
-                    ...workspace,
-                    notices: [...workspace.notices.filter((item) => item.week !== updated.week), updated],
-                  })
+                  setWorkspace((current) =>
+                    current
+                      ? {
+                          ...current,
+                          notices: [...current.notices.filter((item) => item.week !== updated.week), updated],
+                        }
+                      : current,
+                  )
                 }
               />
             )}

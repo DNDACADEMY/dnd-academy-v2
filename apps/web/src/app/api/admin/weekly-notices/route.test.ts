@@ -38,6 +38,7 @@ const notice = {
   body: '팀별 일정 확인 부탁드립니다.',
 };
 const endpoint = 'https://dnd.ac/api/admin/weekly-notices';
+const deliveryRef = 'df0fec61-037c-4cc8-bdcc-4093ef23b2df';
 
 function request(action: 'send' | 'save' | 'schedule' | 'cancel', scheduledLocal?: string) {
   return new Request(endpoint, {
@@ -139,14 +140,20 @@ it('reserves the Slack message at the chosen Korean local time and saves the res
   const expected = Math.floor(future / 60_000) * 60;
   vi.mocked(scheduleSlackMessage).mockResolvedValue('reservation-1');
   vi.mocked(rpc)
-    .mockResolvedValueOnce({ ...notice, revision: 2, state: 'scheduling' })
+    .mockResolvedValueOnce({ ...notice, revision: 2, state: 'scheduling', delivery_ref: deliveryRef })
     .mockResolvedValueOnce({ ...notice, revision: 2, state: 'scheduled' });
 
   expect((await POST(request('schedule', local))).status).toBe(200);
+  expect(rpc).toHaveBeenNthCalledWith(
+    1,
+    'claim_tracked_weekly_notice_reservation',
+    expect.objectContaining({ expected_revision: 1 }),
+  );
   expect(scheduleSlackMessage).toHaveBeenCalledExactlyOnceWith(
     channel.id,
     expect.stringContaining('DND 16기'),
     expected,
+    deliveryRef,
   );
   expect(rpc).toHaveBeenLastCalledWith(
     'finish_weekly_notice_reservation',

@@ -30,7 +30,13 @@ export function slackBotConfigured() {
 }
 
 async function slackRequest(
-  method: 'users.conversations' | 'chat.postMessage' | 'chat.scheduleMessage' | 'chat.deleteScheduledMessage',
+  method:
+    | 'users.conversations'
+    | 'auth.test'
+    | 'conversations.history'
+    | 'chat.postMessage'
+    | 'chat.scheduleMessage'
+    | 'chat.deleteScheduledMessage',
   { params, body }: { params?: URLSearchParams; body?: Record<string, unknown> },
 ) {
   const token = process.env.SLACK_BOT_TOKEN;
@@ -134,13 +140,76 @@ export async function postSlackMessage(
   return result.data.ts;
 }
 
-export async function scheduleSlackMessage(channel: string, text: string, postAt: number) {
+const slackMessageTimestamp = z.string().regex(/^\d{9,12}\.\d{1,6}$/);
+const historyPage = z.object({
+  messages: z.array(
+    z.object({
+      type: z.string(),
+      ts: slackMessageTimestamp,
+      bot_id: z.string().optional(),
+      blocks: z.array(z.object({ block_id: z.string().optional() })).optional(),
+    }),
+  ),
+  has_more: z.boolean().optional(),
+  response_metadata: z.object({ next_cursor: z.string().optional() }).optional(),
+});
+
+export async function scheduleSlackMessage(channel: string, text: string, postAt: number, receiptId: string) {
   const data = await slackRequest('chat.scheduleMessage', {
-    body: { channel, text, post_at: postAt, parse: 'full', unfurl_links: false, unfurl_media: false },
+    body: {
+      channel,
+      text: text.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;'),
+      blocks: [{ type: 'section', block_id: receiptId, text: { type: 'plain_text', text } }],
+      post_at: postAt,
+      parse: 'full',
+      unfurl_links: false,
+      unfurl_media: false,
+    },
   });
   const result = z.object({ scheduled_message_id: z.string().min(1).max(100) }).safeParse(data);
   if (!result.success) throw new SlackBotError('message_status_unknown', undefined, true);
   return result.data.scheduled_message_id;
+}
+
+export async function findScheduledSlackReceipt(channel: string, scheduledAt: number, receiptId: string, now: number) {
+  const bot = z.object({ bot_id: z.string().min(1) }).safeParse(await slackRequest('auth.test', { body: {} }));
+  if (!bot.success) throw new SlackBotError('invalid_bot_identity');
+
+  let cursor = '';
+  const earliest = scheduledAt / 1000;
+  const deadline = Math.min(now, scheduledAt + 30 * 60_000) / 1000;
+  let latest = deadline;
+  for (let index = 0; index < 3; index++) {
+    const params = new URLSearchParams({
+      channel,
+      oldest: latest === deadline ? String(earliest) : (earliest - 0.000001).toFixed(6),
+      latest: String(latest),
+      inclusive: latest === deadline ? 'true' : 'false',
+      limit: '50',
+    });
+    if (cursor) params.set('cursor', cursor);
+    const page = historyPage.safeParse(await slackRequest('conversations.history', { params }));
+    if (!page.success) throw new SlackBotError('invalid_channel_history');
+    const message = page.data.messages.find(
+      (item) =>
+        item.type === 'message' &&
+        item.bot_id === bot.data.bot_id &&
+        Number(item.ts) >= earliest &&
+        Number(item.ts) <= deadline &&
+        item.blocks?.some(({ block_id }) => block_id === receiptId),
+    );
+    if (message) return message.ts;
+    const nextCursor = page.data.response_metadata?.next_cursor ?? '';
+    if (nextCursor && nextCursor !== cursor) {
+      cursor = nextCursor;
+      continue;
+    }
+    const oldestReturned = page.data.messages.at(-1);
+    if (!page.data.has_more || !oldestReturned || Number(oldestReturned.ts) >= latest) break;
+    cursor = '';
+    latest = Number(oldestReturned.ts);
+  }
+  return null;
 }
 
 export async function cancelScheduledSlackMessage(channel: string, scheduledMessageId: string) {
