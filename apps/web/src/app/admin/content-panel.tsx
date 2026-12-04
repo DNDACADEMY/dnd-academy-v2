@@ -15,14 +15,19 @@ export default function ContentPanel({
   initial,
   create,
   submissionLinks,
+  cohortNumber,
 }: {
   kind: ContentKind;
   rows: ContentSummary[];
   initial?: ContentRecord;
   create: boolean;
   submissionLinks: boolean;
+  cohortNumber?: number;
 }) {
-  const [filters, setFilters] = useState(initialFilters);
+  const [filters, setFilters] = useState({
+    ...initialFilters,
+    cohort: cohortNumber && kind !== 'organizer' ? String(cohortNumber) : '',
+  });
   const returnPositionRef = useRef<ListPosition>(null);
 
   if (initial || create) {
@@ -32,6 +37,7 @@ export default function ContentPanel({
         kind={kind}
         initial={initial}
         submissionLinks={submissionLinks}
+        cohortNumber={cohortNumber}
       />
     );
   }
@@ -39,6 +45,7 @@ export default function ContentPanel({
   return (
     <ContentLibrary
       kind={kind}
+      cohortNumber={cohortNumber}
       rows={rows}
       filters={filters}
       onFiltersChange={setFilters}

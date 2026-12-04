@@ -2,10 +2,22 @@
 
 import { useEffect } from 'react';
 
+const navigationEvent = 'dnd-admin:navigate';
+
+export function confirmAdminNavigation() {
+  return window.dispatchEvent(new Event(navigationEvent, { cancelable: true }));
+}
+
 export function useUnsavedChanges(dirty: boolean) {
   useEffect(() => {
     if (!dirty) return;
     const warn = (event: BeforeUnloadEvent) => event.preventDefault();
+    const confirm = (event: Event) => {
+      if (!event.defaultPrevented && !window.confirm('저장하지 않은 변경 사항이 있습니다. 편집 화면을 나갈까요?')) {
+        event.preventDefault();
+        event.stopPropagation();
+      }
+    };
     const confirmNavigation = (event: MouseEvent) => {
       if (
         event.defaultPrevented ||
@@ -24,14 +36,13 @@ export function useUnsavedChanges(dirty: boolean) {
         link.hasAttribute('download')
       )
         return;
-      if (!window.confirm('저장하지 않은 변경 사항이 있습니다. 편집 화면을 나갈까요?')) {
-        event.preventDefault();
-        event.stopPropagation();
-      }
+      confirm(event);
     };
+    window.addEventListener(navigationEvent, confirm);
     window.addEventListener('beforeunload', warn);
     document.addEventListener('click', confirmNavigation, true);
     return () => {
+      window.removeEventListener(navigationEvent, confirm);
       window.removeEventListener('beforeunload', warn);
       document.removeEventListener('click', confirmNavigation, true);
     };

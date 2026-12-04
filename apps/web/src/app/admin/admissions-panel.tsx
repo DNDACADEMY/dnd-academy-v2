@@ -4,25 +4,26 @@ import Link from 'next/link';
 import { useState } from 'react';
 
 import type { AdmissionsState } from '@/lib/cms/admissions-contract';
-import type { RecruitmentControls } from '@/lib/cms/recruitment-contract';
 
-import { AdmissionsApplicants, AdmissionsCohorts } from './admissions-registration';
+import { adminHref, type AdminCohort } from './admin-route';
+import { AdmissionsApplicants } from './admissions-registration';
 import { AdmissionsResults } from './admissions-results';
 import { ApplicationCountPanel } from './application-count-panel';
 import { OrganizerApplicationPanel } from './organizer-application-panel';
-import { SlackAdmissionsPanel } from './slack-admissions-panel';
 import { useAdmissionsRequests } from './use-admissions-requests';
+import { confirmAdminNavigation } from './use-unsaved-changes';
 
 import styles from './styles.module.scss';
 
-const tabs = [
+const analysisTabs = [
   ['counts', '접수 현황'],
   ['organizer-applications', '운영진 지원현황'],
+] as const;
+const resultTabs = [
   ['results', '결과 관리'],
   ['applicants', '지원자 등록'],
-  ['cohorts', '기수 등록'],
-  ['slack-alerts', 'Slack 알림'],
 ] as const;
+type AdmissionsTab = (typeof analysisTabs)[number][0] | (typeof resultTabs)[number][0];
 
 function kstDate(iso: string) {
   return new Intl.DateTimeFormat('ko-KR', {
@@ -33,25 +34,27 @@ function kstDate(iso: string) {
 }
 
 export default function AdmissionsPanel({
-  initial,
-  recruitment,
-  initialTab,
+  events = [],
+  cohort,
+  initialTab: active = 'counts',
+  initialEventId,
 }: {
-  initial: AdmissionsState;
-  recruitment: RecruitmentControls | null;
-  initialTab?: string;
+  events?: AdmissionsState['events'];
+  cohort?: AdminCohort;
+  initialTab?: AdmissionsTab;
+  initialEventId?: number;
 }) {
-  const [state, setState] = useState(initial);
-  const [cohortId, setCohortId] = useState(initial.cohorts[0]?.id ?? 0);
+  const resultsView = active === 'results' || active === 'applicants';
+  const title = resultsView ? '지원자 & 합격 발표' : '모집 현황 & 분석';
   const [eventId, setEventId] = useState(
-    initial.events.find((event) => event.is_current)?.id ?? initial.events[0]?.id ?? 0,
+    initialEventId ?? events.find(({ is_current }) => is_current)?.id ?? events[0]?.id ?? 0,
   );
-  const [active, setActive] = useState(tabs.find(([tab]) => tab === initialTab)?.[0] ?? 'results');
+  const cohortNumber = cohort?.ordinal;
   const [resetVersion, setResetVersion] = useState(0);
   const requests = useAdmissionsRequests();
   const { busy, feedback, disabled: savingDisabled, clearFeedback, retryRefresh } = requests;
 
-  const selectedEvent = state.events.find(({ id }) => id === eventId);
+  const selectedEvent = events.find(({ id }) => id === eventId);
   const dates = selectedEvent
     ? `${kstDate(selectedEvent.starts_at)}부터 · ${selectedEvent.ends_at ? kstDate(selectedEvent.ends_at) + ' 종료' : '수동 종료'}`
     : '';
@@ -59,16 +62,17 @@ export default function AdmissionsPanel({
     <label className={styles.eventPicker}>
       발표 이벤트
       <select
-        value={eventId}
-        disabled={savingDisabled || !state.events.length}
+        value={selectedEvent ? eventId : 0}
+        disabled={savingDisabled || !events.length}
         onChange={(event) => {
+          if (!confirmAdminNavigation()) return;
           setEventId(Number(event.target.value));
           setResetVersion((version) => version + 1);
           clearFeedback();
         }}
       >
-        {!state.events.length && <option value={0}>등록된 발표 일정 없음</option>}
-        {state.events.map((item) => (
+        {!selectedEvent && <option value={0}>{events.length ? '발표 이벤트 선택' : '등록된 발표 일정 없음'}</option>}
+        {events.map((item) => (
           <option key={item.id} value={item.id}>
             {item.name} · #{item.id}
             {item.is_current ? ' · 현재 이벤트' : ''}
@@ -80,31 +84,28 @@ export default function AdmissionsPanel({
   return (
     <>
       <div className={styles.pageHeading}>
-        <div>
-          <h1>모집 관리</h1>
-          <p>접수 현황, 지원자, 결과를 관리하세요.</p>
-        </div>
-        <Link href={`/admin?section=cohorts${selectedEvent ? `&cohort=${selectedEvent.cohort_id}` : ''}`}>
-          기수 일정 관리
-        </Link>
+        <h1>{title}</h1>
+        {cohort && !resultsView && (
+          <Link className={styles.secondary} href={adminHref({ section: 'cohorts', cohortNumber, tab: 'settings' })}>
+            기수 일정 관리 →
+          </Link>
+        )}
       </div>
-      <div className={styles.tabs} aria-label="모집 업무">
-        {tabs.map(([value, label]) => (
-          <button
+      <nav className={styles.tabs} aria-label={title}>
+        {(resultsView ? resultTabs : analysisTabs).map(([value, label]) => (
+          <Link
             key={value}
-            type="button"
-            aria-pressed={active === value}
-            disabled={busy}
-            onClick={() => {
-              setActive(value);
-              setResetVersion((version) => version + 1);
-              clearFeedback();
+            href={adminHref({ section: 'admissions', tab: value, cohortNumber })}
+            aria-current={active === value ? 'page' : undefined}
+            aria-disabled={savingDisabled || undefined}
+            onNavigate={(event) => {
+              if (savingDisabled) event.preventDefault();
             }}
           >
             {label}
-          </button>
+          </Link>
         ))}
-      </div>
+      </nav>
       {feedback &&
         (feedback.kind === 'refresh-error' ? (
           <div className={styles.refreshWarning}>
@@ -122,48 +123,37 @@ export default function AdmissionsPanel({
           </p>
         ))}
 
-      {active === 'counts' && <ApplicationCountPanel cohorts={state.cohorts} current={recruitment?.cohort} />}
+      {active === 'counts' && <ApplicationCountPanel cohortNumber={cohortNumber} />}
       {active === 'organizer-applications' && <OrganizerApplicationPanel />}
-      {active === 'slack-alerts' && <SlackAdmissionsPanel />}
       {active === 'results' && (
-        <section className={`${styles.card} ${styles.eventCard}`}>
-          {eventPicker}
-          {selectedEvent && (
-            <div className={styles.eventStatus}>
-              <span className={styles.pill} data-tone={selectedEvent.ready ? 'green' : 'neutral'}>
-                {selectedEvent.ready ? '공개 준비 완료' : '공개 준비 전'}
-              </span>
-              <span>{dates} (KST)</span>
-            </div>
+        <>
+          <section className={`${styles.card} ${styles.eventCard}`} aria-label="합격 발표 이벤트">
+            {eventPicker}
+            {selectedEvent && (
+              <div className={styles.eventStatus}>
+                <span className={styles.pill} data-tone={selectedEvent.ready ? 'success' : 'warning'}>
+                  {selectedEvent.ready ? '공개 준비 완료' : '공개 준비 전'}
+                </span>
+                <span>{dates} (KST)</span>
+              </div>
+            )}
+            <Link
+              className={styles.secondary}
+              href={adminHref(
+                { section: 'cohorts', tab: 'announcements', cohortNumber, event: selectedEvent?.id },
+                '#announcements',
+              )}
+            >
+              발표 일정 설정 →
+            </Link>
+          </section>
+          {initialEventId && !selectedEvent && (
+            <p role="alert">선택한 기수에서 요청한 발표 이벤트를 찾을 수 없습니다.</p>
           )}
-        </section>
+          <AdmissionsResults selectedEvent={selectedEvent} resetVersion={resetVersion} requests={requests} />
+        </>
       )}
-
-      {active === 'results' && (
-        <AdmissionsResults selectedEvent={selectedEvent} resetVersion={resetVersion} requests={requests} />
-      )}
-      {active === 'applicants' && (
-        <AdmissionsApplicants
-          cohorts={state.cohorts}
-          cohortId={cohortId}
-          setCohortId={setCohortId}
-          requests={requests}
-        />
-      )}
-      {active === 'cohorts' && (
-        <AdmissionsCohorts
-          cohorts={state.cohorts}
-          requests={requests}
-          onOpenApplicants={(id) => {
-            setCohortId(id);
-            setActive('applicants');
-          }}
-          onCohortsChange={(cohorts) => {
-            setState((previous) => ({ ...previous, cohorts }));
-            setCohortId((current) => current || cohorts[0]?.id || 0);
-          }}
-        />
-      )}
+      {active === 'applicants' && <AdmissionsApplicants cohort={cohort} requests={requests} />}
     </>
   );
 }

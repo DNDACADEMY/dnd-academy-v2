@@ -270,7 +270,10 @@ export function LinkManagement({
         </div>
       )}
       <div className={styles.columns}>
-        <section className={styles.box}>
+        <section
+          className={`${styles.box} ${styles.issueBox}`}
+          data-organizer={operationKind === 'organizer' || undefined}
+        >
           <header className={styles.cardHeading}>
             <div>
               <h2>{!team ? '운영진 작성 링크 발급' : `${team?.number}조 작성 링크 발급`}</h2>
@@ -330,7 +333,7 @@ export function LinkManagement({
               </p>
             ) : (
               <>
-                <div className={styles.segment} role="group" aria-label="등록 방식">
+                <div className={adminStyles.segmented} role="group" aria-label="등록 방식">
                   <button
                     type="button"
                     aria-pressed={targetMode === 'new'}
@@ -361,28 +364,30 @@ export function LinkManagement({
                 )}
               </>
             )}
-            <label>
-              마감 시각 (한국시간)
-              <input
-                type="datetime-local"
-                value={deadline}
-                required
-                onChange={(event) => setDeadline(event.target.value)}
-              />
-            </label>
-            <label>
-              <span>
-                링크 이름 <small>(선택)</small>
-              </span>
-              <input
-                value={label}
-                maxLength={160}
-                placeholder="비워 두면 자동으로 지정합니다"
-                onChange={(event) => setLabel(event.target.value)}
-              />
-            </label>
+            <div className={operationKind === 'organizer' ? styles.organizerFields : styles.stack}>
+              <label>
+                마감 시각 (한국시간)
+                <input
+                  type="datetime-local"
+                  value={deadline}
+                  required
+                  onChange={(event) => setDeadline(event.target.value)}
+                />
+              </label>
+              <label>
+                <span>
+                  링크 이름 <small>(선택)</small>
+                </span>
+                <input
+                  value={label}
+                  maxLength={160}
+                  placeholder="비워 두면 자동으로 지정합니다"
+                  onChange={(event) => setLabel(event.target.value)}
+                />
+              </label>
+            </div>
             {operationKind === 'organizer' && !selected && (
-              <>
+              <div className={styles.organizerFields}>
                 <label>
                   운영진 직군
                   <select
@@ -398,7 +403,7 @@ export function LinkManagement({
                   <input type="checkbox" checked={archived} onChange={(event) => setArchived(event.target.checked)} />{' '}
                   공개 운영진 페이지 하단에 이름만 표시
                 </label>
-              </>
+              </div>
             )}
             <button type="submit" className={adminStyles.primary} disabled={!canIssue}>
               링크 발급

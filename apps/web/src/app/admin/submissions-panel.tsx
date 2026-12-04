@@ -10,32 +10,41 @@ import { OrganizerSubmissionLinks } from './submission-links';
 import { TeamSubmissionLinks } from './submission-team-links';
 import { approvalOverview, type IssuedLink, type SubmissionTarget } from './submission-workspace';
 
+import adminStyles from './styles.module.scss';
 import styles from './submissions.module.scss';
 
 const views = [
-  { id: 'approvals', label: '승인 대기', description: '제출안 검토 · 게시 상태' },
-  { id: 'teams', label: '조별 링크 관리', description: '프로젝트 · 참여 후기' },
-  { id: 'organizers', label: '운영진 링크 관리', description: '운영진 소개 등록 · 수정' },
+  { id: 'approvals', label: '승인 대기' },
+  { id: 'teams', label: '조별 링크 관리' },
+  { id: 'organizers', label: '운영진 링크 관리' },
 ] as const;
 export default function SubmissionsPanel({
   workspace,
   target,
+  cohortNumber,
+  targetMismatch = false,
 }: {
   workspace: SubmissionWorkspace;
   target?: SubmissionTarget;
+  cohortNumber?: number;
+  targetMismatch?: boolean;
 }) {
   const router = useRouter();
   const searchParams = useSearchParams();
   const { view } = workspace;
   const [issued, setIssued] = useState<IssuedLink[]>([]);
   const overview = view === 'approvals' ? approvalOverview(workspace) : null;
-  const waitingCount = view === 'approvals' ? (overview?.waitingCount ?? 0) : workspace.waitingCount;
-  const cohort = view === 'organizers' ? undefined : workspace.cohorts.find(({ id }) => id === workspace.cohortId);
+  const waitingCount = workspace.waitingCount;
+  const ordinal =
+    cohortNumber ??
+    (view === 'organizers' ? undefined : workspace.cohorts.find(({ id }) => id === workspace.cohortId)?.ordinal);
 
   function selectView(next: SubmissionView) {
     if (next === view) return;
     const params = new URLSearchParams(searchParams.toString());
     params.set('view', next);
+    params.delete('cohort');
+    if (ordinal) params.set('cohortNumber', String(ordinal));
     router.push(`/admin?${params}`);
   }
 
@@ -46,41 +55,28 @@ export default function SubmissionsPanel({
   return (
     <section className={styles.panel}>
       <header className={styles.heading}>
-        <div>
-          <h1>제출 관리</h1>
-          <p>작성 링크를 발급하고 제출된 콘텐츠를 검토합니다.</p>
-        </div>
+        <h1>제출 관리</h1>
       </header>
-      <nav className={styles.tabs} aria-label="제출 관리 메뉴">
-        {views.map(({ id, label, description }) => (
+      <nav className={adminStyles.tabs} aria-label="제출 관리 메뉴">
+        {views.map(({ id, label }) => (
           <button type="button" key={id} aria-pressed={id === view} onClick={() => selectView(id)}>
-            <strong>{label}</strong>
-            <small>{description}</small>
-            {id === 'approvals' && waitingCount > 0 && <span>{waitingCount}건</span>}
+            {label}
+            {id === 'approvals' && waitingCount > 0 && (
+              <span className={adminStyles.pill} data-tone="warning">
+                {waitingCount}건
+              </span>
+            )}
           </button>
         ))}
       </nav>
-      {view !== 'organizers' && workspace.cohorts.length > 0 && (
+      {targetMismatch && (
+        <p role="alert" className={adminStyles.error}>
+          링크 발급 대상은 조회 중인 기수에 속하지 않습니다.
+        </p>
+      )}
+      {view !== 'organizers' && ordinal && (
         <div className={styles.scope}>
-          <label className={styles.cohort}>
-            기수
-            <select
-              value={cohort?.ordinal ?? ''}
-              onChange={(event) => {
-                const params = new URLSearchParams(searchParams.toString());
-                params.set('view', view);
-                params.set('cohort', event.target.value);
-                router.push(`/admin?${params}`);
-              }}
-            >
-              {!cohort && <option value="">기수 없음</option>}
-              {workspace.cohorts.map(({ id, ordinal }) => (
-                <option key={id} value={ordinal}>
-                  {ordinal}기
-                </option>
-              ))}
-            </select>
-          </label>
+          <strong>{ordinal}기</strong>
           {view === 'approvals' && <p>운영진 제출은 기수와 관계없이 표시됩니다.</p>}
         </div>
       )}

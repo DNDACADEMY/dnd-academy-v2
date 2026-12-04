@@ -11,6 +11,7 @@ import {
 } from '@/lib/cms/application-count-contract';
 
 import { ApplicationCountHistory } from './application-count-history';
+import { summarizeApplicationCounts } from './application-count-summary';
 import { RecruitmentAnalyticsPanel } from './recruitment-analytics-panel';
 
 import styles from './application-count-panel.module.scss';
@@ -19,6 +20,7 @@ import adminStyles from './styles.module.scss';
 const hourMs = 60 * 60 * 1000;
 const refreshOffsetMs = 60 * 1000;
 const number = new Intl.NumberFormat('ko-KR');
+const percent = new Intl.NumberFormat('ko-KR', { style: 'percent', maximumFractionDigits: 1 });
 const time = new Intl.DateTimeFormat('ko-KR', {
   timeZone: 'Asia/Seoul',
   dateStyle: 'short',
@@ -26,30 +28,14 @@ const time = new Intl.DateTimeFormat('ko-KR', {
 });
 const tracks = Object.entries(applicationTracks) as [ApplicationTrack, string][];
 
-type Cohort = { id: number; ordinal: number };
-
-export function ApplicationCountPanel({ cohorts, current }: { cohorts: Cohort[]; current?: number | null }) {
-  const [chosen, setChosen] = useState<number>();
-  const cohort = cohorts.find(({ ordinal }) => ordinal === (chosen ?? current)) ?? cohorts[0];
-
+export function ApplicationCountPanel({ cohortNumber }: { cohortNumber?: number }) {
   return (
     <section className={adminStyles.card} aria-labelledby="application-count-heading">
       <div className={styles.heading}>
         <h2 id="application-count-heading">접수 현황</h2>
-        {cohort && (
-          <label>
-            기수
-            <select value={cohort.ordinal} onChange={(event) => setChosen(Number(event.target.value))}>
-              {cohorts.map(({ id, ordinal }) => (
-                <option key={id} value={ordinal}>
-                  {ordinal}기
-                </option>
-              ))}
-            </select>
-          </label>
-        )}
+        {cohortNumber && <span className={adminStyles.muted}>{cohortNumber}기</span>}
       </div>
-      {cohort ? <Counts key={cohort.ordinal} ordinal={cohort.ordinal} /> : <p>등록된 기수가 없습니다.</p>}
+      {cohortNumber ? <Counts key={cohortNumber} ordinal={cohortNumber} /> : <p>등록된 기수가 없습니다.</p>}
     </section>
   );
 }
@@ -107,9 +93,8 @@ function Counts({ ordinal }: { ordinal: number }) {
     };
   }, [ordinal, refresh]);
 
-  const available = Object.values(data?.tracks ?? {}).filter((result) => typeof result === 'object');
+  const { complete, total } = summarizeApplicationCounts(data);
   const unclassified = data?.development?.unclassified ?? 0;
-  const total = available.reduce((sum, item) => sum + item.count, unclassified);
   const development = Object.entries(data?.development?.positions ?? {}).filter(([role]) => role !== 'backend') as [
     DeveloperPosition,
     number,
@@ -119,8 +104,8 @@ function Counts({ ordinal }: { ordinal: number }) {
     <>
       <div className={styles.summary}>
         <div>
-          <p>{available.length === tracks.length ? '전체 접수' : '확인된 접수'}</p>
-          <strong>{available.length ? number.format(total) + '건' : '—'}</strong>
+          <p>{complete ? '전체 접수' : '확인된 접수'}</p>
+          <strong>{total !== null ? number.format(total) + '건' : '—'}</strong>
         </div>
         <button type="button" disabled={busy} onClick={() => setRefresh((previous) => previous + 1)}>
           다시 조회
@@ -131,24 +116,41 @@ function Counts({ ordinal }: { ordinal: number }) {
           {error}
         </p>
       )}
-      <dl className={styles.tracks} aria-busy={busy}>
+      <dl className={styles.tracks} aria-label="직군별 접수" aria-busy={busy}>
         {tracks.map(([track, label]) => {
           const result = data?.tracks[track];
           return (
             <div key={track}>
               <dt>{label}</dt>
-              <dd>{typeof result === 'object' ? number.format(result.count) + '건' : '—'}</dd>
-              <small>
-                {typeof result === 'object' ? (
-                  <time dateTime={result.readAt}>{time.format(new Date(result.readAt))} 확인</time>
-                ) : result === 'unconfigured' ? (
-                  '저장된 집계 없음'
-                ) : result === 'unavailable' ? (
-                  '이번 집계 누락'
-                ) : (
-                  '집계 대기'
+              <dd>
+                <span className={styles.trackCount}>
+                  <span>{typeof result === 'object' ? number.format(result.count) + '건' : '—'}</span>
+                  {typeof result === 'object' && total !== null && (
+                    <span className={styles.trackPercent}>
+                      {percent.format(total === 0 ? 0 : result.count / total)}
+                    </span>
+                  )}
+                </span>
+                {typeof result === 'object' && total !== null && (
+                  <progress
+                    className={styles.trackProgress}
+                    aria-hidden="true"
+                    max={Math.max(1, total)}
+                    value={result.count}
+                  />
                 )}
-              </small>
+                <small>
+                  {typeof result === 'object' ? (
+                    <time dateTime={result.readAt}>{time.format(new Date(result.readAt))} 확인</time>
+                  ) : result === 'unconfigured' ? (
+                    '저장된 집계 없음'
+                  ) : result === 'unavailable' ? (
+                    '이번 집계 누락'
+                  ) : (
+                    '집계 대기'
+                  )}
+                </small>
+              </dd>
             </div>
           );
         })}

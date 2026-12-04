@@ -1,10 +1,12 @@
 'use client';
 
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 
 import type { WeeklyPeriod } from '@/lib/cms/weekly-slack-notices-contract';
 
+import { adminHref } from './admin-route';
 import CohortWeekPeriodsEditor from './cohort-week-periods-editor';
 
 import styles from './styles.module.scss';
@@ -20,6 +22,7 @@ export function CohortActivity({
   initial: WeeklyPeriod[];
   editable: boolean;
 }) {
+  const router = useRouter();
   const [periods, setPeriods] = useState(initial);
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -37,6 +40,7 @@ export function CohortActivity({
       if (!response.ok) throw new Error(result.message ?? '활동 기간을 저장하지 못했습니다.');
       setPeriods(result.periods);
       setSaved(true);
+      router.refresh();
     } finally {
       setBusy(false);
     }
@@ -55,7 +59,9 @@ export function CohortActivity({
         </div>
         {editable && (
           <div className={styles.buttons}>
-            <Link href={`/admin?section=weekly-notices&cohort=${id}`}>주차 공지 보기</Link>
+            <Link href={adminHref({ section: 'weekly-notices', tab: 'weekly', cohortNumber: ordinal })}>
+              주차 공지 보기
+            </Link>
             <button
               type="button"
               onClick={() => {

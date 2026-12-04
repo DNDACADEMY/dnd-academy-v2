@@ -1,16 +1,24 @@
 'use client';
 
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { useFormStatus } from 'react-dom';
 
 import { signIn } from './actions';
 
 import styles from './styles.module.scss';
 
-export default function LoginForm({ disabled }: { disabled: boolean }) {
+export default function LoginForm({ disabled, returnTo }: { disabled: boolean; returnTo: string }) {
   const [visible, setVisible] = useState(false);
+  const destination = useRef<HTMLInputElement>(null);
   return (
-    <form action={signIn} className={styles.loginForm}>
+    <form
+      action={signIn}
+      className={styles.loginForm}
+      onSubmit={() => {
+        if (destination.current) destination.current.value = returnTo + window.location.hash;
+      }}
+    >
+      <input type="hidden" name="returnTo" ref={destination} defaultValue={returnTo} />
       <label>
         이메일
         <input name="email" type="email" placeholder="name@example.com" autoComplete="username" required />

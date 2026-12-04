@@ -7,12 +7,6 @@
   gap: 16px;
 }
 
-.heading label {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
 .summary {
   padding: 16px 0;
 
@@ -44,6 +38,23 @@
     font-weight: 700;
     font-variant-numeric: tabular-nums;
   }
+}
+
+.trackCount {
+  display: flex;
+  gap: 0.5rem;
+  align-items: baseline;
+  justify-content: space-between;
+}
+.trackPercent {
+  color: var(--blue);
+  font-size: 0.86rem;
+}
+.trackProgress {
+  display: block;
+  height: 0.42rem;
+  margin-block: 0.45rem;
+  accent-color: var(--blue);
 }
 
 .breakdown {
@@ -91,35 +102,11 @@
   }
 }
 
-.historyFilters,
-.period {
+.historyFilters {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
   gap: 8px;
-}
-
-.history .period {
-  gap: 4px;
-  padding: 3px;
-  border: 1px solid #cad4e4;
-  border-radius: 10px;
-  background: #f0f4fa;
-
-  button {
-    padding: 6px 12px;
-    border: 1px solid transparent;
-    border-radius: 7px;
-    background: transparent;
-    color: #475570;
-  }
-
-  button[aria-pressed='true'] {
-    border-color: #cad4e4;
-    background: #fff;
-    color: #173f7f;
-    font-weight: 700;
-  }
 }
 
 .chart {
@@ -360,5 +347,32 @@
     width: fit-content;
     cursor: pointer;
     font-weight: 700;
+  }
+}
+
+.analyticsSkeleton {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 8rem), 1fr));
+  gap: 0.6rem;
+  margin-top: 0.55rem;
+
+  span {
+    height: 4rem;
+    border-radius: 0.55rem;
+    background: linear-gradient(90deg, var(--surface-subtle), var(--tone-info-bg), var(--surface-subtle));
+    background-size: 200% auto;
+    animation: analytics-loading 1.6s linear infinite;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    span {
+      animation: none;
+    }
+  }
+}
+
+@keyframes analytics-loading {
+  to {
+    background-position: -200% 0;
   }
 }
