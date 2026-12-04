@@ -3,29 +3,126 @@ import { createHmac, timingSafeEqual } from 'node:crypto';
 import { after } from 'next/server';
 import { z } from 'zod';
 
-import { meetingActions, slackMemberId } from '@/lib/cms/regular-meeting-contract';
+import {
+  formatMeetingTime,
+  meetingActions,
+  meetingRescheduleModal,
+  slackMemberId,
+} from '@/lib/cms/regular-meeting-contract';
 import { runRegularMeeting } from '@/lib/cms/regular-meeting-worker';
-import { updateSlackMessage } from '@/lib/cms/slack-bot';
+import { openSlackView, updateSlackMessage } from '@/lib/cms/slack-bot';
 import { rpc } from '@/lib/cms/supabase';
 
 export const maxDuration = 60;
 
 const headers = { 'Cache-Control': 'private, no-store' };
-const action = z.object({
-  type: z.literal('block_actions'),
+const containerSchema = z.object({
+  channel_id: z.string().regex(/^D[A-Z0-9]{2,49}$/),
+  message_ts: z.string().regex(/^\d{9,12}\.\d{1,6}$/),
+});
+const identity = {
   user: z.object({ id: slackMemberId }),
   team: z.object({ id: z.string() }),
-  container: z.object({
-    channel_id: z.string().regex(/^D[A-Z0-9]{2,49}$/),
-    message_ts: z.string().regex(/^\d{9,12}\.\d{1,6}$/),
-  }),
+};
+const modal = meetingRescheduleModal;
+const action = z.object({
+  type: z.literal('block_actions'),
+  ...identity,
+  trigger_id: z.string().min(1).max(200).optional(),
+  container: containerSchema,
   actions: z.tuple([
     z.object({
-      action_id: z.enum([meetingActions.confirm, meetingActions.skip]),
+      action_id: z.enum([meetingActions.confirm, meetingActions.skip, meetingActions.reschedule]),
       value: z.iso.date(),
     }),
   ]),
 });
+const submission = z.object({
+  type: z.literal('view_submission'),
+  ...identity,
+  view: z.object({
+    callback_id: z.literal(modal.callback),
+    private_metadata: z.string().max(500),
+    state: z.object({
+      values: z.object({
+        [modal.dateBlock]: z.object({ [modal.input]: z.object({ selected_date: z.iso.date() }) }),
+        [modal.timeBlock]: z.object({
+          [modal.input]: z.object({ selected_time: z.string().regex(/^(?:[01]\d|2[0-3]):[0-5]\d$/) }),
+        }),
+      }),
+    }),
+  }),
+});
+const interaction = z.discriminatedUnion('type', [action, submission]);
+const modalMetadata = z.object({ day: z.iso.date(), container: containerSchema });
+
+function rescheduleView(day: string, container: z.infer<typeof containerSchema>) {
+  return {
+    type: 'modal',
+    callback_id: modal.callback,
+    private_metadata: JSON.stringify({ day, container }),
+    title: { type: 'plain_text', text: '정기회의 일정 변경' },
+    submit: { type: 'plain_text', text: '변경하고 승인' },
+    close: { type: 'plain_text', text: '취소' },
+    blocks: [
+      {
+        type: 'input',
+        block_id: modal.dateBlock,
+        label: { type: 'plain_text', text: '회의 날짜' },
+        element: { type: 'datepicker', action_id: modal.input, initial_date: day },
+      },
+      {
+        type: 'input',
+        block_id: modal.timeBlock,
+        label: { type: 'plain_text', text: '회의 시간 (한국 시간)' },
+        element: { type: 'timepicker', action_id: modal.input, initial_time: '21:00', timezone: 'Asia/Seoul' },
+      },
+    ],
+  };
+}
+
+function approveAfterResponse(day: string, container: z.infer<typeof containerSchema>, text: string) {
+  after(() => updateSlackMessage(container.channel_id, container.message_ts, text).catch(() => undefined));
+  after(async () => {
+    await runRegularMeeting(day);
+  });
+}
+
+async function handleReschedule(data: z.infer<typeof submission>, receivedAt: string) {
+  const metadata = modalMetadata.safeParse(JSON.parse(data.view.private_metadata));
+  if (!metadata.success) return new Response(null, { status: 422, headers });
+
+  const values = data.view.state.values;
+  const newDay = values[modal.dateBlock][modal.input].selected_date;
+  const newTime = values[modal.timeBlock][modal.input].selected_time;
+  const outcome = await rpc<'approved' | 'expired' | 'unavailable' | 'invalid_date' | 'invalid_time' | 'conflict'>(
+    'reschedule_regular_meeting',
+    { day: metadata.data.day, member_id: data.user.id, new_day: newDay, new_time: newTime, at_time: receivedAt },
+  );
+  if (outcome === 'approved') {
+    approveAfterResponse(
+      newDay,
+      metadata.data.container,
+      `${newDay} ${formatMeetingTime(newTime)} (한국 시간) 정기회의로 변경해 승인했습니다. 회의록과 채널 공지를 준비합니다.`,
+    );
+    return new Response(null, { status: 200, headers });
+  }
+
+  const errors = {
+    expired: '화요일 자정이 지나 일정을 변경할 수 없습니다.',
+    unavailable: '이미 처리된 요청이거나 확인 담당자가 아닙니다.',
+    invalid_date: '확인 DM을 받은 화요일 다음 날부터 다음 주 화요일까지 선택해 주세요.',
+    invalid_time: '당일 리마인더를 보낼 수 있도록 오전 9시 이후로 선택해 주세요.',
+    conflict: '선택한 날짜에 다른 정기회의가 있습니다.',
+  };
+  return Response.json(
+    {
+      response_action: 'errors',
+      errors: { [outcome === 'invalid_time' ? modal.timeBlock : modal.dateBlock]: errors[outcome] },
+    },
+    { headers },
+  );
+}
 
 function validSlackSignature(request: Request, body: string, secret: string) {
   const timestamp = request.headers.get('x-slack-request-timestamp') ?? '';
@@ -56,20 +153,31 @@ export async function POST(request: Request) {
   } catch {
     return new Response(null, { status: 422, headers });
   }
-  const parsed = action.safeParse(data);
+  const parsed = interaction.safeParse(data);
   if (!parsed.success || parsed.data.team.id !== workspace) return new Response(null, { status: 422, headers });
+  if (parsed.data.type === 'view_submission') {
+    try {
+      return await handleReschedule(parsed.data, receivedAt);
+    } catch {
+      return new Response(null, { status: 503, headers });
+    }
+  }
   const {
     user,
     container,
     actions: [decision],
   } = parsed.data;
-  const confirmed = decision.action_id === meetingActions.confirm;
 
   try {
+    if (decision.action_id === meetingActions.reschedule) {
+      if (!parsed.data.trigger_id) return new Response(null, { status: 422, headers });
+      await openSlackView(parsed.data.trigger_id, rescheduleView(decision.value, container));
+      return new Response(null, { status: 200, headers });
+    }
     const outcome = await rpc<'approved' | 'skipped' | 'expired' | 'unchanged'>('decide_regular_meeting', {
       day: decision.value,
       member_id: user.id,
-      confirmed,
+      confirmed: decision.action_id === meetingActions.confirm,
       at_time: receivedAt,
     });
     if (outcome !== 'unchanged') {
@@ -78,12 +186,10 @@ export async function POST(request: Request) {
         skipped: `${decision.value} 정기회의는 휴회로 처리했습니다.`,
         expired: `${decision.value} 정기회의의 응답 기한이 종료되었습니다. 이번 주는 휴회입니다.`,
       }[outcome];
-      after(() => updateSlackMessage(container.channel_id, container.message_ts, text).catch(() => undefined));
       if (outcome === 'approved') {
-        // Acknowledge Slack first. The worker claims the exact date, and Cron can pick up an unclaimed approval.
-        after(async () => {
-          await runRegularMeeting(decision.value);
-        });
+        approveAfterResponse(decision.value, container, text);
+      } else {
+        after(() => updateSlackMessage(container.channel_id, container.message_ts, text).catch(() => undefined));
       }
     }
     return new Response(null, { status: 200, headers });

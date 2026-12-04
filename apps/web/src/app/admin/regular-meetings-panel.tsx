@@ -2,14 +2,24 @@
 
 import { useEffect, useState } from 'react';
 
-import { type MeetingPanelData, type MeetingSettings, meetingLabels } from '@/lib/cms/regular-meeting-contract';
+import {
+  formatMeetingTime,
+  type MeetingPanelData,
+  type MeetingSettings,
+  meetingLabels,
+} from '@/lib/cms/regular-meeting-contract';
 
 import SlackChannelPicker from './slack-channel-picker';
 import SlackPicker from './slack-picker';
 
 import styles from './styles.module.scss';
 
-const initialSettings = { enabled: false, approver_id: '', channel_id: '' } satisfies MeetingSettings;
+const initialSettings = {
+  enabled: false,
+  approver_id: '',
+  channel_id: '',
+  next_meeting_date: null,
+} satisfies MeetingSettings;
 
 export default function RegularMeetingsPanel() {
   const [data, setData] = useState<MeetingPanelData>();
@@ -62,10 +72,10 @@ export default function RegularMeetingsPanel() {
     <section className={styles.fields} aria-labelledby="regular-meetings-heading">
       <h2 id="regular-meetings-heading">정기회의 자동 공지</h2>
       <p>
-        화요일 오전 9시에 디디가 담당자에게 확인을 보냅니다. 담당자가 진행을 누르면 수요일 오후 9시 회의의 Notion
-        회의록과 Slack 공지가 생성됩니다.
+        매주 화요일 오전 9시에 디디가 담당자에게 확인 DM을 보냅니다. 승인하거나 날짜·시간을 변경해 저장하면 회의록과
+        Slack 공지가 생성되며, 확정된 회의 당일 오전 9시에 리마인더를 보냅니다.
       </p>
-      <p>휴회를 누르거나 화요일 자정(수요일 오전 0시)까지 응답이 없으면 그 주는 건너뜁니다. 시간은 한국 기준입니다.</p>
+      <p>반려하거나 화요일 자정(수요일 오전 0시)까지 응답이 없으면 그 주는 휴회합니다. 시간은 한국 기준입니다.</p>
       {data && (
         <>
           {!data.configured && <p>운영 Notion과 Slack 승인 연결을 설정한 뒤 자동화를 시작할 수 있습니다.</p>}
@@ -105,6 +115,29 @@ export default function RegularMeetingsPanel() {
                 disabled={saving}
                 onSelect={(channel_id) => setSettings({ ...settings, channel_id })}
               />
+              <SlackChannelPicker
+                channels={data.channels}
+                channelId={settings.reminder_channel_id ?? ''}
+                disabled={saving}
+                label="당일 리마인더 채널"
+                onSelect={(reminder_channel_id) => setSettings({ ...settings, reminder_channel_id })}
+              />
+              {settings.reminder_channel_id ? (
+                <button type="button" onClick={() => setSettings({ ...settings, reminder_channel_id: null })}>
+                  공지 채널과 같게 설정
+                </button>
+              ) : (
+                <p>리마인더 채널을 선택하지 않으면 공지 채널로 발송합니다.</p>
+              )}
+              <label>
+                변경할 회의 날짜
+                <input
+                  type="date"
+                  value={settings.next_meeting_date ?? ''}
+                  onChange={(event) => setSettings({ ...settings, next_meeting_date: event.target.value || null })}
+                />
+              </label>
+              <p>기본 일정은 수요일 오후 9시입니다. 확인 DM이 발송되기 전까지 해당 회차의 날짜를 변경할 수 있습니다.</p>
               <label>
                 <input
                   type="checkbox"
@@ -131,7 +164,7 @@ export default function RegularMeetingsPanel() {
             <ul>
               {data.meetings.map((meeting) => (
                 <li key={meeting.meeting_date}>
-                  {meeting.meeting_date} · {meetingLabels[meeting.state]}
+                  {meeting.meeting_date} {formatMeetingTime(meeting.meeting_time)} · {meetingLabels[meeting.state]}
                   {meeting.notion_url && (
                     <>
                       {' '}
@@ -149,6 +182,8 @@ export default function RegularMeetingsPanel() {
                       </a>
                     </>
                   )}
+                  {meeting.reminder_state === 'sent' && ' · 당일 리마인더 발송 완료'}
+                  {meeting.reminder_state === 'needs_review' && ' · 당일 리마인더 발송 확인 필요'}
                 </li>
               ))}
             </ul>
