@@ -1,0 +1,75 @@
+import { createMeetingMinutes } from './meeting-notion';
+import { runRegularMeeting } from './regular-meeting-worker';
+import { postSlackMessage } from './slack-bot';
+import { requireNoticeChannel } from './slack-notice-delivery';
+import { rpc } from './supabase';
+
+vi.mock('./meeting-notion', () => ({ createMeetingMinutes: vi.fn<typeof createMeetingMinutes>() }));
+vi.mock('./slack-bot', () => ({ postSlackMessage: vi.fn<typeof postSlackMessage>() }));
+vi.mock('./slack-notice-delivery', () => ({ requireNoticeChannel: vi.fn<typeof requireNoticeChannel>() }));
+vi.mock('./supabase', () => ({ rpc: vi.fn<typeof rpc>() }));
+
+const meeting_date = '2026-12-09';
+const claim = { meeting_date, approver_id: 'UMEMBER', channel_id: 'CSELECTED' };
+const page = 'https://www.notion.so/meeting';
+
+beforeEach(() => vi.resetAllMocks());
+
+it('sends the confirmation DM without creating a Notion page or posting the channel announcement', async () => {
+  vi.mocked(rpc).mockResolvedValueOnce({ ...claim, state: 'requesting' });
+  vi.mocked(postSlackMessage).mockResolvedValueOnce('1796745600.000001');
+
+  expect(await runRegularMeeting()).toBe('requested');
+  expect(createMeetingMinutes).not.toHaveBeenCalled();
+  expect(postSlackMessage).toHaveBeenCalledExactlyOnceWith(
+    'UMEMBER',
+    expect.objectContaining({ text: expect.stringContaining('수요일 오전 0시') }),
+  );
+});
+
+it('posts the page only after approval and persists the announcement receipt', async () => {
+  vi.mocked(rpc).mockResolvedValueOnce({ ...claim, state: 'publishing' });
+  vi.mocked(createMeetingMinutes).mockResolvedValueOnce(page);
+  vi.mocked(postSlackMessage).mockResolvedValueOnce('1796745600.000001');
+
+  expect(await runRegularMeeting(meeting_date)).toBe('sent');
+  expect(rpc).toHaveBeenNthCalledWith(1, 'claim_regular_meeting', { selected_day: meeting_date });
+  expect(createMeetingMinutes).toHaveBeenCalledExactlyOnceWith(meeting_date);
+  expect(postSlackMessage).toHaveBeenCalledExactlyOnceWith('CSELECTED', expect.stringContaining(page));
+  expect(rpc).toHaveBeenLastCalledWith('finish_regular_meeting', {
+    day: meeting_date,
+    expected: 'publishing',
+    outcome: 'sent',
+    page_url: page,
+    message_ts: '1796745600.000001',
+  });
+});
+
+it('leaves an uncertain announcement for review without repeating the remote write', async () => {
+  vi.mocked(rpc).mockResolvedValueOnce({ ...claim, state: 'publishing' });
+  vi.mocked(createMeetingMinutes).mockResolvedValueOnce(page);
+  vi.mocked(postSlackMessage).mockRejectedValueOnce(new Error('timed out'));
+
+  expect(await runRegularMeeting()).toBe('needs_review');
+  expect(postSlackMessage).toHaveBeenCalledOnce();
+  expect(rpc).toHaveBeenLastCalledWith('finish_regular_meeting', expect.objectContaining({ outcome: 'needs_review' }));
+  expect(postSlackMessage).toHaveBeenCalledExactlyOnceWith('CSELECTED', expect.stringContaining(page));
+});
+
+it('creates and records the Wednesday minutes even when Slack channel validation fails', async () => {
+  vi.mocked(rpc).mockResolvedValueOnce({ ...claim, state: 'publishing' });
+  vi.mocked(createMeetingMinutes).mockResolvedValueOnce(page);
+  vi.mocked(requireNoticeChannel).mockRejectedValueOnce(new Error('unavailable'));
+
+  expect(await runRegularMeeting(meeting_date)).toBe('needs_review');
+  expect(createMeetingMinutes).toHaveBeenCalledExactlyOnceWith(meeting_date);
+  expect(rpc).toHaveBeenNthCalledWith(
+    2,
+    'finish_regular_meeting',
+    expect.objectContaining({
+      outcome: 'publishing',
+      page_url: page,
+    }),
+  );
+  expect(postSlackMessage).not.toHaveBeenCalled();
+});
