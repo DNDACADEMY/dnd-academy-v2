@@ -66,9 +66,17 @@ export async function runRegularMeeting(selectedDay?: string) {
     const pageUrl = await createMeetingMinutes(day);
     await finish('publishing', pageUrl);
     await requireNoticeChannel(channel);
+    const [year, month, dayOfMonth] = day.split('-').map(Number);
     const ts = await postSlackMessage(
       channel,
-      `DND 정기회의 · ${day} (수) 오후 9시 (KST)\n회의록: <${pageUrl}|Notion 회의록>\n공유할 안건은 회의록에 적어 주세요.`,
+      [
+        '<!channel> *DND 정기회의 안내*',
+        '',
+        `*일시*  ${year}년 ${month}월 ${dayOfMonth}일 (수) 오후 9시 (한국 시간)`,
+        `*회의록*  <${pageUrl}|Notion 회의록 열기>`,
+        '',
+        '공유하거나 논의할 내용은 회의 전에 회의록의 *안건*에 적어 주세요.',
+      ].join('\n'),
     );
     await finish('sent', pageUrl, ts);
     return 'sent';
