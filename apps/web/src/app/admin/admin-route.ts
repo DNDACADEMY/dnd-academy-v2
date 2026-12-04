@@ -88,7 +88,10 @@ export function adminRoute(query: AdminQuery, hasAdmissions: boolean, hasContent
         return { section: 'weekly-notices', tab: 'recruitment-alerts' } as const;
       }
       return hasContent
-        ? ({ section: 'weekly-notices', tab: tab === 'standalone' ? tab : 'weekly' } as const)
+        ? ({
+            section: 'weekly-notices',
+            tab: tab === 'standalone' || tab === 'regular-meetings' ? tab : 'weekly',
+          } as const)
         : overview;
     case 'admissions':
       return hasAdmissions ? admissionsRoute(tab) : overview;

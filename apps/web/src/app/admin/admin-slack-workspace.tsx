@@ -1,6 +1,7 @@
 import Link from 'next/link';
 
 import { adminHref, type adminRoute } from './admin-route';
+import RegularMeetingsPanel from './regular-meetings-panel';
 import { SlackAdmissionsPanel } from './slack-admissions-panel';
 import StandaloneNoticesPanel from './standalone-notices-panel';
 import WeeklyNoticesPanel from './weekly-notices-panel';
@@ -43,6 +44,12 @@ export default function AdminSlackWorkspace({
           >
             별도 공지 발송
           </Link>
+          <Link
+            href={adminHref({ section: 'weekly-notices', tab: 'regular-meetings', cohortNumber })}
+            aria-current={tab === 'regular-meetings' ? 'page' : undefined}
+          >
+            정기회의 자동 공지
+          </Link>
           {hasAdmissions && (
             <Link
               href={adminHref({ section: 'weekly-notices', tab: 'recruitment-alerts', cohortNumber })}
@@ -57,6 +64,8 @@ export default function AdminSlackWorkspace({
         <WeeklyNoticesPanel key={`${cohortId}:${week}`} cohortId={cohortId} initialWeek={week} />
       ) : showStandaloneNotices ? (
         <StandaloneNoticesPanel key={cohortId} cohortId={cohortId} />
+      ) : tab === 'regular-meetings' ? (
+        <RegularMeetingsPanel />
       ) : (
         <SlackAdmissionsPanel />
       )}
