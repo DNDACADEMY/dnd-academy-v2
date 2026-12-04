@@ -13,6 +13,8 @@ type MeetingClaim = {
   meeting_time: string;
 };
 
+const meetingLocation = '회의는 운영진 디스코드 채널에서 진행합니다.';
+
 function formatMeetingDate(day: string) {
   const [year, month, dayOfMonth] = day.split('-').map(Number);
   const weekday = ['일', '월', '화', '수', '목', '금', '토'][new Date(`${day}T00:00:00Z`).getUTCDay()];
@@ -41,7 +43,10 @@ export async function runRegularMeeting(selectedDay?: string) {
 
   try {
     if (state === 'requesting') {
-      const text = `${formatMeetingDate(day)} ${formatMeetingTime(time)} 정기회의입니다. 승인하거나 날짜·시간을 변경해 주세요. 화요일 자정(수요일 오전 0시)까지 응답이 없으면 이번 회의는 휴회합니다.`;
+      const text = [
+        `${formatMeetingDate(day)} ${formatMeetingTime(time)} 정기회의입니다. ${meetingLocation}`,
+        '승인하거나 날짜·시간을 변경해 주세요. 화요일 자정(수요일 오전 0시)까지 응답이 없으면 이번 회의는 휴회합니다.',
+      ].join('\n');
       await postSlackMessage(approver, {
         text,
         blocks: [
@@ -85,6 +90,7 @@ export async function runRegularMeeting(selectedDay?: string) {
         '<!channel> *DND 정기회의 안내*',
         '',
         `*일시*  ${formatMeetingDate(day)} ${formatMeetingTime(time)} (한국 시간)`,
+        meetingLocation,
         `*회의록*  <${pageUrl}|Notion 회의록 열기>`,
         '',
         '공유하거나 논의할 내용은 회의 전에 회의록의 *안건*에 적어 주세요.',
@@ -117,6 +123,7 @@ export async function runRegularMeetingReminder() {
       [
         '<!channel> *오늘 DND 정기회의가 있습니다*',
         `*일시*  오늘 ${formatMeetingTime(time)} (한국 시간)`,
+        meetingLocation,
         `*회의록*  <${page}|Notion 회의록 열기>`,
       ].join('\n'),
     );
