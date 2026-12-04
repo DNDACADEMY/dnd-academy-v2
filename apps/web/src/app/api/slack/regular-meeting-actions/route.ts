@@ -10,8 +10,8 @@ import {
   slackMemberId,
 } from '@/lib/cms/regular-meeting-contract';
 import { runRegularMeeting } from '@/lib/cms/regular-meeting-worker';
-import { openSlackView, updateSlackMessage } from '@/lib/cms/slack-bot';
-import { rpc } from '@/lib/cms/supabase';
+import { openSlackView, SlackBotError, updateSlackMessage } from '@/lib/cms/slack-bot';
+import { database, DatabaseError, rpc } from '@/lib/cms/supabase';
 
 export const maxDuration = 60;
 
@@ -82,10 +82,39 @@ function rescheduleView(day: string, container: z.infer<typeof containerSchema>)
 }
 
 function approveAfterResponse(day: string, container: z.infer<typeof containerSchema>, text: string) {
-  after(() => updateSlackMessage(container.channel_id, container.message_ts, text).catch(() => undefined));
+  completeConfirmationMessage(container, text);
   after(async () => {
     await runRegularMeeting(day);
   });
+}
+
+function completeConfirmationMessage(container: z.infer<typeof containerSchema>, text: string) {
+  after(async () => {
+    try {
+      await updateSlackMessage(container.channel_id, container.message_ts, text);
+    } catch (error) {
+      const reason = error instanceof SlackBotError ? error.code : 'unexpected_error';
+      console.warn('Could not clear regular meeting confirmation buttons', reason);
+    }
+  });
+}
+
+async function canOpenReschedule(day: string, memberId: string, receivedAt: string) {
+  const { data: meeting, error } = await database()
+    .from('regular_meetings')
+    .select('state, confirmation_date')
+    .eq('meeting_date', day)
+    .eq('approver_id', memberId)
+    .maybeSingle();
+  if (error) throw new DatabaseError(error.code);
+  if (!meeting || !['requesting', 'awaiting'].includes(meeting.state)) return false;
+
+  const dayMs = 24 * 60 * 60 * 1000;
+  const confirmationStart = meeting.confirmation_date
+    ? Date.parse(`${meeting.confirmation_date}T00:00:00+09:00`)
+    : Date.parse(`${day}T00:00:00+09:00`) - dayMs;
+  const elapsedMs = Date.parse(receivedAt) - confirmationStart;
+  return elapsedMs >= 9 * 60 * 60 * 1000 && elapsedMs < dayMs;
 }
 
 async function handleReschedule(data: z.infer<typeof submission>, receivedAt: string) {
@@ -171,7 +200,9 @@ export async function POST(request: Request) {
   try {
     if (decision.action_id === meetingActions.reschedule) {
       if (!parsed.data.trigger_id) return new Response(null, { status: 422, headers });
-      await openSlackView(parsed.data.trigger_id, rescheduleView(decision.value, container));
+      if (await canOpenReschedule(decision.value, user.id, receivedAt)) {
+        await openSlackView(parsed.data.trigger_id, rescheduleView(decision.value, container));
+      }
       return new Response(null, { status: 200, headers });
     }
     const outcome = await rpc<'approved' | 'skipped' | 'expired' | 'unchanged'>('decide_regular_meeting', {
@@ -189,7 +220,7 @@ export async function POST(request: Request) {
       if (outcome === 'approved') {
         approveAfterResponse(decision.value, container, text);
       } else {
-        after(() => updateSlackMessage(container.channel_id, container.message_ts, text).catch(() => undefined));
+        completeConfirmationMessage(container, text);
       }
     }
     return new Response(null, { status: 200, headers });

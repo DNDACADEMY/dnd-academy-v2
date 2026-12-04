@@ -224,7 +224,7 @@ export async function postSlackMessage(
 }
 
 export async function updateSlackMessage(channel: string, ts: string, text: string) {
-  await slackRequest('chat.update', { body: { channel, ts, text, blocks: [] } });
+  await slackRequest('chat.update', { body: { channel, ts, text, blocks: [], as_user: true } });
 }
 
 export async function openSlackView(triggerId: string, view: Record<string, unknown>) {
