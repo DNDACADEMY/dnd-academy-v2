@@ -35,7 +35,10 @@ it('posts the page only after approval and persists the announcement receipt', a
   expect(await runRegularMeeting(meeting_date)).toBe('sent');
   expect(rpc).toHaveBeenNthCalledWith(1, 'claim_regular_meeting', { selected_day: meeting_date });
   expect(createMeetingMinutes).toHaveBeenCalledExactlyOnceWith(meeting_date);
-  expect(postSlackMessage).toHaveBeenCalledExactlyOnceWith('CSELECTED', expect.stringContaining(page));
+  expect(postSlackMessage).toHaveBeenCalledExactlyOnceWith(
+    'CSELECTED',
+    `<!channel> *DND 정기회의 안내*\n\n*일시*  2026년 12월 9일 (수) 오후 9시 (한국 시간)\n*회의록*  <${page}|Notion 회의록 열기>\n\n공유하거나 논의할 내용은 회의 전에 회의록의 *안건*에 적어 주세요.`,
+  );
   expect(rpc).toHaveBeenLastCalledWith('finish_regular_meeting', {
     day: meeting_date,
     expected: 'publishing',
