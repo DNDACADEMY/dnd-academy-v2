@@ -1,6 +1,6 @@
 import 'server-only';
 import { createMeetingMinutes, notionMeetingsConfigured } from './meeting-notion';
-import { meetingActions } from './regular-meeting-contract';
+import { formatMeetingTime, meetingActions } from './regular-meeting-contract';
 import { postSlackMessage, slackBotConfigured } from './slack-bot';
 import { requireNoticeChannel } from './slack-notice-delivery';
 import { rpc } from './supabase';
@@ -10,6 +10,7 @@ type MeetingClaim = {
   state: 'requesting' | 'publishing';
   approver_id: string;
   channel_id: string;
+  meeting_time: string;
 };
 
 function formatMeetingDate(day: string) {
@@ -34,13 +35,13 @@ export async function runRegularMeeting(selectedDay?: string) {
     selectedDay ? { selected_day: selectedDay } : undefined,
   );
   if (!claim) return 'idle';
-  const { meeting_date: day, state, channel_id: channel, approver_id: approver } = claim;
+  const { meeting_date: day, state, channel_id: channel, approver_id: approver, meeting_time: time } = claim;
   const finish = (outcome: string, pageUrl?: string, slackTs?: string) =>
     rpc('finish_regular_meeting', { day, expected: state, outcome, page_url: pageUrl, message_ts: slackTs });
 
   try {
     if (state === 'requesting') {
-      const text = `${formatMeetingDate(day)} 오후 9시 정기회의를 진행할까요? 진행을 누르면 회의록을 만들고 지정 채널에 공지합니다. 화요일 자정(수요일 오전 0시)까지 응답이 없으면 건너뜁니다.`;
+      const text = `${formatMeetingDate(day)} ${formatMeetingTime(time)} 정기회의입니다. 승인하거나 날짜·시간을 변경해 주세요. 화요일 자정(수요일 오전 0시)까지 응답이 없으면 이번 회의는 휴회합니다.`;
       await postSlackMessage(approver, {
         text,
         blocks: [
@@ -50,15 +51,21 @@ export async function runRegularMeeting(selectedDay?: string) {
             elements: [
               {
                 type: 'button',
-                text: { type: 'plain_text', text: '진행' },
+                text: { type: 'plain_text', text: '승인' },
                 style: 'primary',
                 action_id: meetingActions.confirm,
                 value: day,
               },
               {
                 type: 'button',
-                text: { type: 'plain_text', text: '휴회' },
+                text: { type: 'plain_text', text: '반려' },
                 action_id: meetingActions.skip,
+                value: day,
+              },
+              {
+                type: 'button',
+                text: { type: 'plain_text', text: '회의시간 변경' },
+                action_id: meetingActions.reschedule,
                 value: day,
               },
             ],
@@ -77,7 +84,7 @@ export async function runRegularMeeting(selectedDay?: string) {
       [
         '<!channel> *DND 정기회의 안내*',
         '',
-        `*일시*  ${formatMeetingDate(day)} 오후 9시 (한국 시간)`,
+        `*일시*  ${formatMeetingDate(day)} ${formatMeetingTime(time)} (한국 시간)`,
         `*회의록*  <${pageUrl}|Notion 회의록 열기>`,
         '',
         '공유하거나 논의할 내용은 회의 전에 회의록의 *안건*에 적어 주세요.',
@@ -93,12 +100,15 @@ export async function runRegularMeeting(selectedDay?: string) {
 }
 
 export async function runRegularMeetingReminder() {
-  const meeting = await rpc<{ meeting_date: string; channel_id: string; notion_url: string } | null>(
-    'claim_regular_meeting_reminder',
-  );
+  const meeting = await rpc<{
+    meeting_date: string;
+    meeting_time: string;
+    channel_id: string;
+    notion_url: string;
+  } | null>('claim_regular_meeting_reminder');
   if (!meeting) return 'idle';
 
-  const { meeting_date: day, channel_id: channel, notion_url: page } = meeting;
+  const { meeting_date: day, meeting_time: time, channel_id: channel, notion_url: page } = meeting;
   let messageTs: string | undefined;
   try {
     await requireNoticeChannel(channel);
@@ -106,7 +116,7 @@ export async function runRegularMeetingReminder() {
       channel,
       [
         '<!channel> *오늘 DND 정기회의가 있습니다*',
-        '*일시*  오늘 오후 9시 (한국 시간)',
+        `*일시*  오늘 ${formatMeetingTime(time)} (한국 시간)`,
         `*회의록*  <${page}|Notion 회의록 열기>`,
       ].join('\n'),
     );

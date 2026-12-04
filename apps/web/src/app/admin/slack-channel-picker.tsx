@@ -12,12 +12,14 @@ export default function SlackChannelPicker({
   disabled,
   onSelect,
   inherited = false,
+  label = '발송 채널',
 }: {
   channels: SlackChannel[] | null;
   channelId: string;
   disabled: boolean;
   onSelect: (id: string) => void;
   inherited?: boolean;
+  label?: string;
 }) {
   const channel = channels?.find(({ id }) => id === channelId);
   return (
@@ -30,7 +32,7 @@ export default function SlackChannelPicker({
       }))}
       selectedId={channelId}
       onSelect={onSelect}
-      label="발송 채널"
+      label={label}
       placeholder="#채널 이름"
       resultsLabel="Slack 채널 검색 결과"
       disabled={disabled}

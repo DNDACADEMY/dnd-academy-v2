@@ -3,14 +3,17 @@ import { createHmac } from 'node:crypto';
 import { after } from 'next/server';
 
 import { runRegularMeeting } from '@/lib/cms/regular-meeting-worker';
-import { updateSlackMessage } from '@/lib/cms/slack-bot';
+import { openSlackView, updateSlackMessage } from '@/lib/cms/slack-bot';
 import { rpc } from '@/lib/cms/supabase';
 
 import { POST } from './route';
 
 vi.mock('next/server', () => ({ after: vi.fn<typeof after>() }));
 vi.mock('@/lib/cms/regular-meeting-worker', () => ({ runRegularMeeting: vi.fn<typeof runRegularMeeting>() }));
-vi.mock('@/lib/cms/slack-bot', () => ({ updateSlackMessage: vi.fn<typeof updateSlackMessage>() }));
+vi.mock('@/lib/cms/slack-bot', () => ({
+  updateSlackMessage: vi.fn<typeof updateSlackMessage>(),
+  openSlackView: vi.fn<typeof openSlackView>(),
+}));
 vi.mock('@/lib/cms/supabase', () => ({ rpc: vi.fn<typeof rpc>() }));
 
 const secret = 'mock-signing-secret';
@@ -36,14 +39,15 @@ afterEach(() => {
   vi.unstubAllEnvs();
 });
 
-function request(key = secret, skew = 0) {
-  const payload = {
-    type: 'block_actions',
-    user: { id: 'UMEMBER01' },
-    team: { id: 'TWORKSPACE' },
-    container: { channel_id: 'DDIRECT', message_ts: '1796745600.012345' },
-    actions: [{ action_id: 'regular_meeting_confirm', value: '2026-12-09' }],
-  };
+const approval = {
+  type: 'block_actions',
+  user: { id: 'UMEMBER01' },
+  team: { id: 'TWORKSPACE' },
+  container: { channel_id: 'DDIRECT', message_ts: '1796745600.012345' },
+  actions: [{ action_id: 'regular_meeting_confirm', value: '2026-12-09' }],
+};
+
+function request(key = secret, skew = 0, payload: object = approval) {
   const body = new URLSearchParams({ payload: JSON.stringify(payload) });
   const timestamp = String(Date.now() / 1000 + skew);
   const signature = createHmac('sha256', key).update(`v0:${timestamp}:${body}`).digest('hex');
@@ -57,6 +61,66 @@ function request(key = secret, skew = 0) {
     body,
   });
 }
+
+it('opens the meeting date and Korean time picker when the DM change button is clicked', async () => {
+  const response = await POST(
+    request(secret, 0, {
+      ...approval,
+      trigger_id: 'trigger-from-slack',
+      actions: [{ action_id: 'regular_meeting_reschedule', value: '2026-12-09' }],
+    }),
+  );
+  expect(response.status).toBe(200);
+  expect(openSlackView).toHaveBeenCalledExactlyOnceWith(
+    'trigger-from-slack',
+    expect.objectContaining({
+      callback_id: 'regular_meeting_reschedule_submit',
+      blocks: expect.arrayContaining([
+        expect.objectContaining({
+          element: expect.objectContaining({ type: 'datepicker', initial_date: '2026-12-09' }),
+        }),
+        expect.objectContaining({ element: expect.objectContaining({ type: 'timepicker', timezone: 'Asia/Seoul' }) }),
+      ]),
+    }),
+  );
+  expect(rpc).not.toHaveBeenCalled();
+});
+
+it('approves the changed date and time on modal submission and publishes for that date', async () => {
+  vi.mocked(rpc).mockResolvedValueOnce('approved');
+  const response = await POST(
+    request(secret, 0, {
+      type: 'view_submission',
+      user: approval.user,
+      team: approval.team,
+      view: {
+        callback_id: 'regular_meeting_reschedule_submit',
+        private_metadata: JSON.stringify({ day: '2026-12-09', container: approval.container }),
+        state: {
+          values: {
+            meeting_date: { value: { selected_date: '2026-12-11' } },
+            meeting_time: { value: { selected_time: '20:30' } },
+          },
+        },
+      },
+    }),
+  );
+  expect(response.status).toBe(200);
+  expect(rpc).toHaveBeenCalledWith('reschedule_regular_meeting', {
+    day: '2026-12-09',
+    member_id: 'UMEMBER01',
+    new_day: '2026-12-11',
+    new_time: '20:30',
+    at_time: now,
+  });
+  await runAfterResponse();
+  expect(runRegularMeeting).toHaveBeenCalledExactlyOnceWith('2026-12-11');
+  expect(updateSlackMessage).toHaveBeenCalledWith(
+    'DDIRECT',
+    '1796745600.012345',
+    expect.stringContaining('오후 8시 30분'),
+  );
+});
 
 it('rejects invalid signatures and old requests before consulting the database', async () => {
   expect((await POST(request('wrong-secret'))).status).toBe(403);
