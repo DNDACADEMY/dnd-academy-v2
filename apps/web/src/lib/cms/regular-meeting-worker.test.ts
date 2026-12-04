@@ -89,11 +89,14 @@ it('uses the changed weekday in the confirmation DM', async () => {
 });
 
 it('posts the claimed reminder with the existing Notion link and records its own Slack receipt', async () => {
-  vi.mocked(rpc).mockResolvedValueOnce({ ...claim, notion_url: page });
+  vi.mocked(rpc).mockResolvedValueOnce({ ...claim, channel_id: 'CREMINDERS', meeting_time: '20:30', notion_url: page });
   vi.mocked(postSlackMessage).mockResolvedValueOnce('1796780000.000001');
 
   expect(await runRegularMeetingReminder()).toBe('sent');
-  expect(postSlackMessage).toHaveBeenCalledExactlyOnceWith('CSELECTED', expect.stringContaining(page));
+  expect(postSlackMessage).toHaveBeenCalledExactlyOnceWith(
+    'CREMINDERS',
+    expect.stringMatching(/오후 8시 30분.*\n.*https:\/\/www.notion.so\/meeting/),
+  );
   expect(createMeetingMinutes).not.toHaveBeenCalled();
   expect(rpc).toHaveBeenLastCalledWith('finish_regular_meeting_reminder', {
     day: meeting_date,

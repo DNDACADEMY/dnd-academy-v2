@@ -43,7 +43,7 @@ export async function POST(request: Request) {
   if (!actor) return json({ message: '콘텐츠 담당 권한이 필요합니다.' }, 403);
   const setting = regularMeetingSettings.safeParse(await request.json().catch(() => null));
   if (!setting.success) return json({ message: '확인 담당자, 발송 채널과 회의 날짜를 확인해 주세요.' }, 422);
-  const { enabled, approver_id, channel_id, next_meeting_date } = setting.data;
+  const { enabled, approver_id, channel_id, next_meeting_date, reminder_channel_id } = setting.data;
 
   try {
     const { settings } = await rpc<MeetingWorkspace>('read_regular_meetings', { actor });
@@ -58,13 +58,20 @@ export async function POST(request: Request) {
       if (!channels?.some(({ id }) => id === channel_id)) {
         return json({ message: '디디가 참여 중인 발송 채널을 선택해 주세요.' }, 422);
       }
+      if (reminder_channel_id && !channels.some(({ id }) => id === reminder_channel_id)) {
+        return json({ message: '디디가 참여 중인 리마인더 채널을 선택해 주세요.' }, 422);
+      }
     }
     await rpc('save_regular_meeting_settings', {
       actor,
       active: enabled,
       member_id: approver_id,
       destination: channel_id,
-      ...(next_meeting_date !== undefined ? { selected_date: next_meeting_date } : {}),
+      ...(reminder_channel_id !== undefined
+        ? { selected_date: next_meeting_date ?? null, reminder_destination: reminder_channel_id }
+        : next_meeting_date !== undefined
+          ? { selected_date: next_meeting_date }
+          : {}),
     });
     return json({ settings: setting.data });
   } catch (error) {

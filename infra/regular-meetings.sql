@@ -41,7 +41,7 @@ select cron.schedule(
           or (state in ('requesting', 'publishing') and started_at <= statement_timestamp() - interval '2 minutes')
           or (state = 'sent' and confirmation_date is not null and reminder_state is null
             and meeting_date = slot.local_time::date
-            and slot.local_time::time >= time '09:00' and slot.local_time::time < time '21:00'
+            and slot.local_time::time >= time '09:00' and slot.local_time::time < meeting_time
             and exists (select 1 from public.regular_meeting_settings where enabled))
           or (reminder_state = 'sending' and reminder_started_at <= statement_timestamp() - interval '2 minutes')
       )

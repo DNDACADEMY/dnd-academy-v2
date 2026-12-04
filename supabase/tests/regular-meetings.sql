@@ -99,6 +99,29 @@ begin
     approval_at + interval '7 days 15 hours') = 'expired';
   assert public.claim_regular_meeting_reminder(reminder_at + interval '7 days') is null;
   assert not has_function_privilege('anon', 'public.claim_regular_meeting_reminder(timestamptz)', 'execute');
+
+  perform public.save_regular_meeting_settings(actor, true, 'UAPPROVER', 'CTEST', null, 'CREMINDERS');
+  job := public.claim_regular_meeting(approval_at + interval '14 days');
+  assert job->>'meeting_date' = (tuesday + 15)::text;
+  perform public.finish_regular_meeting(tuesday + 15, 'requesting', 'awaiting');
+  assert public.reschedule_regular_meeting(tuesday + 15, 'UOTHER', tuesday + 18, time '20:30',
+    approval_at + interval '14 days 1 hour') = 'unavailable';
+  assert public.reschedule_regular_meeting(tuesday + 15, 'UAPPROVER', tuesday + 22, time '20:30',
+    approval_at + interval '14 days 1 hour') = 'invalid_date';
+  assert public.reschedule_regular_meeting(tuesday + 15, 'UAPPROVER', tuesday + 18, time '08:00',
+    approval_at + interval '14 days 1 hour') = 'invalid_time';
+  assert public.reschedule_regular_meeting(tuesday + 15, 'UAPPROVER', tuesday + 18, time '20:30',
+    approval_at + interval '14 days 1 hour') = 'approved';
+  assert public.reschedule_regular_meeting(tuesday + 15, 'UAPPROVER', tuesday + 18, time '20:30',
+    approval_at + interval '14 days 1 hour') = 'unavailable';
+  job := public.claim_regular_meeting(approval_at + interval '14 days 1 hour', tuesday + 18);
+  assert job->>'state' = 'publishing' and job->>'meeting_time' = '20:30:00';
+  perform public.finish_regular_meeting(tuesday + 18, 'publishing', 'sent', 'https://www.notion.so/meeting', '1796774402.12345');
+  reminder_at := ((tuesday + 18) + time '09:00') at time zone 'Asia/Seoul';
+  assert public.claim_regular_meeting_reminder(reminder_at - interval '1 second') is null;
+  job := public.claim_regular_meeting_reminder(reminder_at);
+  assert job->>'channel_id' = 'CREMINDERS' and job->>'meeting_time' = '20:30:00';
+  assert not has_function_privilege('anon', 'public.reschedule_regular_meeting(date,text,date,time,timestamptz)', 'execute');
 end
 $$;
 rollback;
