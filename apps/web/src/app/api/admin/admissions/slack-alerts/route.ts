@@ -1,3 +1,4 @@
+import { acceptsJsonMutation } from '@/app/api/request-guards';
 import { canAdmin } from '@/lib/cms/permissions';
 import { readSlackAdmissionSettings } from '@/lib/cms/slack-admissions';
 import { slackAdmissionRequest } from '@/lib/cms/slack-admissions-contract';
@@ -34,11 +35,7 @@ export async function GET() {
 }
 
 export async function POST(request: Request) {
-  if (
-    !request.headers.get('content-type')?.startsWith('application/json') ||
-    request.headers.get('sec-fetch-site') === 'cross-site'
-  )
-    return fail(415, '요청 형식을 확인해 주세요.');
+  if (!acceptsJsonMutation(request)) return fail(415, '요청 형식을 확인해 주세요.');
   const actor = await canAdmin('admissions');
   if (!actor) return forbidden();
   const result = slackAdmissionRequest.safeParse(await request.json().catch(() => null));

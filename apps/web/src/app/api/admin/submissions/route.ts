@@ -1,3 +1,4 @@
+import { acceptsRequestOrigin } from '@/app/api/request-guards';
 import { canAdmin } from '@/lib/cms/permissions';
 import { inspectSubmission, reviewApproval } from '@/lib/cms/submission-approval';
 import { grantRequest } from '@/lib/cms/submission-contract';
@@ -16,8 +17,7 @@ export const maxDuration = 60;
 
 export async function POST(request: Request) {
   if (!submissionsEnabled()) return new Response(null, { status: 404, headers: submissionHeaders });
-  const origin = request.headers.get('origin');
-  if ((origin && origin !== new URL(request.url).origin) || request.headers.get('sec-fetch-site') === 'cross-site') {
+  if (!acceptsRequestOrigin(request)) {
     return Response.json({ message: '요청 출처를 확인해 주세요.' }, { status: 403, headers: submissionHeaders });
   }
   try {

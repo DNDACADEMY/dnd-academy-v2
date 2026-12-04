@@ -39,6 +39,17 @@ export async function mediaAssets(ids: string[]) {
   return new Map((result.data as Asset[]).map((asset) => [asset.id, asset]));
 }
 
+export async function requireAttachableMedia(images: string[], pdf?: string | null) {
+  const assets = await mediaAssets(pdf ? [...images, pdf] : images);
+  function matches(id: string, mime: MediaItem['mime']) {
+    const asset = assets.get(id);
+    return asset?.ready && !asset.publication_pending && asset.mime === mime;
+  }
+  if (images.some((id) => !matches(id, 'image/webp')) || (pdf && !matches(pdf, 'application/pdf'))) {
+    throw new DatabaseError('MEDIA_INVALID');
+  }
+}
+
 export async function previewMedia(ids: string[]) {
   return mediaItems([...(await mediaAssets(ids)).values()].filter((asset) => asset.ready));
 }
