@@ -45,8 +45,14 @@ it.each([
   expect(adminRoute({ section, tab }, true, true, true)).toEqual({ section: expectedSection, tab: expectedTab });
 });
 
+it('opens the overview by default and preserves the explicit admissions landing', () => {
+  expect(adminRoute({}, true, true, true)).toEqual({ section: 'overview', tab: undefined });
+  expect(adminRoute({ section: 'overview' }, true, false, false).section).toBe('overview');
+  expect(adminRoute({ section: 'admissions' }, true, true, true).tab).toBe('counts');
+});
+
 it('does not route restricted tabs to gated workspaces', () => {
-  expect(adminRoute({ section: 'submissions' }, false, true, false).section).toBe('content');
+  expect(adminRoute({ section: 'submissions' }, false, true, false).section).toBe('overview');
   expect(adminRoute({ section: 'weekly-notices', tab: 'recruitment-alerts' }, false, true, true).tab).toBe('weekly');
   expect(adminRoute({ section: 'weekly-notices' }, true, false, false).tab).toBe('recruitment-alerts');
   expect(adminRoute({ section: 'cohorts', tab: 'new' }, false, true, true).tab).toBeUndefined();

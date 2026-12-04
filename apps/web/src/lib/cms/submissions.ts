@@ -18,6 +18,15 @@ export const tokenHash = (token: string) => createHash('sha256').update(token).d
 
 export const submissionsEnabled = () => contentEnabled() && process.env.DND_CONTENT_SUBMISSIONS === 'enabled';
 
+export type SubmissionWaitingSummary = { total: number } & Record<ContentKind, number>;
+
+export function pendingSubmissionCount(actor: string, cohortId: number | null) {
+  return rpc<SubmissionWaitingSummary>('admin_submission_waiting_summary', {
+    actor,
+    selected_cohort: cohortId,
+  });
+}
+
 export function submissionWorkspace(actor: string, view: SubmissionView, cohort: number | null) {
   return rpc<SubmissionWorkspace>('admin_submission_view', {
     actor,

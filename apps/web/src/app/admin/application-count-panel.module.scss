@@ -332,3 +332,30 @@
     font-weight: 700;
   }
 }
+
+.analyticsSkeleton {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 8rem), 1fr));
+  gap: 0.6rem;
+  margin-top: 0.55rem;
+
+  span {
+    height: 4rem;
+    border-radius: 0.55rem;
+    background: linear-gradient(90deg, var(--surface-subtle), var(--tone-info-bg), var(--surface-subtle));
+    background-size: 200% auto;
+    animation: analytics-loading 1.6s linear infinite;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    span {
+      animation: none;
+    }
+  }
+}
+
+@keyframes analytics-loading {
+  to {
+    background-position: -200% 0;
+  }
+}

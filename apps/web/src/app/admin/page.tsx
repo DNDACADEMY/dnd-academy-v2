@@ -8,11 +8,12 @@ import { contentKinds } from '@/lib/cms/content-contract';
 import { editableHome } from '@/lib/cms/home';
 import { adminSession } from '@/lib/cms/permissions';
 import { resolveSubmissionView } from '@/lib/cms/submission-contract';
-import { submissionsEnabled, submissionWorkspace } from '@/lib/cms/submissions';
+import { pendingSubmissionCount, submissionsEnabled, submissionWorkspace } from '@/lib/cms/submissions';
 import { database } from '@/lib/cms/supabase';
 
 import { signOut } from './actions';
 import { AdminCohortSwitcher, NormalizeAdminUrl } from './admin-cohort-switcher';
+import { readAdminOverview } from './admin-overview-data';
 import {
   adminHref,
   adminInteger,
@@ -21,12 +22,13 @@ import {
   resolveAdminCohort,
   type AdminQuery,
 } from './admin-route';
+import { AdminMobileMenu, AdminSidebar, type AdminNavGroup } from './admin-sidebar';
 import AdmissionsPanel from './admissions-panel';
 import CohortManagement from './cohort-management';
 import ContentPanel from './content-panel';
 import HomePanel from './home-panel';
-import AdminLinkStatus from './link-status';
 import LoginForm from './login-form';
+import OverviewPanel from './overview-panel';
 import { SlackAdmissionsPanel } from './slack-admissions-panel';
 import SubmissionsPanel from './submissions-panel';
 import WeeklyNoticesPanel from './weekly-notices-panel';
@@ -96,6 +98,7 @@ export default async function Admin({ searchParams }: Props) {
   const hasContent = session.permissions.includes('content');
   const canUseSubmissions = hasContent && submissionsEnabled();
   const route = adminRoute(query, hasAdmissions, hasContent, canUseSubmissions);
+  const showOverview = route.section === 'overview';
   const showCohorts = route.section === 'cohorts';
   const showNotices = route.section === 'weekly-notices';
   const showWeeklyNotices = showNotices && route.tab === 'weekly';
@@ -142,6 +145,7 @@ export default async function Admin({ searchParams }: Props) {
     submissionTarget ? kind : undefined,
   );
   const cohortNumber = selected?.ordinal;
+  const week = showWeeklyNotices ? adminInteger(query.week, 1, 52) : undefined;
   const section = query.section === undefined && !query.tab ? undefined : route.section;
   const scoped = query.cohortNumber !== undefined || query.cohort !== undefined || Boolean(related);
   const params = {
@@ -152,6 +156,7 @@ export default async function Admin({ searchParams }: Props) {
     id: showContent ? (query.id === 'new' ? 'new' : id) : undefined,
     target: targetId,
     event: eventId,
+    week,
     view: showSubmissions && (query.view !== undefined || targetId !== undefined) ? submissionView : undefined,
   } as const;
   const canonicalHref = adminHref(params, showCohorts && route.tab === 'announcements' ? '#announcements' : '');
@@ -169,6 +174,7 @@ export default async function Admin({ searchParams }: Props) {
             id: undefined,
             target: undefined,
             event: undefined,
+            week: undefined,
             kind: showContent ? kind : undefined,
           },
           showCohorts && route.tab === 'announcements' ? '#announcements' : '',
@@ -176,111 +182,108 @@ export default async function Admin({ searchParams }: Props) {
       ]),
     ),
   };
-  const [admissions, workspace, submissions] = await Promise.all([
+  const [admissions, workspace, submissions, overview, pending] = await Promise.all([
     !invalid && (showAdmissions || showRegistration) ? readAdmissions(session.id) : null,
     !invalid && showContent ? contentWorkspace(session.id, kind, id ?? null) : null,
     !invalid && showSubmissions ? submissionWorkspace(session.id, submissionView, cohortNumber ?? null) : null,
+    !invalid && showOverview
+      ? readAdminOverview({
+          cohort: selected,
+          activeCohort: active,
+          admissionsActor: hasAdmissions ? session.id : undefined,
+          hasContent,
+          now: Date.now(),
+        })
+      : null,
+    !invalid && canUseSubmissions && !showSubmissions
+      ? pendingSubmissionCount(session.id, selected?.id ?? null).catch(() => null)
+      : undefined,
   ]);
+  const waitingCount = submissions?.waitingCount ?? pending?.total;
+  const overviewHref = adminHref({ cohortNumber });
+  const groups: AdminNavGroup[] = [
+    { label: '개요', items: [{ label: '운영 대시보드', href: overviewHref, current: showOverview }] },
+    {
+      label: '모집 · 기수 운영',
+      items: [
+        ...(hasAdmissions
+          ? [
+              {
+                label: '모집 현황 & 분석',
+                href: adminHref({ section: 'admissions', tab: 'counts', cohortNumber }),
+                current: showAdmissions && (route.tab === 'counts' || route.tab === 'organizer-applications'),
+              },
+              {
+                label: '지원자 & 합격 발표',
+                href: adminHref({ section: 'admissions', tab: 'results', cohortNumber }),
+                current: showAdmissions && (route.tab === 'results' || route.tab === 'applicants'),
+              },
+            ]
+          : []),
+        { label: '기수 · 일정 관리', href: adminHref({ section: 'cohorts', cohortNumber }), current: showCohorts },
+        {
+          label: 'Slack 공지 · 알림',
+          href: adminHref({
+            section: 'weekly-notices',
+            tab: hasContent ? 'weekly' : 'recruitment-alerts',
+            cohortNumber,
+          }),
+          current: showNotices,
+        },
+      ],
+    },
+    {
+      label: '홈페이지 콘텐츠',
+      items: hasContent
+        ? [
+            ...(canUseSubmissions
+              ? [
+                  {
+                    label: '제출 관리',
+                    href: adminHref({ section: 'submissions', cohortNumber }),
+                    current: showSubmissions,
+                    count: waitingCount,
+                  },
+                ]
+              : []),
+            { label: '홈 화면 관리', href: adminHref({ section: 'home', cohortNumber }), current: showHome },
+            ...contentKinds.map((value) => ({
+              label: contentLabels[value],
+              href: adminHref({ section: 'content', kind: value, cohortNumber }),
+              current: showContent && kind === value,
+            })),
+          ]
+        : [],
+    },
+  ];
   return (
     <div className={`${styles.admin} ${styles.workspace}`} data-admin-workspace>
       {!invalid && <NormalizeAdminUrl href={canonicalHref} />}
-      <aside className={styles.sidebar}>
-        <Link href={adminHref({ cohortNumber })} className={styles.brand}>
-          <span>
-            <DNDLogo aria-hidden="true" />
-          </span>
-          <strong>DND 관리자</strong>
-        </Link>
-        <AdminCohortSwitcher {...switcher} />
-        <nav aria-label="관리 메뉴">
-          {hasAdmissions && (
-            <Link
-              href={adminHref({ section: 'admissions', cohortNumber })}
-              aria-current={showAdmissions ? 'page' : undefined}
-            >
-              모집 관리 <AdminLinkStatus />
-            </Link>
-          )}
-          <Link href={adminHref({ section: 'cohorts', cohortNumber })} aria-current={showCohorts ? 'page' : undefined}>
-            기수 관리 <AdminLinkStatus />
-          </Link>
-          {hasContent && (
-            <div className={styles.navGroup}>
-              <Link
-                href={adminHref({ section: 'content', kind: 'project', cohortNumber })}
-                data-section-current={showContent || showHome || showSubmissions || showWeeklyNotices || undefined}
-              >
-                콘텐츠 관리 <AdminLinkStatus />
-              </Link>
-              <Link
-                className={styles.navChild}
-                href={adminHref({ section: 'home', cohortNumber })}
-                aria-current={showHome ? 'page' : undefined}
-              >
-                홈 관리 <AdminLinkStatus />
-              </Link>
-              {canUseSubmissions && (
-                <Link
-                  className={styles.navChild}
-                  href={adminHref({ section: 'submissions', cohortNumber })}
-                  aria-current={showSubmissions ? 'page' : undefined}
-                >
-                  제출 관리 <AdminLinkStatus />
-                </Link>
-              )}
-              <Link
-                className={styles.navChild}
-                href={adminHref({ section: 'weekly-notices', cohortNumber })}
-                aria-current={showWeeklyNotices ? 'page' : undefined}
-              >
-                주차 공지 <AdminLinkStatus />
-              </Link>
-              {contentKinds.map((value) => (
-                <Link
-                  className={styles.navChild}
-                  key={value}
-                  href={adminHref({ section: 'content', kind: value, cohortNumber })}
-                  aria-current={showContent && kind === value ? 'page' : undefined}
-                >
-                  {contentLabels[value]} <AdminLinkStatus />
-                </Link>
-              ))}
-            </div>
-          )}
-          {hasAdmissions && (
-            <Link
-              href={adminHref({ section: 'weekly-notices', tab: 'recruitment-alerts', cohortNumber })}
-              aria-current={showNotices && !showWeeklyNotices ? 'page' : undefined}
-            >
-              Slack 모집 알림 <AdminLinkStatus />
-            </Link>
-          )}
-        </nav>
-        <Link href="/" className={styles.sidebarFooter}>
-          홈페이지 보기 ↗
-        </Link>
-      </aside>
+      <AdminSidebar overviewHref={overviewHref} groups={groups} controls={<AdminCohortSwitcher {...switcher} />} />
       <section className={styles.workArea}>
         <header className={styles.topbar}>
-          <span>
-            {showAdmissions
-              ? '모집 관리'
-              : showHome
-                ? '콘텐츠 관리 / 홈'
-                : showSubmissions
-                  ? '콘텐츠 관리 / 제출'
-                  : showNotices
-                    ? showWeeklyNotices
-                      ? '콘텐츠 관리 / 주차 공지'
-                      : 'Slack 모집 알림'
-                    : showCohorts
-                      ? '기수 관리'
-                      : `콘텐츠 관리 / ${contentLabels[kind]}`}
+          <AdminMobileMenu groups={groups} />
+          <span className={styles.adminBreadcrumb}>
+            {showOverview
+              ? '운영 대시보드'
+              : showAdmissions
+                ? '모집 관리'
+                : showHome
+                  ? '콘텐츠 관리 / 홈'
+                  : showSubmissions
+                    ? '콘텐츠 관리 / 제출'
+                    : showNotices
+                      ? showWeeklyNotices
+                        ? '콘텐츠 관리 / 주차 공지'
+                        : 'Slack 모집 알림'
+                      : showCohorts
+                        ? '기수 관리'
+                        : `콘텐츠 관리 / ${contentLabels[kind]}`}
           </span>
+          <AdminCohortSwitcher {...switcher} compact />
           <form action={signOut}>
             <button className={styles.quiet}>로그아웃</button>
           </form>
-          <AdminCohortSwitcher {...switcher} compact />
         </header>
         <div className={styles.canvas}>
           {selected && active && selected.id !== active.id && (
@@ -296,6 +299,8 @@ export default async function Admin({ searchParams }: Props) {
                 <Link href={switcher.destinations[selected.ordinal] ?? '/admin'}>{selected.ordinal}기로 이동</Link>
               )}
             </section>
+          ) : overview ? (
+            <OverviewPanel cohort={selected} data={overview} waiting={pending} />
           ) : admissions ? (
             <AdmissionsPanel
               key={showRegistration ? 'registration' : `${selected?.id}:${route.tab}:${eventId}`}
@@ -313,10 +318,30 @@ export default async function Admin({ searchParams }: Props) {
               target={target ? { id: target.id, kind, name: target.name, projectId: target.projectId } : undefined}
               targetMismatch={targetMismatch}
             />
-          ) : showWeeklyNotices ? (
-            <WeeklyNoticesPanel key={selected?.id} cohortId={selected?.id} />
           ) : showNotices ? (
-            <SlackAdmissionsPanel />
+            <>
+              {hasAdmissions && hasContent && (
+                <nav className={styles.tabs} aria-label="Slack 공지 · 알림">
+                  <Link
+                    href={adminHref({ section: 'weekly-notices', tab: 'weekly', cohortNumber })}
+                    aria-current={showWeeklyNotices ? 'page' : undefined}
+                  >
+                    주차 공지 발송
+                  </Link>
+                  <Link
+                    href={adminHref({ section: 'weekly-notices', tab: 'recruitment-alerts', cohortNumber })}
+                    aria-current={!showWeeklyNotices ? 'page' : undefined}
+                  >
+                    모집 요약 자동 알림
+                  </Link>
+                </nav>
+              )}
+              {showWeeklyNotices ? (
+                <WeeklyNoticesPanel key={`${selected?.id}:${week}`} cohortId={selected?.id} initialWeek={week} />
+              ) : (
+                <SlackAdmissionsPanel />
+              )}
+            </>
           ) : showCohorts ? (
             <CohortManagement
               permissions={session.permissions}

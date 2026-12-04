@@ -9,26 +9,16 @@ import {
 } from '@/lib/cms/application-count-contract';
 
 import { ApplicationCountChart, type CountChartPoint } from './application-count-chart';
+import { dailyApplicationPoints, kstDay } from './application-count-summary';
 
 import styles from './application-count-panel.module.scss';
 import adminStyles from './styles.module.scss';
 
-const kstDay = new Intl.DateTimeFormat('en-CA', {
-  timeZone: 'Asia/Seoul',
-  year: 'numeric',
-  month: '2-digit',
-  day: '2-digit',
-});
 const kstTime = new Intl.DateTimeFormat('ko-KR', { timeZone: 'Asia/Seoul', hourCycle: 'h23', timeStyle: 'short' });
 const number = new Intl.NumberFormat('ko-KR');
 const positionOrder = Object.keys(developerPositions) as DeveloperPosition[];
 const value = (count: number | null | undefined) => (count == null ? '—' : number.format(count));
 
-const kstDateLabel = new Intl.DateTimeFormat('ko-KR', {
-  timeZone: 'Asia/Seoul',
-  month: 'numeric',
-  day: 'numeric',
-});
 const hourMs = 60 * 60 * 1000;
 const dayMs = 24 * hourMs;
 
@@ -78,13 +68,7 @@ function chartPoints(
     });
   }
 
-  const byDay = new Map(rows.map((row) => [kstDay.format(new Date(row.hourAt)), row]));
-  const first = Date.parse(kstDay.format(new Date(rows[rows.length - 1].hourAt)) + 'T00:00:00+09:00');
-  return Array.from({ length: Math.round((midnight - first) / dayMs) + 1 }, (_, index) => {
-    const at = first + index * dayMs;
-    const key = kstDay.format(at);
-    return { key, label: kstDateLabel.format(at), row: byDay.get(key) };
-  });
+  return dailyApplicationPoints(rows, day);
 }
 
 export function ApplicationCountHistory({

@@ -15,6 +15,8 @@ import {
 import { adminHref } from './admin-route';
 import { useUnsavedChanges } from './use-unsaved-changes';
 import WeeklyNoticeChannelPicker from './weekly-notice-channel-picker';
+import { weeklyNoticeStatus } from './weekly-notice-status';
+import { useNoticeClock } from './weekly-notice-status-badge';
 
 import styles from './styles.module.scss';
 import editorStyles from './weekly-notices.module.scss';
@@ -25,17 +27,6 @@ const dateFormat = new Intl.DateTimeFormat('ko-KR', {
   dateStyle: 'short',
   timeStyle: 'short',
 });
-const states = {
-  draft: '초안',
-  sending: '발송 중 · 오래 걸리면 Slack에서 확인',
-  sent: '발송 완료',
-  failed: '발송 실패 · 다시 발송할 수 있음',
-  unknown: '결과 확인 필요 · Slack에서 확인',
-  scheduled: '예약 완료',
-  scheduling: '예약 중 · 오래 걸리면 Slack에서 확인',
-  cancelling: '예약 취소 확인 중',
-};
-
 async function result<T>(response: Response): Promise<T> {
   if (!response.ok) {
     const error = await response.json().catch(() => null);
@@ -55,6 +46,7 @@ function NoticeEditor({
   setBusy,
   onChange,
   onUnsavedChange,
+  now,
 }: {
   cohort: WeeklyNoticeWorkspace['cohorts'][number];
   week: number;
@@ -66,6 +58,7 @@ function NoticeEditor({
   setBusy: (busy: boolean) => void;
   onChange: (notice: WeeklyNotice) => void;
   onUnsavedChange: (unsaved: boolean) => void;
+  now: number;
 }) {
   const [title, setTitle] = useState(notice?.title ?? '');
   const [body, setBody] = useState(notice?.body ?? '');
@@ -124,21 +117,11 @@ function NoticeEditor({
   }
 
   const scheduledAt = notice?.scheduled_at ? Date.parse(notice.scheduled_at) : null;
-  const [now, setNow] = useState(Date.now);
-  useEffect(() => {
-    if (scheduledAt === null) return;
-    const timer = window.setInterval(() => setNow(Date.now()), 15_000);
-    return () => window.clearInterval(timer);
-  }, [scheduledAt]);
   const pastReservation = scheduledAt !== null && scheduledAt <= now;
   const canCancel = scheduledAt !== null && scheduledAt - now > SLACK_CANCEL_BUFFER_MS;
   const scheduledTime = scheduledLocal ? noticeTimeInSeoul(scheduledLocal) : NaN;
   const ready = !busy && editable && !dirty && valid;
-  const status = notice
-    ? notice.state === 'scheduled' && pastReservation
-      ? '예약 시각 지남 · Slack에서 발송 확인'
-      : states[notice.state]
-    : '작성 전';
+  const status = weeklyNoticeStatus(notice, now);
 
   function publish() {
     if (!ready || !channel) return;
@@ -159,8 +142,8 @@ function NoticeEditor({
           </h2>
           <p className={editorStyles.hint}>활동 기간 {period ? `${period.starts_on} ~ ${period.ends_on}` : '미설정'}</p>
         </div>
-        <span className={editorStyles.status} data-state={notice?.state} role="status">
-          {status}
+        <span className={styles.pill} data-tone={status.tone} role="status">
+          {status.label}
         </span>
       </header>
       <form className={editorStyles.form} onSubmit={save}>
@@ -292,8 +275,10 @@ function NoticeEditor({
             </>
           ) : (
             <div className={editorStyles.actions}>
-              {scheduledAt !== null && <p>예약 발송 · {dateFormat.format(scheduledAt)} KST</p>}
-              {notice?.sent_at && <p>발송 완료 · {dateFormat.format(new Date(notice.sent_at))} KST</p>}
+              {pastReservation && scheduledAt !== null && <p>예약 시각 · {dateFormat.format(scheduledAt)} KST</p>}
+              {notice?.state === 'sent' && notice.sent_at && (
+                <p>발송 완료 · {dateFormat.format(new Date(notice.sent_at))} KST</p>
+              )}
               {notice?.state === 'scheduled' && !pastReservation && (
                 <>
                   {!canCancel && (
@@ -332,9 +317,9 @@ function NoticeEditor({
   );
 }
 
-export default function WeeklyNoticesPanel({ cohortId }: { cohortId?: number }) {
+export default function WeeklyNoticesPanel({ cohortId, initialWeek = 1 }: { cohortId?: number; initialWeek?: number }) {
   const [workspace, setWorkspace] = useState<WeeklyNoticeWorkspace>();
-  const [week, setWeek] = useState(1);
+  const [week, setWeek] = useState(initialWeek);
   const [refresh, setRefresh] = useState(0);
   const [unsaved, setUnsaved] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -361,6 +346,7 @@ export default function WeeklyNoticesPanel({ cohortId }: { cohortId?: number }) 
   const cohort = workspace?.cohorts.find(({ id }) => id === cohortId);
   const periods = workspace?.periods ?? [];
   const notices = workspace?.notices ?? [];
+  const now = useNoticeClock(notices.some(({ state }) => state === 'scheduled'));
   const periodsByWeek = new Map(periods.map((item) => [item.week, item]));
   const noticesByWeek = new Map(notices.map((item) => [item.week, item]));
   const notice = noticesByWeek.get(week);
@@ -435,7 +421,7 @@ export default function WeeklyNoticesPanel({ cohortId }: { cohortId?: number }) 
               <ul className={editorStyles.weekList}>
                 {visibleWeeks.map((value) => {
                   const dates = periodsByWeek.get(value);
-                  const item = noticesByWeek.get(value);
+                  const status = weeklyNoticeStatus(noticesByWeek.get(value), now);
                   return (
                     <li key={value}>
                       <button
@@ -445,8 +431,8 @@ export default function WeeklyNoticesPanel({ cohortId }: { cohortId?: number }) 
                         onClick={() => chooseWeek(value)}
                       >
                         <strong>{value}주차</strong>
-                        <span className={editorStyles.status} data-state={item?.state}>
-                          {item ? states[item.state].split(' · ')[0] : '작성 전'}
+                        <span className={`${styles.pill} ${editorStyles.weekStatus}`} data-tone={status.tone}>
+                          {status.label}
                         </span>
                         {dates && (
                           <small>
@@ -485,6 +471,7 @@ export default function WeeklyNoticesPanel({ cohortId }: { cohortId?: number }) 
               busy={busy}
               setBusy={setBusy}
               onUnsavedChange={setUnsaved}
+              now={now}
               onChange={(updated) =>
                 setWorkspace({
                   ...workspace,

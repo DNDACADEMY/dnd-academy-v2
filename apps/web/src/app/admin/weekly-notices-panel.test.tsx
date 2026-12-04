@@ -85,7 +85,7 @@ describe('WeeklyNoticesPanel', () => {
     );
     fireEvent.click(screen.getByRole('button', { name: '발송 예약' }));
     expect(confirm).toHaveBeenCalledWith(expect.stringContaining('#dnd-bot-테스트'));
-    expect(await within(screen.getByRole('article')).findByText('예약 완료')).toBeVisible();
+    expect(await within(screen.getByRole('article')).findByText(/^예약됨 · /)).toBeVisible();
     expect(JSON.parse(fetcher.mock.calls[2][1]!.body as string)).toMatchObject({
       action: 'schedule',
       revision: 1,

@@ -62,7 +62,7 @@ function teamWorkspace(): SubmissionTeamsWorkspace {
 }
 
 function approvalWorkspace(): SubmissionApprovalsWorkspace {
-  const { cohortId, cohorts, teams, links } = teamWorkspace();
+  const { cohortId, cohorts, teams, links, waitingCount } = teamWorkspace();
   return {
     view: 'approvals',
     cohortId,
@@ -70,6 +70,7 @@ function approvalWorkspace(): SubmissionApprovalsWorkspace {
     teams: teams.map(({ id, number, projectId }) => ({ id, number, projectId })),
     links,
     jobs: [],
+    waitingCount,
   };
 }
 

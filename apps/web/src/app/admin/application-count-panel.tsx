@@ -11,6 +11,7 @@ import {
 } from '@/lib/cms/application-count-contract';
 
 import { ApplicationCountHistory } from './application-count-history';
+import { summarizeApplicationCounts } from './application-count-summary';
 import { RecruitmentAnalyticsPanel } from './recruitment-analytics-panel';
 
 import styles from './application-count-panel.module.scss';
@@ -91,9 +92,8 @@ function Counts({ ordinal }: { ordinal: number }) {
     };
   }, [ordinal, refresh]);
 
-  const available = Object.values(data?.tracks ?? {}).filter((result) => typeof result === 'object');
+  const { complete, total } = summarizeApplicationCounts(data);
   const unclassified = data?.development?.unclassified ?? 0;
-  const total = available.reduce((sum, item) => sum + item.count, unclassified);
   const development = Object.entries(data?.development?.positions ?? {}).filter(([role]) => role !== 'backend') as [
     DeveloperPosition,
     number,
@@ -103,8 +103,8 @@ function Counts({ ordinal }: { ordinal: number }) {
     <>
       <div className={styles.summary}>
         <div>
-          <p>{available.length === tracks.length ? '전체 접수' : '확인된 접수'}</p>
-          <strong>{available.length ? number.format(total) + '건' : '—'}</strong>
+          <p>{complete ? '전체 접수' : '확인된 접수'}</p>
+          <strong>{total !== null ? number.format(total) + '건' : '—'}</strong>
         </div>
         <button type="button" disabled={busy} onClick={() => setRefresh((previous) => previous + 1)}>
           다시 조회

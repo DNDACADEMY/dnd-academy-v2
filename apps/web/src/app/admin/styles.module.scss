@@ -241,38 +241,81 @@
   display: flex;
   flex-direction: column;
   padding: 1.35rem 0.9rem;
+  overflow-y: auto;
+  background: var(--sidebar);
+  color: #e9effc;
+}
+.adminNavigation {
+  display: grid;
+  gap: 1.1rem;
+  margin: 1.1rem 0;
+}
+.adminNavGroup {
+  display: grid;
+  gap: 0.2rem;
+
+  p {
+    padding-inline: 0.68rem;
+    color: #bac7df;
+    font-weight: 700;
+    font-size: 0.75rem;
+  }
+
+  a {
+    position: relative;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.35rem;
+    padding: 0.55rem 1.15rem 0.55rem 0.68rem;
+    color: inherit;
+    text-decoration: none;
+    border-radius: 8px;
+    font-size: 0.88rem;
+  }
+
+  a:hover,
+  a[aria-current='page'] {
+    color: white;
+    background: #384a79;
+  }
+
+  a[aria-current='page'] {
+    font-weight: 700;
+  }
+
+  .linkStatus {
+    position: absolute;
+    right: 0.2rem;
+    top: calc(50% - 6px);
+  }
+}
+.admin .mobileAdminMenu {
+  display: none;
+}
+.adminDrawer {
+  position: fixed;
+  inset: 0 auto 0 0;
+  width: min(19rem, 90vw);
+  height: 100dvh;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  padding: 1.2rem;
+  overflow-y: auto;
+  border: 0;
   background: var(--sidebar);
   color: #e9effc;
 
-  nav {
-    display: grid;
-    gap: 0.35rem;
-    margin-top: 2rem;
+  &::backdrop {
+    background: #11182780;
   }
-  nav a,
-  .sidebarFooter {
-    padding: 0.62rem 0.75rem;
-    border-radius: 8px;
-    display: block;
-  }
-  nav a:hover,
-  .sidebarFooter:hover {
-    background: #293958;
-  }
-  nav a[aria-current='page'] {
-    color: white;
-    background: #384a79;
-    font-weight: 700;
-  }
-  .navGroup {
-    display: grid;
-    gap: 0.2rem;
-  }
-  .navChild {
-    color: #c9d4ec;
-    padding-left: 1.35rem;
-    font-size: 0.9rem;
-  }
+}
+.drawerHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.7rem;
 }
 .brand {
   display: inline-flex;
@@ -296,9 +339,15 @@
   }
 }
 .sidebarFooter {
+  display: block;
   margin-top: auto;
+  padding: 0.55rem 0.68rem;
+  border-radius: 8px;
   color: #c9d4ec;
   font-size: 0.9rem;
+}
+.sidebarFooter:hover {
+  background: #293958;
 }
 .workArea {
   min-width: 0;
@@ -320,10 +369,6 @@
   gap: 0.35rem;
   margin-top: 1.35rem;
   color: #e9effc;
-
-  + nav {
-    margin-top: 1rem;
-  }
 }
 .admin .mobileCohortSwitcher {
   display: none;
@@ -336,8 +381,14 @@
   background: var(--tone-info-bg);
 }
 @media (max-width: 960px) {
-  .admin .sidebarCohortSwitcher {
+  .workspace {
+    display: block;
+  }
+  .sidebar {
     display: none;
+  }
+  .admin .mobileAdminMenu {
+    display: inline-flex;
   }
   .admin .mobileCohortSwitcher {
     display: grid;
@@ -353,6 +404,80 @@
   max-width: 1380px;
   padding: clamp(1rem, 3vw, 2.5rem);
   margin-inline: auto;
+}
+.overview {
+  display: grid;
+  gap: 1rem;
+
+  > .pageHeading {
+    margin-bottom: 0;
+  }
+}
+.overviewMetrics {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
+  gap: 0.7rem;
+  margin: 0;
+
+  > div {
+    display: flex;
+    flex-direction: column;
+    gap: 0.4rem;
+    padding: 1rem;
+  }
+
+  dt {
+    font-weight: 700;
+  }
+
+  dd {
+    margin: 0;
+  }
+
+  .overviewValue {
+    font-size: 1.45rem;
+    font-weight: 750;
+    line-height: 1.25;
+    overflow-wrap: anywhere;
+  }
+
+  .overviewAction {
+    margin-top: auto;
+    padding-top: 0.45rem;
+    font-size: 0.85rem;
+  }
+}
+.overviewAction a,
+.overviewTasks a {
+  color: var(--blue);
+  text-decoration: underline;
+  text-underline-offset: 0.15em;
+}
+.overviewDetails {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
+  align-items: start;
+  gap: 0.85rem;
+
+  > section:only-child {
+    grid-column: 1 / -1;
+  }
+
+  > section {
+    display: grid;
+    gap: 0.7rem;
+  }
+}
+.overviewTasks {
+  display: grid;
+  gap: 0.55rem;
+  padding-inline-start: 1.2rem;
+  margin: 0;
+}
+@media (max-width: 700px) {
+  .overviewDetails {
+    grid-template-columns: 1fr;
+  }
 }
 .pageHeading {
   display: flex;
@@ -892,42 +1017,15 @@
 }
 
 @media (max-width: 940px) {
-  .workspace {
-    grid-template-columns: 160px minmax(0, 1fr);
-  }
   .admissionsGrid {
     grid-template-columns: 1fr;
   }
 }
 @media (max-width: 700px) {
-  .workspace,
   .loginLayout {
     display: block;
   }
-  .sidebar {
-    position: static;
-    height: auto;
-    padding: 0.85rem 1rem;
-    gap: 0.6rem;
-    nav {
-      display: flex;
-      overflow-x: auto;
-      align-items: center;
-      margin-top: 0;
-    }
-    nav a {
-      padding: 0.46rem 0.56rem;
-      font-size: 0.85rem;
-      white-space: nowrap;
-    }
-    .navGroup {
-      display: contents;
-    }
-    .navChild {
-      padding-left: 0.56rem;
-    }
-  }
-  .sidebar .sidebarFooter {
+  .adminBreadcrumb {
     display: none;
   }
   .topbar {
@@ -973,14 +1071,6 @@
   }
 }
 
-.sidebar nav a {
-  position: relative;
-}
-.sidebar nav .linkStatus {
-  position: absolute;
-  right: 0.55rem;
-  top: calc(50% - 6px);
-}
 .linkStatus {
   display: inline-block;
   width: 12px;

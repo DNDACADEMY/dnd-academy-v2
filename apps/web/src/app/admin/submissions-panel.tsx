@@ -34,7 +34,7 @@ export default function SubmissionsPanel({
   const { view } = workspace;
   const [issued, setIssued] = useState<IssuedLink[]>([]);
   const overview = view === 'approvals' ? approvalOverview(workspace) : null;
-  const waitingCount = view === 'approvals' ? (overview?.waitingCount ?? 0) : workspace.waitingCount;
+  const waitingCount = workspace.waitingCount;
   const ordinal =
     cohortNumber ??
     (view === 'organizers' ? undefined : workspace.cohorts.find(({ id }) => id === workspace.cohortId)?.ordinal);

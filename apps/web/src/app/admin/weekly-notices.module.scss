@@ -26,27 +26,6 @@
   font-size: 0.86rem;
 }
 
-.status {
-  padding: 0.25rem 0.7rem;
-  border-radius: 999px;
-  background: var(--soft);
-  color: #304582;
-  font-size: 0.8rem;
-  font-weight: 700;
-
-  &[data-state='scheduled'],
-  &[data-state='sent'] {
-    background: #e7f5ed;
-    color: #20623d;
-  }
-
-  &[data-state='failed'],
-  &[data-state='unknown'] {
-    background: #fff0e8;
-    color: #8e411b;
-  }
-}
-
 .form,
 .fields,
 .channelPicker,
@@ -285,7 +264,7 @@
 
 .weekList button {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-columns: minmax(0, 1fr);
   justify-items: start;
   width: 100%;
   min-height: 48px;
@@ -305,9 +284,8 @@
     font-size: 0.77rem;
   }
 
-  .status {
-    padding: 0.18rem 0.4rem;
-    font-size: 0.71rem;
+  .weekStatus {
+    white-space: normal;
   }
 }
 

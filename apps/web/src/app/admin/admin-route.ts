@@ -1,4 +1,15 @@
-const routeKeys = ['section', 'tab', 'cohortNumber', 'cohort', 'kind', 'id', 'target', 'view', 'event'] as const;
+const routeKeys = [
+  'section',
+  'tab',
+  'cohortNumber',
+  'cohort',
+  'kind',
+  'id',
+  'target',
+  'view',
+  'event',
+  'week',
+] as const;
 type RouteKey = (typeof routeKeys)[number];
 type RouteParams = Partial<Record<RouteKey, string | number>>;
 export type AdminQuery = Partial<Record<RouteKey | 'login', string | string[]>>;
@@ -61,6 +72,8 @@ export function resolveAdminCohort(
 
 export function adminRoute(query: AdminQuery, hasAdmissions: boolean, hasContent: boolean, submissions: boolean) {
   const tab = typeof query.tab === 'string' ? query.tab : undefined;
+  if (query.section === undefined || query.section === 'overview')
+    return { section: 'overview', tab: undefined } as const;
   if (query.section === 'cohorts') {
     return {
       section: 'cohorts',
@@ -80,12 +93,14 @@ export function adminRoute(query: AdminQuery, hasAdmissions: boolean, hasContent
   }
   if (hasContent && query.section === 'home') return { section: 'home', tab: undefined } as const;
   if (submissions && query.section === 'submissions') return { section: 'submissions', tab: undefined } as const;
-  if (hasContent && (query.section === 'content' || !hasAdmissions))
-    return { section: 'content', tab: undefined } as const;
-  return {
-    section: 'admissions',
-    tab: tab === 'results' || tab === 'applicants' || tab === 'organizer-applications' ? tab : 'counts',
-  } as const;
+  if (hasContent && query.section === 'content') return { section: 'content', tab: undefined } as const;
+  if (query.section === 'admissions' && hasAdmissions) {
+    return {
+      section: 'admissions',
+      tab: tab === 'results' || tab === 'applicants' || tab === 'organizer-applications' ? tab : 'counts',
+    } as const;
+  }
+  return { section: 'overview', tab: undefined } as const;
 }
 
 export function adminQueryParams(query: AdminQuery): RouteParams {

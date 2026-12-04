@@ -249,6 +249,7 @@ export type SubmissionTeam = SubmissionApprovalTeam & {
 type SubmissionWorkspaceScope = {
   cohortId: number | null;
   links: SubmissionLink[];
+  waitingCount: number;
 };
 type SubmissionCohorts = { cohorts: { id: number; ordinal: number }[] };
 export type SubmissionApprovalsWorkspace = SubmissionWorkspaceScope &
@@ -261,11 +262,9 @@ export type SubmissionTeamsWorkspace = SubmissionWorkspaceScope &
   SubmissionCohorts & {
     view: 'teams';
     teams: SubmissionTeam[];
-    waitingCount: number;
   };
 export type SubmissionOrganizerWorkspace = SubmissionWorkspaceScope & {
   view: 'organizers';
-  waitingCount: number;
 };
 export type SubmissionWorkspace =
   | SubmissionApprovalsWorkspace
