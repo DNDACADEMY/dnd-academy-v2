@@ -14,7 +14,16 @@ vi.mock('@/lib/cms/slack-bot', () => ({
   updateSlackMessage: vi.fn<typeof updateSlackMessage>(),
   openSlackView: vi.fn<typeof openSlackView>(),
 }));
-vi.mock('@/lib/cms/supabase', () => ({ rpc: vi.fn<typeof rpc>() }));
+const meetingQuery = vi.hoisted(() => ({
+  from: vi.fn<(table: string) => unknown>(),
+  select: vi.fn<(columns: string) => unknown>(),
+  eq: vi.fn<(column: string, value: string) => unknown>(),
+  maybeSingle: vi.fn<() => Promise<{ data: { state: string; confirmation_date: string } | null; error: null }>>(),
+}));
+vi.mock('@/lib/cms/supabase', () => ({
+  database: () => meetingQuery,
+  rpc: vi.fn<typeof rpc>(),
+}));
 
 const secret = 'mock-signing-secret';
 const now = '2026-12-08T15:00:00.000Z';
@@ -27,6 +36,9 @@ async function runAfterResponse() {
 
 beforeEach(() => {
   vi.resetAllMocks();
+  meetingQuery.from.mockReturnThis();
+  meetingQuery.select.mockReturnThis();
+  meetingQuery.eq.mockReturnThis();
   vi.mocked(updateSlackMessage).mockResolvedValue(undefined);
   vi.useFakeTimers();
   vi.setSystemTime(new Date(now));
@@ -46,6 +58,11 @@ const approval = {
   container: { channel_id: 'DDIRECT', message_ts: '1796745600.012345' },
   actions: [{ action_id: 'regular_meeting_confirm', value: '2026-12-09' }],
 };
+const changeSchedule = {
+  ...approval,
+  trigger_id: 'trigger-from-slack',
+  actions: [{ action_id: 'regular_meeting_reschedule', value: '2026-12-09' }],
+};
 
 function request(key = secret, skew = 0, payload: object = approval) {
   const body = new URLSearchParams({ payload: JSON.stringify(payload) });
@@ -63,14 +80,15 @@ function request(key = secret, skew = 0, payload: object = approval) {
 }
 
 it('opens the meeting date and Korean time picker when the DM change button is clicked', async () => {
-  const response = await POST(
-    request(secret, 0, {
-      ...approval,
-      trigger_id: 'trigger-from-slack',
-      actions: [{ action_id: 'regular_meeting_reschedule', value: '2026-12-09' }],
-    }),
-  );
+  vi.setSystemTime(new Date('2026-12-08T00:00:00.000Z'));
+  meetingQuery.maybeSingle.mockResolvedValue({
+    data: { state: 'awaiting', confirmation_date: '2026-12-08' },
+    error: null,
+  });
+  const response = await POST(request(secret, 0, changeSchedule));
   expect(response.status).toBe(200);
+  expect(meetingQuery.eq).toHaveBeenNthCalledWith(1, 'meeting_date', '2026-12-09');
+  expect(meetingQuery.eq).toHaveBeenNthCalledWith(2, 'approver_id', 'UMEMBER01');
   expect(openSlackView).toHaveBeenCalledExactlyOnceWith(
     'trigger-from-slack',
     expect.objectContaining({
@@ -84,6 +102,31 @@ it('opens the meeting date and Korean time picker when the DM change button is c
     }),
   );
   expect(rpc).not.toHaveBeenCalled();
+});
+
+it.each(['approved', 'skipped', 'sent', 'needs_review'])(
+  'does not reopen a %s meeting from a stale button',
+  async (state) => {
+    vi.setSystemTime(new Date('2026-12-08T00:00:00.000Z'));
+    meetingQuery.maybeSingle.mockResolvedValue({ data: { state, confirmation_date: '2026-12-08' }, error: null });
+    expect((await POST(request(secret, 0, changeSchedule))).status).toBe(200);
+    expect(openSlackView).not.toHaveBeenCalled();
+  },
+);
+
+it('does not reopen a rescheduled or missing request', async () => {
+  meetingQuery.maybeSingle.mockResolvedValue({ data: null, error: null });
+  expect((await POST(request(secret, 0, changeSchedule))).status).toBe(200);
+  expect(openSlackView).not.toHaveBeenCalled();
+});
+
+it('does not reopen an awaiting request at midnight in Korea', async () => {
+  meetingQuery.maybeSingle.mockResolvedValue({
+    data: { state: 'awaiting', confirmation_date: '2026-12-08' },
+    error: null,
+  });
+  expect((await POST(request(secret, 0, changeSchedule))).status).toBe(200);
+  expect(openSlackView).not.toHaveBeenCalled();
 });
 
 it('approves the changed date and time on modal submission and publishes for that date', async () => {
