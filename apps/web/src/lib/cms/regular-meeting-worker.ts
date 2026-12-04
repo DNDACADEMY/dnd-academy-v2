@@ -5,6 +5,14 @@ import { postSlackMessage, slackBotConfigured } from './slack-bot';
 import { requireNoticeChannel } from './slack-notice-delivery';
 import { rpc } from './supabase';
 
+const meetingDate = new Intl.DateTimeFormat('ko-KR', {
+  timeZone: 'Asia/Seoul',
+  year: 'numeric',
+  month: 'long',
+  day: 'numeric',
+  weekday: 'short',
+});
+
 type MeetingClaim = {
   meeting_date: string;
   state: 'requesting' | 'publishing';
@@ -66,9 +74,17 @@ export async function runRegularMeeting(selectedDay?: string) {
     const pageUrl = await createMeetingMinutes(day);
     await finish('publishing', pageUrl);
     await requireNoticeChannel(channel);
+    const dateLabel = meetingDate.format(new Date(`${day}T00:00:00+09:00`));
     const ts = await postSlackMessage(
       channel,
-      `DND 정기회의 · ${day} (수) 오후 9시 (KST)\n회의록: <${pageUrl}|Notion 회의록>\n공유할 안건은 회의록에 적어 주세요.`,
+      [
+        '<!channel> *DND 정기회의 안내*',
+        '',
+        `*일시*  ${dateLabel} 오후 9시 (한국 시간)`,
+        `*회의록*  <${pageUrl}|Notion 회의록 열기>`,
+        '',
+        '공유하거나 논의할 내용은 회의 전에 회의록의 *안건*에 적어 주세요.',
+      ].join('\n'),
     );
     await finish('sent', pageUrl, ts);
     return 'sent';
