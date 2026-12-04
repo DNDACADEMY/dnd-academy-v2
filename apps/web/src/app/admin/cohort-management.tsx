@@ -4,6 +4,7 @@ import type { Permission } from '@/lib/cms/permissions';
 import { readCohortRecruitment } from '@/lib/cms/recruitment';
 import { database } from '@/lib/cms/supabase';
 
+import { adminHref, type AdminCohort } from './admin-route';
 import { CohortActivity } from './cohort-activity';
 import { CohortAnnouncements } from './cohort-announcements';
 import { RecruitmentControlsPanel } from './recruitment-controls-panel';
@@ -15,24 +16,16 @@ const when = (date: string) => kst.format(new Date(date));
 
 export default async function CohortManagement({
   permissions,
-  cohortId,
+  cohort,
+  activeCohortId,
   eventId,
 }: {
   permissions: Permission[];
-  cohortId?: number;
+  cohort?: AdminCohort;
+  activeCohortId: number | null;
   eventId?: number;
 }) {
   const db = database();
-  const [cohorts, active] = await Promise.all([
-    db.from('cohorts').select('id,ordinal').order('ordinal', { ascending: false }),
-    db.from('recruitment_controls').select('cohort_id').eq('singleton', true).maybeSingle(),
-  ]);
-  if (cohorts.error || active.error) throw new Error('기수 목록을 불러오지 못했습니다.');
-  const activeCohortId = active.data?.cohort_id ?? null;
-  const cohort =
-    cohorts.data.find(({ id }) => id === cohortId) ??
-    cohorts.data.find(({ id }) => id === activeCohortId) ??
-    cohorts.data[0];
   const canEditAdmissions = permissions.includes('admissions');
   const canEditActivity = permissions.includes('content');
 
@@ -41,7 +34,7 @@ export default async function CohortManagement({
       <section className={styles.card}>
         <h1>기수 관리</h1>
         <p>등록된 기수가 없습니다.</p>
-        {canEditAdmissions && <Link href="/admin?section=admissions&tab=cohorts">기수 등록</Link>}
+        {canEditAdmissions && <Link href={adminHref({ section: 'cohorts', tab: 'new' })}>기수 등록</Link>}
       </section>
     );
 
@@ -76,24 +69,10 @@ export default async function CohortManagement({
           <h1>기수 관리</h1>
           <p>모집, 합격 발표, 활동 일정을 기수별로 관리합니다.</p>
         </div>
-        {canEditAdmissions && <Link href="/admin?section=admissions&tab=cohorts">기수 등록</Link>}
+        {canEditAdmissions && (
+          <Link href={adminHref({ section: 'cohorts', tab: 'new', cohortNumber: cohort?.ordinal })}>기수 등록</Link>
+        )}
       </header>
-      <details key={cohort.id} className={styles.card}>
-        <summary>
-          {cohort.ordinal}기{cohort.id === activeCohortId ? ' · 홈페이지 모집 기수' : ''}
-        </summary>
-        <nav className={styles.buttons} aria-label="기수 선택">
-          {cohorts.data.map(({ id, ordinal }) => (
-            <Link
-              key={id}
-              href={`/admin?section=cohorts&cohort=${id}`}
-              aria-current={cohort.id === id ? 'page' : undefined}
-            >
-              {ordinal}기{id === activeCohortId ? ' · 홈페이지' : ''}
-            </Link>
-          ))}
-        </nav>
-      </details>
       {canEditAdmissions && (
         <>
           <RecruitmentControlsPanel
@@ -103,17 +82,26 @@ export default async function CohortManagement({
             initialActiveCohortId={activeCohortId}
           />
           <section id="announcements" aria-label="합격 발표">
-            <CohortAnnouncements
-              key={`${cohort.id}:${eventId ?? ''}`}
-              cohort={cohort}
-              initial={events?.data ?? []}
-              selected={eventId}
-            />
+            {eventId !== undefined && !events?.data.some(({ id }) => id === eventId) ? (
+              <div className={styles.card}>
+                <p role="alert">선택한 기수에서 요청한 발표 이벤트를 찾을 수 없습니다.</p>
+                <Link href={adminHref({ section: 'cohorts', cohortNumber: cohort.ordinal }, '#announcements')}>
+                  {cohort.ordinal}기 발표 일정 보기
+                </Link>
+              </div>
+            ) : (
+              <CohortAnnouncements
+                key={`${cohort.id}:${eventId ?? ''}`}
+                cohort={cohort}
+                initial={events?.data ?? []}
+                selected={eventId}
+              />
+            )}
           </section>
         </>
       )}
       {!canEditAdmissions && (
-        <section className={styles.card} aria-label="모집과 합격 발표 일정">
+        <section id="announcements" className={styles.card} aria-label="모집과 합격 발표 일정">
           <h2>모집 일정</h2>
           <p>
             {recruitmentDates?.data

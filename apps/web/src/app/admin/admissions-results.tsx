@@ -3,6 +3,7 @@ import { useState } from 'react';
 
 import { type AdmissionsState, statuses } from '@/lib/cms/admissions-contract';
 
+import { adminHref } from './admin-route';
 import { findAdmissionResult, readAdmissionResult } from './admissions-api';
 import { AdmissionIdentityFields, positionLabels } from './admissions-fields';
 import { parseResultCsv } from './parse-result-csv';
@@ -14,10 +15,12 @@ const statusLabels = { NONE: '미정', PASSED: '합격', FAILED: '불합격', WA
 
 export function AdmissionsResults({
   selectedEvent,
+  cohortNumber,
   requests,
   resetVersion,
 }: {
   selectedEvent?: AdmissionsState['events'][number];
+  cohortNumber?: number;
   requests: AdmissionsRequests;
   resetVersion: number;
 }) {
@@ -137,7 +140,10 @@ export function AdmissionsResults({
     </div>
   ) : (
     <div className={styles.empty}>
-      발표 일정을 먼저 등록하세요. <Link href="/admin?section=cohorts#announcements">발표 일정으로 이동</Link>
+      발표 일정을 먼저 등록하세요.{' '}
+      <Link href={adminHref({ section: 'cohorts', tab: 'announcements', cohortNumber }, '#announcements')}>
+        발표 일정으로 이동
+      </Link>
     </div>
   );
 }

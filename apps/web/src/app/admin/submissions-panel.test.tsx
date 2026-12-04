@@ -146,14 +146,13 @@ describe('submission workspace', () => {
     expect(router.refresh).toHaveBeenCalledOnce();
   });
 
-  it('keeps the team view across cohort selection and blocks issuing to the wrong connected project', () => {
+  it('blocks issuing to the wrong connected project within the selected cohort', () => {
     setView('teams');
     render(<SubmissionsPanel workspace={teamWorkspace()} target={{ id: 0, name: '기존 프로젝트', kind: 'project' }} />);
     expect(screen.getByRole('heading', { name: '2조 작성 링크 발급' })).toBeVisible();
     fireEvent.click(screen.getByRole('button', { name: /3조/ }));
     expect(screen.getByRole('button', { name: '링크 발급' })).toBeDisabled();
-    fireEvent.change(screen.getByRole('combobox', { name: '기수' }), { target: { value: '15' } });
-    expect(router.push).toHaveBeenCalledWith('/admin?section=submissions&view=teams&cohort=15');
+    expect(router.push).not.toHaveBeenCalled();
   });
 
   it('isolates organizer links from team operations and issues an organizer link with the selected deadline', async () => {
@@ -231,7 +230,7 @@ describe('submission workspace', () => {
     render(<SubmissionsPanel workspace={teamWorkspace()} />);
     fireEvent.click(screen.getByRole('button', { name: /운영진 링크 관리/ }));
     expect(router.push).toHaveBeenCalledWith(
-      '/admin?section=submissions&cohort=16&kind=project&target=0&view=organizers',
+      '/admin?section=submissions&kind=project&target=0&view=organizers&cohortNumber=16',
     );
     expect(window.location.search).toBe('?section=submissions&cohort=16&kind=project&target=0');
     expect(resolveSubmissionView(undefined, 'project')).toBe('teams');

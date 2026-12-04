@@ -34,7 +34,7 @@ const draft: WeeklyNotice = {
 function openEditor(notices: WeeklyNotice[] = []) {
   const fetcher = vi.fn<typeof fetch>().mockResolvedValueOnce(Response.json({ ...workspace, notices }));
   vi.stubGlobal('fetch', fetcher);
-  render(<WeeklyNoticesPanel />);
+  render(<WeeklyNoticesPanel cohortId={16} />);
   return fetcher;
 }
 

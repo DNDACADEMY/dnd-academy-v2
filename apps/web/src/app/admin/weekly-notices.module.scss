@@ -259,16 +259,6 @@
   margin: 0 0 0.5rem;
 }
 
-.toolbar .cohort {
-  display: flex;
-  align-items: center;
-  gap: 0.55rem;
-}
-
-.toolbar .cohort select {
-  width: auto;
-}
-
 .workspaceColumns {
   display: grid;
   grid-template-columns: 12rem minmax(0, 1fr);

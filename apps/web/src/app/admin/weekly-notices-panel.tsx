@@ -12,6 +12,7 @@ import {
   type WeeklyPeriod,
 } from '@/lib/cms/weekly-slack-notices-contract';
 
+import { adminHref } from './admin-route';
 import { useUnsavedChanges } from './use-unsaved-changes';
 import WeeklyNoticeChannelPicker from './weekly-notice-channel-picker';
 
@@ -331,10 +332,8 @@ function NoticeEditor({
   );
 }
 
-export default function WeeklyNoticesPanel({ initialCohortId = 0 }: { initialCohortId?: number }) {
+export default function WeeklyNoticesPanel({ cohortId }: { cohortId?: number }) {
   const [workspace, setWorkspace] = useState<WeeklyNoticeWorkspace>();
-  const [selected, setSelected] = useState(initialCohortId);
-  const [cohorts, setCohorts] = useState<WeeklyNoticeWorkspace['cohorts']>([]);
   const [week, setWeek] = useState(1);
   const [refresh, setRefresh] = useState(0);
   const [unsaved, setUnsaved] = useState(false);
@@ -343,12 +342,12 @@ export default function WeeklyNoticesPanel({ initialCohortId = 0 }: { initialCoh
   useUnsavedChanges(unsaved);
 
   useEffect(() => {
+    if (!cohortId) return;
     const aborter = new AbortController();
-    fetch(`${endpoint}?cohort=${selected}`, { cache: 'no-store', signal: aborter.signal })
+    fetch(`${endpoint}?cohort=${cohortId}`, { cache: 'no-store', signal: aborter.signal })
       .then(result<WeeklyNoticeWorkspace>)
       .then((view) => {
         if (!aborter.signal.aborted) {
-          setCohorts(view.cohorts);
           setWorkspace(view);
         }
       })
@@ -357,9 +356,9 @@ export default function WeeklyNoticesPanel({ initialCohortId = 0 }: { initialCoh
           setError(cause instanceof Error ? cause.message : '주차 공지를 불러오지 못했습니다.');
       });
     return () => aborter.abort();
-  }, [selected, refresh]);
+  }, [cohortId, refresh]);
 
-  const cohort = cohorts.find(({ id }) => id === selected) ?? cohorts[0];
+  const cohort = workspace?.cohorts.find(({ id }) => id === cohortId);
   const periods = workspace?.periods ?? [];
   const notices = workspace?.notices ?? [];
   const periodsByWeek = new Map(periods.map((item) => [item.week, item]));
@@ -396,30 +395,6 @@ export default function WeeklyNoticesPanel({ initialCohortId = 0 }: { initialCoh
       <header className={editorStyles.toolbar}>
         <div>
           <h1>주차 공지</h1>
-          <label className={editorStyles.cohort}>
-            기수
-            <select
-              value={cohort?.id ?? ''}
-              disabled={!cohorts.length || busy}
-              onChange={(event) => {
-                if (!confirmNavigation()) return;
-                setUnsaved(false);
-                setError('');
-                setWorkspace(undefined);
-                setSelected(Number(event.target.value));
-                setWeek(1);
-              }}
-            >
-              <option value="" disabled>
-                기수 선택
-              </option>
-              {cohorts.map(({ id, ordinal }) => (
-                <option key={id} value={id}>
-                  {ordinal}기
-                </option>
-              ))}
-            </select>
-          </label>
         </div>
         {workspace && cohort && (
           <div className={editorStyles.periodSummary}>
@@ -428,7 +403,7 @@ export default function WeeklyNoticesPanel({ initialCohortId = 0 }: { initialCoh
                 ? `${periods[0].starts_on.replaceAll('-', '.')} ~ ${periods.at(-1)?.ends_on.replaceAll('-', '.')} · ${periods.length}주`
                 : '활동 기간 미설정'}
             </p>
-            <Link className={styles.primary} href={`/admin?section=cohorts&cohort=${cohort.id}`}>
+            <Link className={styles.primary} href={adminHref({ section: 'cohorts', cohortNumber: cohort.ordinal })}>
               기수 일정 관리
             </Link>
           </div>
@@ -449,6 +424,8 @@ export default function WeeklyNoticesPanel({ initialCohortId = 0 }: { initialCoh
             다시 시도
           </button>
         </div>
+      ) : !cohortId ? (
+        <p>등록된 기수가 없습니다.</p>
       ) : !workspace ? (
         <p role="status">주차 공지를 불러오는 중입니다.</p>
       ) : cohort ? (

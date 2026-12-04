@@ -26,30 +26,14 @@ const time = new Intl.DateTimeFormat('ko-KR', {
 });
 const tracks = Object.entries(applicationTracks) as [ApplicationTrack, string][];
 
-type Cohort = { id: number; ordinal: number };
-
-export function ApplicationCountPanel({ cohorts, current }: { cohorts: Cohort[]; current?: number | null }) {
-  const [chosen, setChosen] = useState<number>();
-  const cohort = cohorts.find(({ ordinal }) => ordinal === (chosen ?? current)) ?? cohorts[0];
-
+export function ApplicationCountPanel({ cohortNumber }: { cohortNumber?: number }) {
   return (
     <section className={adminStyles.card} aria-labelledby="application-count-heading">
       <div className={styles.heading}>
         <h2 id="application-count-heading">접수 현황</h2>
-        {cohort && (
-          <label className={adminStyles.inlineLabel}>
-            기수
-            <select value={cohort.ordinal} onChange={(event) => setChosen(Number(event.target.value))}>
-              {cohorts.map(({ id, ordinal }) => (
-                <option key={id} value={ordinal}>
-                  {ordinal}기
-                </option>
-              ))}
-            </select>
-          </label>
-        )}
+        {cohortNumber && <span className={adminStyles.muted}>{cohortNumber}기</span>}
       </div>
-      {cohort ? <Counts key={cohort.ordinal} ordinal={cohort.ordinal} /> : <p>등록된 기수가 없습니다.</p>}
+      {cohortNumber ? <Counts key={cohortNumber} ordinal={cohortNumber} /> : <p>등록된 기수가 없습니다.</p>}
     </section>
   );
 }

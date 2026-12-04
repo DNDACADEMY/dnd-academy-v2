@@ -5,6 +5,7 @@ import { useState } from 'react';
 
 import type { WeeklyPeriod } from '@/lib/cms/weekly-slack-notices-contract';
 
+import { adminHref } from './admin-route';
 import CohortWeekPeriodsEditor from './cohort-week-periods-editor';
 
 import styles from './styles.module.scss';
@@ -55,7 +56,9 @@ export function CohortActivity({
         </div>
         {editable && (
           <div className={styles.buttons}>
-            <Link href={`/admin?section=weekly-notices&cohort=${id}`}>주차 공지 보기</Link>
+            <Link href={adminHref({ section: 'weekly-notices', tab: 'weekly', cohortNumber: ordinal })}>
+              주차 공지 보기
+            </Link>
             <button
               type="button"
               onClick={() => {

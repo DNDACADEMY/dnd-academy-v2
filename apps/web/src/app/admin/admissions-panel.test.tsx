@@ -1,10 +1,24 @@
 import { fireEvent, render, screen, within } from '@testing-library/react';
+import { useRouter } from 'next/navigation';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { AdmissionsState } from '@/lib/cms/admissions-contract';
 
 import AdmissionsPanel from './admissions-panel';
 import { CohortAnnouncements } from './cohort-announcements';
+
+vi.mock('next/navigation', () => ({
+  useRouter: vi.fn<typeof useRouter>(() => ({
+    refresh: vi.fn<() => void>(),
+    back: vi.fn<() => void>(),
+    forward: vi.fn<() => void>(),
+    push: vi.fn<ReturnType<typeof useRouter>['push']>(),
+    replace: vi.fn<ReturnType<typeof useRouter>['replace']>(),
+    prefetch: vi.fn<ReturnType<typeof useRouter>['prefetch']>(),
+    hmrRefresh: vi.fn<() => void>(),
+    bfcacheId: 'fixture',
+  })),
+}));
 
 const initial: AdmissionsState = {
   cohorts: [{ id: 16, ordinal: 16 }],
@@ -43,7 +57,7 @@ describe('admissions save and refresh', () => {
       .mockResolvedValueOnce(Response.json({ outcome: 'saved', changed: 1 }))
       .mockResolvedValueOnce(Response.json({}, { status: 503 }))
       .mockResolvedValueOnce(Response.json({ ...match, status: 'PASSED' }));
-    render(<AdmissionsPanel initial={initial} recruitment={null} />);
+    render(<AdmissionsPanel initial={initial} cohort={initial.cohorts[0]} initialTab="results" />);
 
     fillIdentity();
     fireEvent.click(screen.getByRole('button', { name: '개별 결과 조회' }));
@@ -75,7 +89,7 @@ describe('admissions save and refresh', () => {
       Response.json({ ...initial, match: { id: 100, position: 'FRONTEND', status: 'NONE' } }),
     );
     const events = [...initial.events, { ...initial.events[0], id: 43, is_current: false }];
-    render(<AdmissionsPanel initial={{ ...initial, events }} recruitment={null} />);
+    render(<AdmissionsPanel initial={{ ...initial, events }} cohort={initial.cohorts[0]} initialTab="results" />);
 
     fillIdentity();
     fireEvent.click(screen.getByRole('button', { name: '개별 결과 조회' }));
@@ -93,7 +107,7 @@ describe('admissions save and refresh', () => {
     const request = mockRequests()
       .mockResolvedValueOnce(Response.json({ message: '대상 기수를 확인해 주세요.' }, { status: 422 }))
       .mockResolvedValueOnce(Response.json({ outcome: 'duplicate' }));
-    render(<AdmissionsPanel initial={initial} recruitment={null} initialTab="applicants" />);
+    render(<AdmissionsPanel initial={initial} cohort={initial.cohorts[0]} initialTab="applicants" />);
     fillIdentity();
     const card = screen.getByRole('heading', { name: '지원자 개별 등록' }).closest('section') as HTMLElement;
     const save = within(card).getByRole('button', { name: '지원자 등록' });
@@ -126,8 +140,8 @@ describe('admissions save and refresh', () => {
 
   it('preserves CSV parsing and reports a batch with zero changed results', async () => {
     const request = mockRequests().mockResolvedValueOnce(Response.json({ outcome: 'saved', changed: 0 }));
-    vi.stubGlobal('confirm', vi.fn().mockReturnValue(true));
-    render(<AdmissionsPanel initial={initial} recruitment={null} />);
+    vi.stubGlobal('confirm', vi.fn<typeof window.confirm>().mockReturnValue(true));
+    render(<AdmissionsPanel initial={initial} cohort={initial.cohorts[0]} initialTab="results" />);
     const csv = new File(['fixture'], 'results.csv', { type: 'text/csv' });
     Object.defineProperty(csv, 'text', {
       value: async () => 'name,email,status\r\n"가상, 지원자",csv@example.test,NONE',

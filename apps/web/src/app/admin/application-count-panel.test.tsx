@@ -26,7 +26,7 @@ it('reads persisted counts hourly and clears displayed results if permission is 
   });
   vi.stubGlobal('fetch', request);
   try {
-    const { unmount } = render(<ApplicationCountPanel cohorts={[{ id: 42, ordinal: 16 }]} current={16} />);
+    const { unmount } = render(<ApplicationCountPanel cohortNumber={16} />);
     await act(async () => {});
     expect(screen.getByText('6건')).toBeVisible();
     expect(screen.queryByText('React Native')).not.toBeInTheDocument();
@@ -94,7 +94,7 @@ it('shows a daily chart first and loads the hourly graph and detailed table for 
   });
   vi.stubGlobal('fetch', request);
   try {
-    render(<ApplicationCountPanel cohorts={[{ id: 42, ordinal: 16 }]} current={16} />);
+    render(<ApplicationCountPanel cohortNumber={16} />);
     expect(await screen.findByRole('figure', { name: '일별 누적 접수' })).toBeVisible();
     expect(await screen.findByText('12.5%')).toBeVisible();
     expect(screen.getByText('instagram')).toBeVisible();

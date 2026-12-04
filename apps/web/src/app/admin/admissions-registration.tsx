@@ -1,8 +1,12 @@
+import { useState } from 'react';
+
 import { type AdmissionsState, positions } from '@/lib/cms/admissions-contract';
 
+import type { AdminCohort } from './admin-route';
 import { readAdmissionCohorts } from './admissions-api';
-import { AdmissionIdentityFields, CohortOptions, positionLabels } from './admissions-fields';
+import { AdmissionIdentityFields, positionLabels } from './admissions-fields';
 import type { AdmissionsRequests } from './use-admissions-requests';
+import { useUnsavedChanges } from './use-unsaved-changes';
 
 import styles from './styles.module.scss';
 
@@ -11,46 +15,42 @@ type RegistrationProps = {
   requests: AdmissionsRequests;
 };
 
-export function AdmissionsApplicants({
-  cohorts,
-  requests,
-  cohortId,
-  setCohortId,
-}: RegistrationProps & { cohortId: number; setCohortId: (id: number) => void }) {
+export function AdmissionsApplicants({ cohort, requests }: { cohort?: AdminCohort; requests: AdmissionsRequests }) {
+  const [dirty, setDirty] = useState(false);
+  useUnsavedChanges(dirty);
   return (
     <section className={styles.card}>
       <div className={styles.cardHeading}>
         <h2>지원자 개별 등록</h2>
-        <p>기수를 선택한 뒤 지원 정보를 입력하세요. 동일 정보로 다시 등록해도 결과가 유지됩니다.</p>
+        <p>조회 기수에 지원 정보를 등록합니다. 동일 정보로 다시 등록해도 결과가 유지됩니다.</p>
       </div>
       <form
         method="post"
         className={styles.form}
+        onChange={() => setDirty(true)}
         onSubmit={async (event) => {
           event.preventDefault();
           const form = event.currentTarget;
           const data = new FormData(form);
           const position = positions.find((value) => value === data.get('position'));
           if (
+            cohort &&
             position &&
             (await requests.save({
               action: 'applicant',
-              cohortId,
+              cohortId: cohort.id,
               name: String(data.get('name')),
               email: String(data.get('email')),
               position,
             }))
-          )
+          ) {
             form.reset();
+            setDirty(false);
+          }
         }}
       >
-        <fieldset disabled={requests.disabled || !cohorts.length} className={styles.fields}>
-          <label>
-            대상 기수{' '}
-            <select value={cohortId} onChange={(event) => setCohortId(Number(event.target.value))}>
-              <CohortOptions cohorts={cohorts} />
-            </select>
-          </label>
+        <fieldset disabled={requests.disabled || !cohort} className={styles.fields}>
+          <p>대상 기수 {cohort ? `${cohort.ordinal}기` : '등록된 기수 없음'}</p>
           <div className={styles.grid}>
             <AdmissionIdentityFields />
           </div>
@@ -86,7 +86,7 @@ export function AdmissionsCohorts({
   onOpenApplicants,
 }: RegistrationProps & {
   onCohortsChange: (cohorts: AdmissionsState['cohorts']) => void;
-  onOpenApplicants: (cohortId: number) => void;
+  onOpenApplicants: (ordinal: number) => void;
 }) {
   return (
     <div className={styles.admissionsGrid}>
@@ -103,7 +103,7 @@ export function AdmissionsCohorts({
               .map((cohort) => (
                 <li key={cohort.id}>
                   <strong>{cohort.ordinal}기</strong>
-                  <button type="button" className={styles.quiet} onClick={() => onOpenApplicants(cohort.id)}>
+                  <button type="button" className={styles.quiet} onClick={() => onOpenApplicants(cohort.ordinal)}>
                     지원자 등록 →
                   </button>
                 </li>

@@ -316,6 +316,39 @@
   font-size: 0.9rem;
   font-weight: 650;
 }
+.admin .sidebarCohortSwitcher {
+  gap: 0.35rem;
+  margin-top: 1.35rem;
+  color: #e9effc;
+
+  + nav {
+    margin-top: 1rem;
+  }
+}
+.admin .mobileCohortSwitcher {
+  display: none;
+}
+.admin .cohortContext {
+  margin-bottom: 1rem;
+  padding: 0.65rem 0.85rem;
+  border-radius: 8px;
+  color: var(--tone-info-fg);
+  background: var(--tone-info-bg);
+}
+@media (max-width: 960px) {
+  .admin .sidebarCohortSwitcher {
+    display: none;
+  }
+  .admin .mobileCohortSwitcher {
+    display: grid;
+    flex: 1 1 10rem;
+    max-width: 16rem;
+  }
+  .topbar {
+    flex-wrap: wrap;
+  }
+}
+
 .canvas {
   max-width: 1380px;
   padding: clamp(1rem, 3vw, 2.5rem);
@@ -604,7 +637,12 @@
   border-bottom: 1px solid var(--line);
   margin-bottom: 1.1rem;
 
-  button {
+  button,
+  a {
+    display: inline-flex;
+    align-items: center;
+    padding-block: 0.6rem;
+    text-decoration: none;
     background: transparent;
     border: 0;
     border-bottom: 2px solid transparent;
@@ -612,7 +650,8 @@
     padding-inline: 0.9rem;
     color: var(--muted);
   }
-  button[aria-pressed='true'] {
+  button[aria-pressed='true'],
+  a[aria-current='page'] {
     color: var(--blue);
     border-bottom-color: var(--blue);
     font-weight: 700;

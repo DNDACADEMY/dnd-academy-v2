@@ -21,9 +21,13 @@ const views = [
 export default function SubmissionsPanel({
   workspace,
   target,
+  cohortNumber,
+  targetMismatch = false,
 }: {
   workspace: SubmissionWorkspace;
   target?: SubmissionTarget;
+  cohortNumber?: number;
+  targetMismatch?: boolean;
 }) {
   const router = useRouter();
   const searchParams = useSearchParams();
@@ -31,12 +35,16 @@ export default function SubmissionsPanel({
   const [issued, setIssued] = useState<IssuedLink[]>([]);
   const overview = view === 'approvals' ? approvalOverview(workspace) : null;
   const waitingCount = view === 'approvals' ? (overview?.waitingCount ?? 0) : workspace.waitingCount;
-  const cohort = view === 'organizers' ? undefined : workspace.cohorts.find(({ id }) => id === workspace.cohortId);
+  const ordinal =
+    cohortNumber ??
+    (view === 'organizers' ? undefined : workspace.cohorts.find(({ id }) => id === workspace.cohortId)?.ordinal);
 
   function selectView(next: SubmissionView) {
     if (next === view) return;
     const params = new URLSearchParams(searchParams.toString());
     params.set('view', next);
+    params.delete('cohort');
+    if (ordinal) params.set('cohortNumber', String(ordinal));
     router.push(`/admin?${params}`);
   }
 
@@ -64,27 +72,14 @@ export default function SubmissionsPanel({
           </button>
         ))}
       </nav>
-      {view !== 'organizers' && workspace.cohorts.length > 0 && (
+      {targetMismatch && (
+        <p role="alert" className={adminStyles.error}>
+          링크 발급 대상은 조회 중인 기수에 속하지 않습니다.
+        </p>
+      )}
+      {view !== 'organizers' && ordinal && (
         <div className={styles.scope}>
-          <label className={adminStyles.inlineLabel}>
-            기수
-            <select
-              value={cohort?.ordinal ?? ''}
-              onChange={(event) => {
-                const params = new URLSearchParams(searchParams.toString());
-                params.set('view', view);
-                params.set('cohort', event.target.value);
-                router.push(`/admin?${params}`);
-              }}
-            >
-              {!cohort && <option value="">기수 없음</option>}
-              {workspace.cohorts.map(({ id, ordinal }) => (
-                <option key={id} value={ordinal}>
-                  {ordinal}기
-                </option>
-              ))}
-            </select>
-          </label>
+          <strong>{ordinal}기</strong>
           {view === 'approvals' && <p>운영진 제출은 기수와 관계없이 표시됩니다.</p>}
         </div>
       )}

@@ -1,16 +1,16 @@
 'use client';
 
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 
 import type { AdmissionsState } from '@/lib/cms/admissions-contract';
-import type { RecruitmentControls } from '@/lib/cms/recruitment-contract';
 
+import { adminHref, type AdminCohort } from './admin-route';
 import { AdmissionsApplicants, AdmissionsCohorts } from './admissions-registration';
 import { AdmissionsResults } from './admissions-results';
 import { ApplicationCountPanel } from './application-count-panel';
 import { OrganizerApplicationPanel } from './organizer-application-panel';
-import { SlackAdmissionsPanel } from './slack-admissions-panel';
 import { useAdmissionsRequests } from './use-admissions-requests';
 
 import styles from './styles.module.scss';
@@ -34,24 +34,30 @@ function kstDate(iso: string) {
 
 export default function AdmissionsPanel({
   initial,
-  recruitment,
-  initialTab,
+  cohort,
+  initialTab = 'counts',
+  initialEventId,
+  registrationOnly = false,
 }: {
   initial: AdmissionsState;
-  recruitment: RecruitmentControls | null;
+  cohort?: AdminCohort;
   initialTab?: string;
+  initialEventId?: number;
+  registrationOnly?: boolean;
 }) {
-  const [state, setState] = useState(initial);
-  const [cohortId, setCohortId] = useState(initial.cohorts[0]?.id ?? 0);
+  const router = useRouter();
+  const [cohorts, setCohorts] = useState(initial.cohorts);
+  const events = initial.events.filter(({ cohort_id }) => cohort_id === cohort?.id);
   const [eventId, setEventId] = useState(
-    initial.events.find((event) => event.is_current)?.id ?? initial.events[0]?.id ?? 0,
+    initialEventId ?? events.find(({ is_current }) => is_current)?.id ?? events[0]?.id ?? 0,
   );
-  const [active, setActive] = useState(tabs.find(([tab]) => tab === initialTab)?.[0] ?? 'results');
+  const active = tabs.find(([tab]) => tab === initialTab)?.[0] ?? 'counts';
+  const cohortNumber = cohort?.ordinal;
   const [resetVersion, setResetVersion] = useState(0);
   const requests = useAdmissionsRequests();
   const { busy, feedback, disabled: savingDisabled, clearFeedback, retryRefresh } = requests;
 
-  const selectedEvent = state.events.find(({ id }) => id === eventId);
+  const selectedEvent = events.find(({ id }) => id === eventId);
   const dates = selectedEvent
     ? `${kstDate(selectedEvent.starts_at)}부터 · ${selectedEvent.ends_at ? kstDate(selectedEvent.ends_at) + ' 종료' : '수동 종료'}`
     : '';
@@ -59,16 +65,16 @@ export default function AdmissionsPanel({
     <label className={styles.eventPicker}>
       발표 이벤트
       <select
-        value={eventId}
-        disabled={savingDisabled || !state.events.length}
+        value={selectedEvent ? eventId : 0}
+        disabled={savingDisabled || !events.length}
         onChange={(event) => {
           setEventId(Number(event.target.value));
           setResetVersion((version) => version + 1);
           clearFeedback();
         }}
       >
-        {!state.events.length && <option value={0}>등록된 발표 일정 없음</option>}
-        {state.events.map((item) => (
+        {!selectedEvent && <option value={0}>{events.length ? '발표 이벤트 선택' : '등록된 발표 일정 없음'}</option>}
+        {events.map((item) => (
           <option key={item.id} value={item.id}>
             {item.name} · #{item.id}
             {item.is_current ? ' · 현재 이벤트' : ''}
@@ -81,30 +87,45 @@ export default function AdmissionsPanel({
     <>
       <div className={styles.pageHeading}>
         <div>
-          <h1>모집 관리</h1>
-          <p>접수 현황, 지원자, 결과를 관리하세요.</p>
+          <h1>{registrationOnly ? '기수 등록' : '모집 관리'}</h1>
+          {!registrationOnly && <p>접수 현황, 지원자, 결과를 관리하세요.</p>}
         </div>
-        <Link href={`/admin?section=cohorts${selectedEvent ? `&cohort=${selectedEvent.cohort_id}` : ''}`}>
+        <Link
+          href={adminHref({
+            section: 'cohorts',
+            cohortNumber,
+            tab: selectedEvent ? 'announcements' : undefined,
+            event: selectedEvent?.id,
+          })}
+        >
           기수 일정 관리
         </Link>
       </div>
-      <div className={styles.tabs} aria-label="모집 업무">
-        {tabs.map(([value, label]) => (
-          <button
-            key={value}
-            type="button"
-            aria-pressed={active === value}
-            disabled={busy}
-            onClick={() => {
-              setActive(value);
-              setResetVersion((version) => version + 1);
-              clearFeedback();
-            }}
-          >
-            {label}
-          </button>
-        ))}
-      </div>
+      {!registrationOnly && (
+        <nav className={styles.tabs} aria-label="모집 업무">
+          {tabs.map(([value, label]) => {
+            const destination =
+              value === 'cohorts'
+                ? { section: 'cohorts', tab: 'new' }
+                : value === 'slack-alerts'
+                  ? { section: 'weekly-notices', tab: 'recruitment-alerts' }
+                  : { section: 'admissions', tab: value };
+            return (
+              <Link
+                key={value}
+                href={adminHref({ ...destination, cohortNumber })}
+                aria-current={active === value ? 'page' : undefined}
+                aria-disabled={savingDisabled || undefined}
+                onNavigate={(event) => {
+                  if (savingDisabled) event.preventDefault();
+                }}
+              >
+                {label}
+              </Link>
+            );
+          })}
+        </nav>
+      )}
       {feedback &&
         (feedback.kind === 'refresh-error' ? (
           <div className={styles.refreshWarning}>
@@ -122,9 +143,8 @@ export default function AdmissionsPanel({
           </p>
         ))}
 
-      {active === 'counts' && <ApplicationCountPanel cohorts={state.cohorts} current={recruitment?.cohort} />}
+      {active === 'counts' && <ApplicationCountPanel cohortNumber={cohortNumber} />}
       {active === 'organizer-applications' && <OrganizerApplicationPanel />}
-      {active === 'slack-alerts' && <SlackAdmissionsPanel />}
       {active === 'results' && (
         <section className={`${styles.card} ${styles.eventCard}`}>
           {eventPicker}
@@ -140,27 +160,29 @@ export default function AdmissionsPanel({
       )}
 
       {active === 'results' && (
-        <AdmissionsResults selectedEvent={selectedEvent} resetVersion={resetVersion} requests={requests} />
+        <>
+          {initialEventId && !selectedEvent && (
+            <p role="alert">선택한 기수에서 요청한 발표 이벤트를 찾을 수 없습니다.</p>
+          )}
+          <AdmissionsResults
+            selectedEvent={selectedEvent}
+            cohortNumber={cohortNumber}
+            resetVersion={resetVersion}
+            requests={requests}
+          />
+        </>
       )}
-      {active === 'applicants' && (
-        <AdmissionsApplicants
-          cohorts={state.cohorts}
-          cohortId={cohortId}
-          setCohortId={setCohortId}
-          requests={requests}
-        />
-      )}
-      {active === 'cohorts' && (
+      {active === 'applicants' && <AdmissionsApplicants cohort={cohort} requests={requests} />}
+      {registrationOnly && (
         <AdmissionsCohorts
-          cohorts={state.cohorts}
+          cohorts={cohorts}
           requests={requests}
-          onOpenApplicants={(id) => {
-            setCohortId(id);
-            setActive('applicants');
-          }}
-          onCohortsChange={(cohorts) => {
-            setState((previous) => ({ ...previous, cohorts }));
-            setCohortId((current) => current || cohorts[0]?.id || 0);
+          onOpenApplicants={(ordinal) =>
+            router.push(adminHref({ section: 'admissions', tab: 'applicants', cohortNumber: ordinal }))
+          }
+          onCohortsChange={(updated) => {
+            setCohorts(updated);
+            router.refresh();
           }}
         />
       )}

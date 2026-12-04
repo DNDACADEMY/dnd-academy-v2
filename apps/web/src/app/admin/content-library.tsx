@@ -3,6 +3,7 @@ import { type RefObject, useLayoutEffect, useRef } from 'react';
 
 import type { ContentKind, ContentSummary } from '@/lib/cms/content-contract';
 
+import { adminHref } from './admin-route';
 import { activityLabels, contentNames, isPublic, Publication } from './content-panel-labels';
 import AdminLinkStatus from './link-status';
 
@@ -40,12 +41,14 @@ function matches(row: ContentSummary, filters: ListFilters, needle: string) {
 
 export function ContentLibrary({
   kind,
+  cohortNumber,
   rows,
   filters,
   onFiltersChange,
   returnPositionRef,
 }: {
   kind: ContentKind;
+  cohortNumber?: number;
   rows: ContentSummary[];
   filters: ListFilters;
   onFiltersChange: (filters: ListFilters) => void;
@@ -55,8 +58,13 @@ export function ContentLibrary({
   const name = contentNames[kind];
   const organizer = kind === 'organizer';
   const hasPosition = kind !== 'project';
-  const cohorts = [...new Set(rows.flatMap(({ cohort }) => (cohort == null ? [] : [cohort])))].sort((a, b) => b - a);
-  const path = `/admin?section=content&kind=${kind}` as const;
+  const cohorts = [
+    ...new Set([
+      ...rows.flatMap(({ cohort }) => (cohort == null ? [] : [cohort])),
+      ...(cohortNumber && !organizer ? [cohortNumber] : []),
+    ]),
+  ].sort((a, b) => b - a);
+  const destination = { section: 'content', kind, cohortNumber };
   const needle = filters.query.trim().toLocaleLowerCase('ko-KR');
   const listed = rows.filter((row) => matches(row, filters, needle));
   if (organizer) {
@@ -104,7 +112,7 @@ export function ContentLibrary({
         </div>
         <Link
           id="content-add"
-          href={`${path}&id=new`}
+          href={adminHref({ ...destination, id: 'new' })}
           className={styles.primary}
           scroll={false}
           onNavigate={() => rememberPosition('content-add')}
@@ -235,7 +243,7 @@ export function ContentLibrary({
                     <th scope="row">
                       <Link
                         id={focusId}
-                        href={`${path}&id=${row.id}`}
+                        href={adminHref({ ...destination, id: row.id })}
                         prefetch={false}
                         scroll={false}
                         onNavigate={() => rememberPosition(focusId)}

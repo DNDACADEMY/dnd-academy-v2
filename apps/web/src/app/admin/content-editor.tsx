@@ -8,6 +8,7 @@ import { type FormEvent, useLayoutEffect, useRef, useState } from 'react';
 import type { ContentInput, ContentKind, ContentRecord } from '@/lib/cms/content-contract';
 
 import { adminRequest } from './admin-request';
+import { adminHref } from './admin-route';
 import { readDraft } from './content-editor-draft';
 import { OrganizerFields, ProjectFields, ReviewFields } from './content-editor-fields';
 import { contentNames, Publication } from './content-panel-labels';
@@ -25,10 +26,12 @@ export default function ContentEditor({
   kind,
   initial,
   submissionLinks,
+  cohortNumber,
 }: {
   kind: ContentKind;
   initial?: ContentRecord;
   submissionLinks: boolean;
+  cohortNumber?: number;
 }) {
   const router = useRouter();
   const [busy, setBusy] = useState(false);
@@ -50,7 +53,8 @@ export default function ContentEditor({
     pdf: initial?.pdfId || initial?.legacyPdf ? { mediaId: initial.pdfId, legacyUrl: initial.legacyPdf } : null,
     gallery: initial?.images ?? [],
   };
-  const path = `/admin?section=content&kind=${kind}` as const;
+  const destination = { section: 'content', kind, cohortNumber };
+  const path = adminHref(destination);
 
   useUnsavedChanges(dirty);
 
@@ -84,7 +88,7 @@ export default function ContentEditor({
       setMessage(
         action === 'save' ? '초안을 저장했습니다.' : action === 'publish' ? '게시했습니다.' : '공개를 중단했습니다.',
       );
-      if (!initial) router.replace(`${path}&id=${result.id}`);
+      if (!initial) router.replace(adminHref({ ...destination, id: result.id }));
       router.refresh();
     } catch (error) {
       setFailed(true);
@@ -131,7 +135,15 @@ export default function ContentEditor({
         </div>
         <div className={styles.editorHeadingActions}>
           {submissionLinks && initial?.liveRevisionId != null && (
-            <Link href={`/admin?section=submissions&kind=${kind}&target=${initial.id}`} className={styles.inlineLink}>
+            <Link
+              href={adminHref({
+                section: 'submissions',
+                kind,
+                target: initial.id,
+                cohortNumber: initial.cohort ?? cohortNumber,
+              })}
+              className={styles.inlineLink}
+            >
               수정 링크 발급
             </Link>
           )}
@@ -189,11 +201,14 @@ export default function ContentEditor({
             <label>
               이름 <input name="name" required maxLength={160} defaultValue={initial?.name} />
             </label>
-            {kind === 'project' && <ProjectFields initial={initial} />}
+            {kind === 'project' && (
+              <ProjectFields initial={initial} defaultCohort={initial ? undefined : cohortNumber} />
+            )}
             {kind === 'organizer' && <OrganizerFields initial={initial} />}
             {kind === 'review' && (
               <ReviewFields
                 initial={initial}
+                defaultCohort={initial ? undefined : cohortNumber}
                 projectId={projectId}
                 onProjectChange={(id) => {
                   setProjectEdit(id);
