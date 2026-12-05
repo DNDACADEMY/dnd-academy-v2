@@ -3,7 +3,14 @@ import { createHash, randomBytes } from 'node:crypto';
 
 import { contentEnabled } from './content';
 import type { ContentKind } from './content-contract';
-import type { Submission, SubmissionContentMatch, SubmissionView, SubmissionWorkspace } from './submission-contract';
+import type {
+  Submission,
+  SubmissionContentMatch,
+  SubmissionHistoryFilter,
+  SubmissionOrganizerWorkspace,
+  SubmissionView,
+  SubmissionWorkspace,
+} from './submission-contract';
 import { DatabaseError, rpc } from './supabase';
 
 export const submissionHeaders = {
@@ -27,7 +34,18 @@ export function pendingSubmissionCount(actor: string, cohortId: number | null) {
   });
 }
 
-export function submissionWorkspace(actor: string, view: SubmissionView, cohort: number | null) {
+export function organizerSubmissionHistory(actor: string, cohort: number | null, filter: SubmissionHistoryFilter) {
+  return rpc<SubmissionOrganizerWorkspace>('admin_organizer_submission_history', {
+    actor,
+    cohort_number: cohort,
+    search_label: filter.label ?? null,
+    search_state: filter.state ?? null,
+    before_at: filter.cursor?.at ?? null,
+    before_id: filter.cursor?.id ?? null,
+  });
+}
+
+export function submissionWorkspace(actor: string, view: Exclude<SubmissionView, 'organizers'>, cohort: number | null) {
   return rpc<SubmissionWorkspace>('admin_submission_view', {
     actor,
     selected_view: view,

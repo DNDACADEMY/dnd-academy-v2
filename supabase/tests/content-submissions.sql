@@ -148,7 +148,10 @@ begin
   assert public.admin_submission_view(editor,'organizers',9989)->>'waitingCount'='1';
   assert public.admin_submission_view(editor,'approvals',9989)->'jobs'->0->>'id'=job::text;
   assert public.admin_submission_view(editor,'approvals',9989)->>'waitingCount'='1';
-  assert public.admin_submission_waiting_summary(editor,cohort)->>'total'='1';
+  assert public.admin_submission_waiting_summary(editor,cohort) =
+    '{"total":1,"project":0,"review":0,"organizer":1}'::jsonb;
+  assert public.admin_organizer_submission_history(editor,9989)->>'waitingCount'='1';
+  assert jsonb_array_length(public.admin_submission_view(editor,'approvals',9989)->'links')=3;
   update public.submission_publication_jobs set state='failed' where id=job;
   assert public.admin_submission_waiting_summary(editor,cohort)->>'total'='3';
   assert public.admin_submission_view(editor,'approvals',9989)->>'waitingCount'='3';
@@ -156,6 +159,9 @@ begin
   assert public.queue_reviewed_submission_publication(editor,team,array[review_link,project_link],fingerprint,expected_versions)=job;
   assert public.queue_submission_publication(editor,array[review_link,project_link],fingerprint)=job;
   assert public.claim_submission_publication(job,worker)->>'actor'=editor::text;
+  assert public.admin_submission_waiting_summary(editor,cohort)->>'total' =
+    public.admin_submission_view(editor,'approvals',9989)->>'waitingCount';
+  assert public.admin_submission_view(editor,'approvals',9989)->>'waitingCount'='1';
   assert not (public.claim_submission_publication(job,recovery) ? 'actor');
   update public.submission_publication_jobs set lease_until=clock_timestamp() where id=job;
   assert public.claim_submission_publication(job,recovery)->>'actor'=editor::text;
