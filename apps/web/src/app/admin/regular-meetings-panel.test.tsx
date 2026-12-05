@@ -6,6 +6,7 @@ afterEach(() => vi.unstubAllGlobals());
 
 it('saves a changed meeting date without moving the Tuesday confirmation', async () => {
   const settings = {
+    revision: 1,
     enabled: true,
     approver_id: 'UAPPROVER',
     channel_id: 'CTEST',
@@ -58,13 +59,13 @@ it('saves a changed meeting date without moving the Tuesday confirmation', async
     '/api/admin/regular-meetings',
     expect.objectContaining({
       method: 'POST',
-      body: JSON.stringify(settings),
+      body: JSON.stringify({ ...settings, revision: 0 }),
     }),
   );
 });
 
 it('keeps the saved approver and allows disabling when Slack member lookup is unavailable', async () => {
-  const settings = { enabled: true, approver_id: 'UAPPROVER', channel_id: 'CTEST' };
+  const settings = { revision: 1, enabled: true, approver_id: 'UAPPROVER', channel_id: 'CTEST' };
   const request = vi
     .fn<typeof fetch>()
     .mockResolvedValueOnce(
@@ -90,4 +91,38 @@ it('keeps the saved approver and allows disabling when Slack member lookup is un
     '/api/admin/regular-meetings',
     expect.objectContaining({ body: JSON.stringify({ ...settings, enabled: false }) }),
   );
+});
+
+it('keeps the local form on conflict and lets the user load the saved channel before trying again', async () => {
+  const settings = { revision: 1, enabled: true, approver_id: 'UAPPROVER', channel_id: 'COLD' };
+  const latest = { ...settings, revision: 2, channel_id: 'CNEW' };
+  const fetcher = vi
+    .fn<typeof fetch>()
+    .mockResolvedValueOnce(
+      Response.json({
+        settings,
+        configured: true,
+        meetings: [],
+        members: [],
+        channels: [
+          { id: 'COLD', name: '기존', isPrivate: true },
+          { id: 'CNEW', name: '변경', isPrivate: true },
+        ],
+      }),
+    )
+    .mockResolvedValueOnce(Response.json({ message: '설정이 변경됐습니다.', settings: latest }, { status: 409 }));
+  vi.stubGlobal('fetch', fetcher);
+
+  render(<RegularMeetingsPanel />);
+  const channel = await screen.findByRole('combobox', { name: '발송 채널' });
+  expect(channel).toHaveValue('#기존');
+  fireEvent.click(screen.getByRole('checkbox', { name: '정기회의 자동화 사용' }));
+  fireEvent.click(screen.getByRole('button', { name: '설정 저장' }));
+  const reload = await screen.findByRole('button', { name: '최신 설정 불러오기' });
+  expect(channel).toHaveValue('#기존');
+  expect(screen.getByRole('button', { name: '설정 저장' })).toBeDisabled();
+  fireEvent.click(reload);
+  expect(channel).toHaveValue('#변경');
+  expect(screen.getByRole('checkbox', { name: '정기회의 자동화 사용' })).toBeChecked();
+  expect(screen.getByRole('button', { name: '설정 저장' })).toBeEnabled();
 });

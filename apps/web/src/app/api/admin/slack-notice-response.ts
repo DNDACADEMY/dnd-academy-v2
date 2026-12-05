@@ -2,9 +2,9 @@ import type { z } from 'zod';
 
 import { acceptsJsonMutation } from '@/app/api/request-guards';
 import { canAdmin } from '@/lib/cms/permissions';
-import { SlackBotError } from '@/lib/cms/slack-bot';
 import type { SlackNoticeTarget } from '@/lib/cms/slack-notice-contract';
-import { confirmNoticeDelivery, SlackNoticeDeliveryError } from '@/lib/cms/slack-notice-delivery';
+import { SlackNoticeDeliveryError } from '@/lib/cms/slack-notice-delivery';
+import { readSentNotice } from '@/lib/cms/slack-notice-repository';
 import { DatabaseError } from '@/lib/cms/supabase';
 
 const privateHeaders = { 'Cache-Control': 'private, no-store' };
@@ -45,12 +45,8 @@ export async function checkNoticeReceipt(request: Request, schema: z.ZodType<Sla
   if (!input.success) return noticeResponse({ notice: null }, 422);
 
   try {
-    return noticeResponse({ notice: await confirmNoticeDelivery(input.data) });
-  } catch (error) {
-    const retryAfter = error instanceof SlackBotError ? error.retryAfter : undefined;
-    return Response.json(
-      { notice: null },
-      { status: 503, headers: retryAfter ? { ...privateHeaders, 'Retry-After': String(retryAfter) } : privateHeaders },
-    );
+    return noticeResponse({ notice: await readSentNotice(input.data) });
+  } catch {
+    return noticeResponse({ notice: null }, 503);
   }
 }

@@ -60,6 +60,8 @@ export type NoticeDeliveryOutcome =
   | { outcome: 'sent' | 'scheduled'; slackId: string }
   | { outcome: 'draft' | 'failed' | 'scheduled' | 'unknown'; slackId: null };
 
+export const SLACK_RECEIPT_CHECK_WINDOW_MS = 24 * 60 * 60 * 1000;
+
 export type SlackNotice = {
   cohort_id: number;
   channel_id: string;

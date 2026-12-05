@@ -7,6 +7,7 @@ export const slackMemberId = z
   .trim()
   .regex(/^[UW][A-Z0-9]{2,49}$/);
 export const regularMeetingSettings = z.object({
+  revision: z.number().int().nonnegative().max(2_147_483_647),
   enabled: z.boolean(),
   approver_id: slackMemberId,
   channel_id: slackChannelId,
