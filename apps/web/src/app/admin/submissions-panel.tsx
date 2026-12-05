@@ -44,6 +44,9 @@ export default function SubmissionsPanel({
     const params = new URLSearchParams(searchParams.toString());
     params.set('view', next);
     params.delete('cohort');
+    params.delete('linkLabel');
+    params.delete('linkState');
+    params.delete('linkBefore');
     if (ordinal) params.set('cohortNumber', String(ordinal));
     router.push(`/admin?${params}`);
   }
@@ -98,7 +101,7 @@ export default function SubmissionsPanel({
       )}
       {view === 'organizers' && (
         <OrganizerSubmissionLinks
-          links={workspace.links}
+          workspace={workspace}
           target={target?.kind === 'organizer' ? target : undefined}
           issued={issued.filter(({ kind }) => kind === 'organizer')}
           onIssue={recordIssue}

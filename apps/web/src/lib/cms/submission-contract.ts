@@ -176,6 +176,23 @@ export const submissionLabels: Record<(typeof contentKinds)[number], string> = {
 
 export type SubmissionContentMatch = { id: number; name: string; cohort?: number | null };
 
+export const submissionLinkStates = [
+  'issued',
+  'editing',
+  'expired',
+  'revoked',
+  'submitted',
+  'published',
+  'rejected',
+] as const;
+export type SubmissionLinkState = (typeof submissionLinkStates)[number];
+export type SubmissionHistoryCursor = { at: string; id: string };
+export type SubmissionHistoryFilter = {
+  label?: string;
+  state?: SubmissionLinkState;
+  cursor?: SubmissionHistoryCursor;
+};
+
 export type SubmissionLink = {
   id: string;
   kind: (typeof contentKinds)[number];
@@ -184,7 +201,7 @@ export type SubmissionLink = {
   memberId: string | null;
   targetId: number | null;
   expiresAt: string;
-  state: 'issued' | 'editing' | 'expired' | 'revoked' | 'submitted' | 'published' | 'rejected';
+  state: SubmissionLinkState;
   version: number;
   savedAt: string | null;
   cohort: number | null;
@@ -265,6 +282,7 @@ export type SubmissionTeamsWorkspace = SubmissionWorkspaceScope &
   };
 export type SubmissionOrganizerWorkspace = SubmissionWorkspaceScope & {
   view: 'organizers';
+  nextCursor: SubmissionHistoryCursor | null;
 };
 export type SubmissionWorkspace =
   | SubmissionApprovalsWorkspace

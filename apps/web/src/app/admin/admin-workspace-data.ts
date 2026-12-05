@@ -5,7 +5,12 @@ import { contentKinds, type ContentKind } from '@/lib/cms/content-contract';
 import { editableHome } from '@/lib/cms/home';
 import type { Permission } from '@/lib/cms/permissions';
 import { resolveSubmissionView, type SubmissionView } from '@/lib/cms/submission-contract';
-import { pendingSubmissionCount, submissionsEnabled, submissionWorkspace } from '@/lib/cms/submissions';
+import {
+  organizerSubmissionHistory,
+  pendingSubmissionCount,
+  submissionsEnabled,
+  submissionWorkspace,
+} from '@/lib/cms/submissions';
 import { database } from '@/lib/cms/supabase';
 
 import { readAdminOverview } from './admin-overview-data';
@@ -17,6 +22,7 @@ import {
   type AdminCohort,
   type AdminQuery,
 } from './admin-route';
+import { readOrganizerHistoryFilter, organizerHistoryParams } from './organizer-history-route';
 
 export async function loadAdminWorkspace(query: AdminQuery, session: { id: string; permissions: Permission[] }) {
   const hasAdmissions = session.permissions.includes('admissions');
@@ -70,6 +76,8 @@ export async function loadAdminWorkspace(query: AdminQuery, session: { id: strin
     typeof query.view === 'string' ? query.view : undefined,
     submissionTarget ? kind : undefined,
   );
+  const organizerHistory =
+    showSubmissions && submissionView === 'organizers' ? readOrganizerHistoryFilter(query) : undefined;
   const cohortNumber = selected?.ordinal;
   const week = showWeeklyNotices ? adminInteger(query.week, 1, 52) : undefined;
   const section = query.section === undefined && !query.tab ? undefined : route.section;
@@ -86,6 +94,7 @@ export async function loadAdminWorkspace(query: AdminQuery, session: { id: strin
     event: eventId,
     week,
     view: showSubmissions && (query.view !== undefined || targetId !== undefined) ? submissionView : undefined,
+    ...organizerHistoryParams(organizerHistory),
   } as const;
   const canonicalHref = adminHref(params, announcementsFragment);
   const switcher = {
@@ -104,6 +113,7 @@ export async function loadAdminWorkspace(query: AdminQuery, session: { id: strin
             event: undefined,
             week: undefined,
             modal: undefined,
+            linkBefore: undefined,
             kind: showContent ? kind : undefined,
           },
           announcementsFragment,
@@ -122,6 +132,7 @@ export async function loadAdminWorkspace(query: AdminQuery, session: { id: strin
           kind,
           id,
           submissionView,
+          organizerHistory,
           hasAdmissions,
           hasContent,
         }),
@@ -162,6 +173,7 @@ async function loadAdminPanel({
   kind,
   id,
   submissionView,
+  organizerHistory,
   hasAdmissions,
   hasContent,
 }: {
@@ -172,6 +184,7 @@ async function loadAdminPanel({
   kind: ContentKind;
   id?: number;
   submissionView: SubmissionView;
+  organizerHistory?: ReturnType<typeof readOrganizerHistoryFilter>;
   hasAdmissions: boolean;
   hasContent: boolean;
 }) {
@@ -196,7 +209,10 @@ async function loadAdminPanel({
     case 'submissions':
       return {
         section: route.section,
-        data: await submissionWorkspace(actor, submissionView, selected?.ordinal ?? null),
+        data:
+          submissionView === 'organizers'
+            ? await organizerSubmissionHistory(actor, selected?.ordinal ?? null, organizerHistory ?? {})
+            : await submissionWorkspace(actor, submissionView, selected?.ordinal ?? null),
       };
     case 'weekly-notices':
       return { section: route.section, tab: route.tab };

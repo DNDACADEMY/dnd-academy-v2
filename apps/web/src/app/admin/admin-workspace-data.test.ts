@@ -3,7 +3,12 @@ import { beforeEach, expect, it, vi } from 'vitest';
 import { readCohortEvents } from '@/lib/cms/admissions';
 import { contentWorkspace, editableContent } from '@/lib/cms/content';
 import { editableHome } from '@/lib/cms/home';
-import { pendingSubmissionCount, submissionsEnabled, submissionWorkspace } from '@/lib/cms/submissions';
+import {
+  organizerSubmissionHistory,
+  pendingSubmissionCount,
+  submissionsEnabled,
+  submissionWorkspace,
+} from '@/lib/cms/submissions';
 import { database } from '@/lib/cms/supabase';
 
 import { adminNavigation } from './admin-navigation';
@@ -18,6 +23,7 @@ vi.mock('@/lib/cms/content', () => ({
 }));
 vi.mock('@/lib/cms/home', () => ({ editableHome: vi.fn<typeof editableHome>() }));
 vi.mock('@/lib/cms/submissions', () => ({
+  organizerSubmissionHistory: vi.fn<typeof organizerSubmissionHistory>(),
   pendingSubmissionCount: vi.fn<typeof pendingSubmissionCount>(),
   submissionsEnabled: vi.fn<typeof submissionsEnabled>(),
   submissionWorkspace: vi.fn<typeof submissionWorkspace>(),
@@ -78,13 +84,14 @@ it.each([
     vi.mocked(submissionsEnabled).mockReturnValue(enabled);
 
     const workspace = await loadAdminWorkspace(
-      { section: 'submissions', cohortNumber: '16', target: '42' },
+      { section: 'submissions', cohortNumber: '16', target: '42', view: 'organizers', linkState: 'issued' },
       { id: 'actor', permissions: [...permissions] },
     );
 
     expect(workspace.route.section).toBe('overview');
     expect(editableContent).not.toHaveBeenCalled();
     expect(submissionWorkspace).not.toHaveBeenCalled();
+    expect(organizerSubmissionHistory).not.toHaveBeenCalled();
     expect(pendingSubmissionCount).not.toHaveBeenCalled();
     expect(readAdminOverview).toHaveBeenCalledTimes(1);
     expect(
@@ -122,4 +129,43 @@ it('loads the approval workspace with the ordinal and uses its waiting count for
     count: 7,
     current: true,
   });
+});
+
+it('scopes organizer history to the selected cohort for counts and preserves filters in the canonical URL', async () => {
+  const at = '2026-12-01T10:09:08.123456+00:00';
+  const id = 'cc51572b-3220-45e6-a17b-8d35fd1b381e';
+  vi.mocked(organizerSubmissionHistory).mockResolvedValue({
+    view: 'organizers',
+    cohortId: older.id,
+    links: [],
+    waitingCount: 2,
+    nextCursor: null,
+  });
+  const workspace = await loadAdminWorkspace(
+    {
+      section: 'submissions',
+      view: 'organizers',
+      cohort: '15',
+      linkLabel: '  운영진 %_  ',
+      linkState: 'editing',
+      linkBefore: at + '~' + id,
+    },
+    { id: 'actor', permissions: ['content'] },
+  );
+
+  expect(organizerSubmissionHistory).toHaveBeenCalledExactlyOnceWith('actor', older.ordinal, {
+    label: '운영진 %_',
+    state: 'editing',
+    cursor: { at, id },
+  });
+  expect(submissionWorkspace).not.toHaveBeenCalled();
+  expect(pendingSubmissionCount).not.toHaveBeenCalled();
+  const canonical = new URL(workspace.canonicalHref, 'https://admin.invalid').searchParams;
+  expect(canonical.get('cohortNumber')).toBe('15');
+  expect(canonical.get('linkBefore')).toBe(at + '~' + id);
+  expect(canonical.get('linkLabel')).toBe('운영진 %_');
+  const switched = new URL(workspace.switcher.destinations[16], 'https://admin.invalid').searchParams;
+  expect(switched.get('linkBefore')).toBeNull();
+  expect(switched.get('linkLabel')).toBe('운영진 %_');
+  expect(switched.get('linkState')).toBe('editing');
 });
