@@ -15,6 +15,7 @@ import SlackPicker from './slack-picker';
 import styles from './styles.module.scss';
 
 const initialSettings = {
+  revision: 0,
   enabled: false,
   approver_id: '',
   channel_id: '',
@@ -26,6 +27,7 @@ export default function RegularMeetingsPanel() {
   const [settings, setSettings] = useState<MeetingSettings>(initialSettings);
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState('');
+  const [conflict, setConflict] = useState<{ settings: MeetingSettings | null }>();
 
   useEffect(() => {
     const controller = new AbortController();
@@ -46,6 +48,7 @@ export default function RegularMeetingsPanel() {
   }, []);
 
   async function save() {
+    if (saving || conflict) return;
     setMessage('');
     setSaving(true);
     try {
@@ -55,6 +58,9 @@ export default function RegularMeetingsPanel() {
         body: JSON.stringify(settings),
       });
       const result = await response.json();
+      if (response.status === 409) {
+        setConflict({ settings: result.settings });
+      }
       if (!response.ok) {
         setMessage(result.message ?? '정기회의 설정을 저장하지 못했습니다.');
         return;
@@ -150,13 +156,28 @@ export default function RegularMeetingsPanel() {
               <button
                 type="submit"
                 disabled={
-                  !settings.approver_id.trim() || !settings.channel_id || (settings.enabled && !data.configured)
+                  Boolean(conflict) ||
+                  !settings.approver_id.trim() ||
+                  !settings.channel_id ||
+                  (settings.enabled && !data.configured)
                 }
               >
                 {saving ? '저장 중…' : '설정 저장'}
               </button>
             </fieldset>
           </form>
+          {conflict && (
+            <button
+              type="button"
+              onClick={() => {
+                setSettings(conflict.settings ?? initialSettings);
+                setConflict(undefined);
+                setMessage('최신 설정을 불러왔습니다.');
+              }}
+            >
+              최신 설정 불러오기
+            </button>
+          )}
           <h3>최근 정기회의</h3>
           {data.meetings.length === 0 ? (
             <p>기록된 회의가 없습니다.</p>
