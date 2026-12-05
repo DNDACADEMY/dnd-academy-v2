@@ -29,3 +29,11 @@ it.each([
 ] as const)('shows the saved %s state', (state, label) => {
   expect(weeklyNoticeStatus({ state, scheduled_at: null }, now).label).toBe(label);
 });
+
+it('shows a reservation whose automatic receipt check window has closed as needing review', () => {
+  const scheduled_at = '2026-12-02T15:04:00Z';
+  expect(weeklyNoticeStatus({ state: 'scheduled', scheduled_at }, now)).toEqual({
+    label: '상태 확인 필요',
+    tone: 'warning',
+  });
+});
