@@ -9,12 +9,14 @@ import {
   kstDeadline,
   type SubmissionContentMatch,
   type SubmissionLink,
+  type SubmissionOrganizerWorkspace,
   submissionLabels,
   type SubmissionTeam,
   type SubmissionTeamsWorkspace,
 } from '@/lib/cms/submission-contract';
 
 import { adminRequest } from './admin-request';
+import OrganizerHistoryControls from './organizer-history-controls';
 import SubmissionContentPicker from './submission-content-picker';
 import { planMissingTeamLinks } from './submission-link-plan';
 import {
@@ -45,12 +47,12 @@ type TeamContext = {
 const active = (link: SubmissionLink) => ['issued', 'editing', 'expired'].includes(link.state);
 
 export function OrganizerSubmissionLinks({
-  links,
+  workspace,
   target,
   issued,
   onIssue,
 }: Receipts & {
-  links: SubmissionLink[];
+  workspace: SubmissionOrganizerWorkspace;
   target?: SubmissionTarget;
 }) {
   return (
@@ -59,7 +61,13 @@ export function OrganizerSubmissionLinks({
         <h2 id="organizer-links-heading">운영진 링크 관리</h2>
         <p>소개를 새로 받거나 기존 프로필의 수정 링크를 발급합니다.</p>
       </header>
-      <LinkManagement links={links} target={target} issued={issued} onIssue={onIssue} />
+      <LinkManagement
+        links={workspace.links}
+        organizerHistory={workspace}
+        target={target}
+        issued={issued}
+        onIssue={onIssue}
+      />
     </section>
   );
 }
@@ -67,6 +75,7 @@ export function OrganizerSubmissionLinks({
 export function LinkManagement({
   context,
   links: scopedLinks,
+  organizerHistory,
   target,
   issued: latestLinks,
   onIssue,
@@ -74,6 +83,7 @@ export function LinkManagement({
   onTeamDeadlineChange,
 }: Receipts & {
   context?: TeamContext;
+  organizerHistory?: Pick<SubmissionOrganizerWorkspace, 'nextCursor'>;
   links: SubmissionLink[];
   target?: SubmissionTarget;
   teamDeadline?: string;
@@ -114,11 +124,13 @@ export function LinkManagement({
   );
 
   const historyTerm = historyQuery.normalize('NFC').toLocaleLowerCase('ko').trim();
-  const history = scopedLinks.filter(
-    ({ label, state }) =>
-      (historyFilter === 'all' || historyFilter === state) &&
-      label.normalize('NFC').toLocaleLowerCase('ko').includes(historyTerm),
-  );
+  const history = organizerHistory
+    ? scopedLinks
+    : scopedLinks.filter(
+        ({ label, state }) =>
+          (historyFilter === 'all' || historyFilter === state) &&
+          label.normalize('NFC').toLocaleLowerCase('ko').includes(historyTerm),
+      );
   function editDeadline(scope: Expiry, title: string, expiresAt?: string) {
     setError('');
     const value = expiresAt
@@ -223,6 +235,14 @@ export function LinkManagement({
       </li>
     );
   }
+
+  const historyRows = history.length ? (
+    <ul>{history.map(status)}</ul>
+  ) : (
+    <p className={styles.muted}>
+      {organizerHistory || scopedLinks.length ? '검색 조건에 맞는 링크가 없습니다.' : '발급한 링크가 없습니다.'}
+    </p>
+  );
 
   return (
     <>
@@ -503,9 +523,13 @@ export function LinkManagement({
           <section className={styles.box}>
             <header className={styles.cardHeading}>
               <h2>
-                발급 내역 <small>{scopedLinks.length}건</small>
+                발급 내역{' '}
+                <small>
+                  {organizerHistory && '이 페이지 '}
+                  {scopedLinks.length}건
+                </small>
               </h2>
-              {scopedLinks.length > 0 && (
+              {!organizerHistory && scopedLinks.length > 0 && (
                 <select
                   aria-label="발급 내역 상태"
                   value={historyFilter}
@@ -520,7 +544,7 @@ export function LinkManagement({
                 </select>
               )}
             </header>
-            {scopedLinks.length > 0 && (
+            {!organizerHistory && scopedLinks.length > 0 && (
               <label>
                 링크 이름 검색
                 <input
@@ -531,12 +555,12 @@ export function LinkManagement({
                 />
               </label>
             )}
-            {history.length > 0 ? (
-              <ul>{history.map(status)}</ul>
+            {organizerHistory ? (
+              <OrganizerHistoryControls nextCursor={organizerHistory.nextCursor}>
+                {historyRows}
+              </OrganizerHistoryControls>
             ) : (
-              <p className={styles.muted}>
-                {scopedLinks.length ? '검색 조건에 맞는 링크가 없습니다.' : '발급한 링크가 없습니다.'}
-              </p>
+              historyRows
             )}
           </section>
         </div>

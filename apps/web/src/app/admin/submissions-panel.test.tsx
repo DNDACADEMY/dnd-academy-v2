@@ -9,6 +9,8 @@ import {
 } from '@/lib/cms/submission-contract';
 
 import { AdminRequestError, adminRequest } from './admin-request';
+import { AdminSidebar } from './admin-sidebar';
+import OverviewPanel from './overview-panel';
 import SubmissionsPanel from './submissions-panel';
 
 const router = vi.hoisted(() => ({ push: vi.fn<(href: string) => void>(), refresh: vi.fn<() => void>() }));
@@ -97,7 +99,7 @@ describe('submission workspace', () => {
     expect(screen.queryByRole('button', { name: /승인 및 게시/ })).not.toBeInTheDocument();
     rerender(
       <SubmissionsPanel
-        workspace={{ ...data, jobs: [{ id: 'job-1', linkIds: [submitted.id], state: 'processing' }] }}
+        workspace={{ ...data, waitingCount: 0, jobs: [{ id: 'job-1', linkIds: [submitted.id], state: 'processing' }] }}
       />,
     );
     expect(screen.getByText('게시 중')).toBeVisible();
@@ -173,7 +175,9 @@ describe('submission workspace', () => {
       path: '/submit-content/example#fixture',
     });
     render(
-      <SubmissionsPanel workspace={{ view: 'organizers', cohortId: 1, waitingCount: 2, links: [organizerLink] }} />,
+      <SubmissionsPanel
+        workspace={{ view: 'organizers', cohortId: 1, waitingCount: 2, links: [organizerLink], nextCursor: null }}
+      />,
     );
     expect(screen.getByRole('heading', { name: '운영진 링크 관리' })).toBeVisible();
     expect(screen.queryByRole('combobox', { name: '기수' })).not.toBeInTheDocument();
@@ -195,6 +199,87 @@ describe('submission workspace', () => {
     expect(screen.getByRole('textbox', { name: '운영진 신규 링크' })).toHaveValue(
       new URL('/submit-content/example#fixture', window.location.origin).href,
     );
+  });
+
+  it('sends organizer filters to the server URL and resets the cursor on a new search', () => {
+    const at = '2026-12-01T10:09:08.123456+00:00';
+    const current = 'cc51572b-3220-45e6-a17b-8d35fd1b381e';
+    const next = 'cc51572b-3220-45e6-a17b-8d35fd1b381d';
+    const query = new URLSearchParams({
+      section: 'submissions',
+      view: 'organizers',
+      cohortNumber: '16',
+      linkLabel: '%_',
+      linkState: 'issued',
+      linkBefore: at + '~' + current,
+    });
+    window.history.replaceState(null, '', '/admin?' + query);
+    render(
+      <SubmissionsPanel
+        workspace={{
+          view: 'organizers',
+          cohortId: 900,
+          waitingCount: 1,
+          nextCursor: { at, id: next },
+          links: [],
+        }}
+      />,
+    );
+
+    const href = (name: string) => new URL((screen.getByRole('link', { name }) as HTMLAnchorElement).href).searchParams;
+    expect(href('다음 페이지').get('linkBefore')).toBe(at + '~' + next);
+    expect(href('다음 페이지').get('linkLabel')).toBe('%_');
+    expect(href('다음 페이지').get('linkState')).toBe('issued');
+    expect(href('첫 페이지').has('linkBefore')).toBe(false);
+    fireEvent.change(screen.getByRole('searchbox', { name: '링크 이름 검색' }), { target: { value: '새 링크' } });
+    fireEvent.change(screen.getByRole('combobox', { name: '발급 내역 상태' }), { target: { value: 'revoked' } });
+    fireEvent.click(screen.getByRole('button', { name: '검색' }));
+    const sought = new URL(router.push.mock.calls[0][0], window.location.origin).searchParams;
+    expect(Object.fromEntries(sought)).toEqual({
+      section: 'submissions',
+      view: 'organizers',
+      cohortNumber: '16',
+      linkLabel: '새 링크',
+      linkState: 'revoked',
+    });
+    expect(adminRequest).not.toHaveBeenCalled();
+  });
+
+  it('renders the same waiting count in the sidebar, overview, and approval tab while a job is active', () => {
+    const data = approvalWorkspace();
+    data.links.push({
+      ...submitted,
+      id: 'organizer',
+      label: '게시 중인 소개',
+      kind: 'organizer',
+      teamId: null,
+      memberId: null,
+    });
+    data.jobs = [{ id: 'job', state: 'processing', linkIds: ['organizer'] }];
+    render(
+      <>
+        <AdminSidebar
+          overviewHref="/admin"
+          controls={null}
+          groups={[
+            {
+              label: '콘텐츠',
+              items: [{ label: '제출 관리', href: '/admin?section=submissions', count: 1 }],
+            },
+          ]}
+        />
+        <OverviewPanel
+          data={{ admissions: null, content: null, now: Date.now(), today: '2026-12-05' }}
+          waiting={{ total: 1, review: 1, project: 0, organizer: 0 }}
+        />
+        <SubmissionsPanel workspace={data} />
+      </>,
+    );
+    expect(within(screen.getByRole('navigation', { name: '관리 메뉴' })).getByLabelText('승인 대기 1건')).toBeVisible();
+    expect(screen.getByText('제출 승인 대기', { selector: 'dt' }).parentElement).toHaveTextContent('1건');
+    expect(screen.getByRole('button', { name: /승인 대기.*1건/ })).toBeVisible();
+    expect(screen.getByText('프로젝트 제출 대기', { selector: 'dt' }).parentElement).toHaveTextContent('1건');
+    expect(screen.getByText('게시 처리 중', { selector: 'dt' }).parentElement).toHaveTextContent('1건');
   });
 
   it('extends an existing link with a separate deadline scoped to the chosen link', async () => {

@@ -285,7 +285,7 @@ export default function SubmissionApprovals({
         <div>
           <dt>프로젝트 제출 대기</dt>
           <dd>
-            {pending.length - readyCount - processing}
+            {workspace.waitingCount - readyCount}
             <span>건</span>
           </dd>
         </div>

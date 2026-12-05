@@ -8,6 +8,9 @@ const routeKeys = [
   'id',
   'target',
   'view',
+  'linkLabel',
+  'linkState',
+  'linkBefore',
   'event',
   'week',
 ] as const;
