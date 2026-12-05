@@ -22,7 +22,6 @@ import {
   claimNoticeReceiptCheck,
   finishNoticeDelivery,
   readNoticeForDelivery,
-  readSentNotice,
   recordNoticeReceipt,
 } from './slack-notice-repository';
 
@@ -123,17 +122,13 @@ async function sendToSlack(
 }
 
 export async function confirmNoticeDelivery(target: SlackNoticeTarget) {
-  const claim = slackBotConfigured() ? await claimNoticeReceiptCheck(target) : null;
-  if (claim?.delivery_ref && claim.scheduled_at) {
-    const slackTs = await findScheduledSlackReceipt(
-      claim.channel_id,
-      Date.parse(claim.scheduled_at),
-      claim.delivery_ref,
-      Date.now(),
-    );
-    if (!slackTs) return null;
-    await recordNoticeReceipt(target, claim.revision, claim.delivery_ref, slackTs);
-  }
-  // A different editor or dashboard may already have recorded this receipt.
-  return readSentNotice(target);
+  const claim = await claimNoticeReceiptCheck(target);
+  if (!claim?.delivery_ref || !claim.scheduled_at) return null;
+  const slackTs = await findScheduledSlackReceipt(
+    claim.channel_id,
+    Date.parse(claim.scheduled_at),
+    claim.delivery_ref,
+    Date.now(),
+  );
+  return slackTs ? recordNoticeReceipt(target, claim.revision, claim.delivery_ref, slackTs) : null;
 }

@@ -2,7 +2,13 @@
 
 import { useEffect, useState } from 'react';
 
-import type { SlackNotice, SlackNoticeTarget, StandaloneNotice, WeeklyNotice } from '@/lib/cms/slack-notice-contract';
+import {
+  SLACK_RECEIPT_CHECK_WINDOW_MS,
+  type SlackNotice,
+  type SlackNoticeTarget,
+  type StandaloneNotice,
+  type WeeklyNotice,
+} from '@/lib/cms/slack-notice-contract';
 
 export type ReceiptCandidate = Pick<
   WeeklyNotice,
@@ -52,18 +58,24 @@ function useNoticeReceipt<T extends SlackNotice>(
 ) {
   const [confirmed, setConfirmed] = useState<{ key: string; notice: T }>();
   const key = target ? JSON.stringify(target) : undefined;
+  const revision = notice?.revision;
+  const deliveryRef = notice?.delivery_ref;
+  const reservationKey = JSON.stringify([key, revision, deliveryRef]);
   const endpoint =
     target && 'noticeId' in target ? '/api/admin/standalone-notices/delivery' : '/api/admin/weekly-notices/delivery';
   const scheduledAt = notice?.scheduled_at ? Date.parse(notice.scheduled_at) : NaN;
-  const receipt =
-    confirmed && confirmed.key === key && notice && confirmed.notice.revision >= notice.revision
-      ? confirmed.notice
-      : undefined;
-  const due = Boolean(notice?.delivery_ref) && notice?.state === 'scheduled' && scheduledAt <= now && !receipt;
+  const receipt = confirmed?.key === reservationKey ? confirmed.notice : undefined;
+  const due =
+    Boolean(deliveryRef) &&
+    notice?.state === 'scheduled' &&
+    scheduledAt <= now &&
+    now - scheduledAt < SLACK_RECEIPT_CHECK_WINDOW_MS &&
+    !receipt;
 
   useEffect(() => {
-    if (!due || !key) return;
+    if (!due || !key || revision === undefined) return;
     const targetKey = key;
+    const expectedRevision = revision;
     const controller = new AbortController();
     let timer: ReturnType<typeof setTimeout> | undefined;
 
@@ -82,10 +94,10 @@ function useNoticeReceipt<T extends SlackNotice>(
           delay = Math.max(checkInterval, Math.min(3_600_000, retrySeconds * 1000));
         if (response.ok) {
           const { notice: updated } = (await response.json()) as { notice: T | null };
-          if (updated?.state === 'sent' && updated.slack_ts && updated.sent_at) {
+          if (updated?.state === 'sent' && updated.revision > expectedRevision && updated.slack_ts && updated.sent_at) {
             if (!controller.signal.aborted) {
               if (onConfirmed) onConfirmed(updated);
-              else setConfirmed({ key: targetKey, notice: updated });
+              else setConfirmed({ key: reservationKey, notice: updated });
             }
             return;
           }
@@ -101,7 +113,7 @@ function useNoticeReceipt<T extends SlackNotice>(
       controller.abort();
       clearTimeout(timer);
     };
-  }, [endpoint, key, due, onConfirmed]);
+  }, [endpoint, key, due, onConfirmed, reservationKey, revision]);
 
   return receipt;
 }

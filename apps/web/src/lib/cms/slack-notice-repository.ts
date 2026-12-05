@@ -156,6 +156,16 @@ export function claimNoticeReceiptCheck(target: SlackNoticeTarget) {
   return rpc<Notice | null>(procedure, noticeKey(target));
 }
 
+export async function listDueNoticeReceipts(limit: number): Promise<SlackNoticeTarget[]> {
+  const rows = await rpc<{ cohort_id: number; week: number | null; notice_id: string | null }[]>(
+    'due_slack_notice_receipt_targets',
+    { batch_size: limit },
+  );
+  return rows.flatMap(({ cohort_id: cohortId, week, notice_id: noticeId }): SlackNoticeTarget[] =>
+    week !== null ? [{ cohortId, week }] : noticeId ? [{ cohortId, noticeId }] : [],
+  );
+}
+
 export function recordNoticeReceipt(target: SlackNoticeTarget, revision: number, ref: string, ts: string) {
   const procedure = 'week' in target ? 'record_weekly_notice_receipt' : 'record_standalone_notice_receipt';
   return rpc<Notice | null>(procedure, {

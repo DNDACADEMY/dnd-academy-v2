@@ -102,3 +102,12 @@ GA4 보고서는 KST 날짜 단위로 모집 일정과 측정 가능 기간이 �
 
 - [GA4 내부 페이지 이동 측정](https://developers.google.com/analytics/devguides/collection/ga4/single-page-applications)
 - [GA4 Data API](https://developers.google.com/analytics/devguides/reporting/data/v1)
+
+## Slack 예약 공지 발송 확인 워커
+
+주차 공지와 별도 공지의 발송 확인은 서버에서 진행합니다. Slack의 실제 메시지에서 예약과 같은 식별자를 찾고 DB에 발송 시각과 메시지 시각을 함께 기록합니다. 관리자 화면은 저장된 발송 결과를 읽습니다. 예약 시각 이후 최대 24시간 동안 확인하고, 그동안 확인되지 않은 공지는 화면에 `상태 확인 필요`로 표시합니다.
+
+1. 대상 Supabase에 `20261205000200_slack_notice_receipt_worker.sql`을 적용합니다.
+2. Vercel에 `DND_SLACK_NOTICE_RECEIPTS_WORKER_SECRET`을 설정합니다. 기존 디디 봇 토큰의 채널 메시지 조회 권한도 필요합니다.
+3. 같은 환경의 Supabase Vault에 `dnd_slack_notice_receipts_url`과 `dnd_slack_notice_receipts_worker_secret`을 저장합니다. URL은 웹 배포의 `/api/internal/slack-notice-receipts` 경로이며 비밀값은 Vercel 설정과 같습니다. 보호된 프리뷰에서는 기존 방식처럼 `dnd_slack_notice_receipts_preview_bypass`를 사용할 수 있습니다.
+4. [Cron 등록 SQL](../infra/slack-notice-receipts.sql)을 적용합니다. 매분 확인이 필요한 공지가 있을 때 워커를 호출합니다.
