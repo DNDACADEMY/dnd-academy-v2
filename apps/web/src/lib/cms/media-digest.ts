@@ -4,7 +4,7 @@ import { createHash } from 'node:crypto';
 import sharp from 'sharp';
 
 import { mediaMax } from './content-contract';
-import { DatabaseError } from './supabase';
+import { DatabaseError } from './db';
 
 export async function digestMedia(url: string, mime: string, expectedBytes: number, verifyImage = false) {
   const response = await fetch(url, { cache: 'no-store', signal: AbortSignal.timeout(120000) });

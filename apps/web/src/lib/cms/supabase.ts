@@ -16,7 +16,7 @@ export function supabaseUrl() {
   return url;
 }
 
-export function database() {
+export function storageClient() {
   const key = process.env.DND_SUPABASE_SERVICE_KEY;
   if (!key) throw new Error('DND_SUPABASE_SERVICE_KEY is required');
   return createClient(supabaseUrl(), key, {
@@ -39,10 +39,4 @@ export async function auth(writable = false) {
     },
     global: { fetch: (input, init) => fetch(input, { ...init, cache: 'no-store' }) },
   });
-}
-
-export class DatabaseError extends Error {
-  constructor(readonly code: string) {
-    super('Database request failed');
-  }
 }

@@ -2,8 +2,8 @@ import 'server-only';
 import { and, eq } from 'drizzle-orm';
 
 import { cmsDb, type CmsExecutor } from './db';
+import { DatabaseError } from './db';
 import { adminAccounts, adminAudit, adminPermissions } from './schema';
-import { DatabaseError } from './supabase';
 
 export type AdminPermission = 'admissions' | 'content';
 

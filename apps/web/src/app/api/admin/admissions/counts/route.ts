@@ -5,8 +5,8 @@ import {
   readApplicationCountHistory,
   readApplicationCounts,
 } from '@/lib/cms/application-count-snapshots';
+import { DatabaseError } from '@/lib/cms/db';
 import { canAdmin } from '@/lib/cms/permissions';
-import { DatabaseError } from '@/lib/cms/supabase';
 
 const headers = { 'Cache-Control': 'private, no-store' };
 

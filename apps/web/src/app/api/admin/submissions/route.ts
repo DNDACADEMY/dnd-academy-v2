@@ -1,9 +1,9 @@
 import { acceptsRequestOrigin } from '@/app/api/request-guards';
+import { DatabaseError } from '@/lib/cms/db';
 import { canAdmin } from '@/lib/cms/permissions';
 import { inspectSubmission, reviewApproval } from '@/lib/cms/submission-approval';
 import { grantRequest } from '@/lib/cms/submission-contract';
 import { lookupSubmissionContent, submissionError, submissionHeaders, submissionsEnabled } from '@/lib/cms/submissions';
-import { DatabaseError } from '@/lib/cms/supabase';
 
 import { manageSubmissionLink } from './link-actions';
 import {

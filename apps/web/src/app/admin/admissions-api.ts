@@ -47,6 +47,9 @@ export function readAdmissionCohorts() {
   return readSelection<AdmissionsState['cohorts']>({ scope: 'cohorts' });
 }
 
-export function readAdmissionApplicants(cohortId: number, signal?: AbortSignal) {
-  return readSelection<AdmissionsApplicantList>({ scope: 'applicants', cohortId: String(cohortId) }, signal);
+export function readAdmissionApplicants(cohortId: number, signal?: AbortSignal, eventId?: number) {
+  return readSelection<AdmissionsApplicantList>(
+    { scope: 'applicants', cohortId: String(cohortId), ...(eventId ? { eventId: String(eventId) } : {}) },
+    signal,
+  );
 }

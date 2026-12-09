@@ -16,7 +16,7 @@ import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 import { awsCredentialsProvider } from '@vercel/oidc-aws-credentials-provider';
 
 import type { MediaItem } from './content-contract';
-import { DatabaseError } from './supabase';
+import { DatabaseError } from './db';
 
 const draftCache = 'private, no-store';
 const publicCache = 'public, max-age=31536000, immutable';
