@@ -11,7 +11,7 @@
 | `supabase/migrations`, `supabase/tests`                                                                      | PostgreSQL 스키마, RPC, SQL 회귀 검사                                                            |
 | [`dnd-frontend/services/passboard`](https://github.com/DNDACADEMY/dnd-frontend/tree/main/services/passboard) | 별도 배포되는 합격 조회 화면. 아래의 웹 API 계약을 사용                                          |
 
-`apps/web` 하나가 공개 사이트와 `/admin`을 제공한다. 조직 Vercel의 `dnd-academy-v2-web`에서 배포하며 함수 리전은 [배포 설정](../apps/web/vercel.json)의 `icn1`이다. Next 서버는 Supabase Auth와 PostgREST를 HTTPS로 호출한다. 애플리케이션에 직접 연결하는 PostgreSQL 드라이버나 앱 수준 DB 커넥션 풀 설정은 없다.
+`apps/web` 하나가 공개 사이트와 `/admin`을 제공한다. 조직 Vercel의 `dnd-academy-v2-web`에서 배포하며 함수 리전은 [배포 설정](../apps/web/vercel.json)의 `icn1`이다. Next 서버는 Supabase Auth·Storage와 기존 RPC에는 Supabase 클라이언트를 사용하고, 신규·리팩토링 서버 조회는 `DND_DATABASE_URL`(Supabase Transaction Pooler) 기반의 Drizzle ORM(`postgres`)으로 직접 쿼리한다. `supabase/migrations`는 점진적으로 테이블·제약조건·인덱스(DDL) 중심으로 유지한다.
 
 ## 공개 콘텐츠와 관리자
 

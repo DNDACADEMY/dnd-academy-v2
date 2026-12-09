@@ -1,5 +1,6 @@
 import { beforeEach, expect, it, vi } from 'vitest';
 
+import { readAdminCohortContext } from '@/lib/cms/admin-workspace';
 import { readCohortEvents } from '@/lib/cms/admissions';
 import { contentWorkspace, editableContent } from '@/lib/cms/content';
 import { editableHome } from '@/lib/cms/home';
@@ -9,13 +10,13 @@ import {
   submissionsEnabled,
   submissionWorkspace,
 } from '@/lib/cms/submissions';
-import { database } from '@/lib/cms/supabase';
 
 import { adminNavigation } from './admin-navigation';
 import { readAdminOverview } from './admin-overview-data';
 import { loadAdminWorkspace } from './admin-workspace-data';
 
 vi.mock('server-only', () => ({}));
+vi.mock('@/lib/cms/admin-workspace', () => ({ readAdminCohortContext: vi.fn<typeof readAdminCohortContext>() }));
 vi.mock('@/lib/cms/admissions', () => ({ readCohortEvents: vi.fn<typeof readCohortEvents>() }));
 vi.mock('@/lib/cms/content', () => ({
   contentWorkspace: vi.fn<typeof contentWorkspace>(),
@@ -28,7 +29,6 @@ vi.mock('@/lib/cms/submissions', () => ({
   submissionsEnabled: vi.fn<typeof submissionsEnabled>(),
   submissionWorkspace: vi.fn<typeof submissionWorkspace>(),
 }));
-vi.mock('@/lib/cms/supabase', () => ({ database: vi.fn<typeof database>() }));
 vi.mock('./admin-overview-data', () => ({ readAdminOverview: vi.fn<typeof readAdminOverview>() }));
 
 const active = { id: 900, ordinal: 16 };
@@ -36,22 +36,11 @@ const older = { id: 16, ordinal: 15 };
 
 beforeEach(() => {
   vi.resetAllMocks();
-  const cohorts = {
-    select: () => cohorts,
-    order: async () => ({ data: [active, older], error: null }),
-  };
-  const controls = {
-    select: () => controls,
-    eq: () => controls,
-    maybeSingle: async () => ({ data: { cohort_id: active.id }, error: null }),
-  };
-  vi.mocked(database).mockReturnValue({
-    from: (name: string) => {
-      if (name === 'cohorts') return cohorts;
-      if (name === 'recruitment_controls') return controls;
-      throw new Error('Unexpected relation: ' + name);
-    },
-  } as unknown as ReturnType<typeof database>);
+  vi.mocked(readAdminCohortContext).mockResolvedValue({
+    cohorts: [active, older],
+    activeCohortId: active.id,
+    eventCohortId: null,
+  });
   vi.mocked(submissionsEnabled).mockReturnValue(true);
 });
 

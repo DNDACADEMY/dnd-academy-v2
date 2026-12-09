@@ -66,7 +66,7 @@ export async function handleMedia(
 
   const { data: reservation, error } = await db
     .from('cms_uploads')
-    .select('*')
+    .select('storage_provider,mime,bytes,multipart_id,verified_asset_id')
     .eq(ownerColumn, ownerId)
     .eq('object_key', request.key)
     .single();
