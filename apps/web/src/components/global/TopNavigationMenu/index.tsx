@@ -35,10 +35,25 @@ function TopNavigationMenu() {
           운영진
         </Link>
       </li>
-      <li className={styles.aboutNavItem} onMouseLeave={() => setIsVisibleSubNav(false)}>
+      <li
+        className={styles.aboutNavItem}
+        onMouseLeave={() => setIsVisibleSubNav(false)}
+        onBlur={(event) => {
+          if (!event.currentTarget.contains(event.relatedTarget)) {
+            setIsVisibleSubNav(false);
+          }
+        }}
+        onKeyDown={(event) => {
+          if (event.key === 'Escape') {
+            setIsVisibleSubNav(false);
+          }
+        }}
+      >
         <Link
           href="/dnd/about"
+          aria-expanded={isVisibleSubNav || isDNDPathname}
           onMouseEnter={() => setIsVisibleSubNav(true)}
+          onFocus={() => setIsVisibleSubNav(true)}
           className={clsx(isDNDPathname && styles.active)}
         >
           DND

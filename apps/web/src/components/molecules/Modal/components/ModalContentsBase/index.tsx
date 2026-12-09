@@ -1,7 +1,7 @@
 import { Button } from '@dnd-academy/ui';
 import clsx from 'clsx';
 import { AnimatePresence, motion } from 'motion/react';
-import { ReactElement, RefObject, useRef } from 'react';
+import { ReactElement, RefObject, useEffect, useId, useRef } from 'react';
 import { useOnClickOutside, useScrollLock } from 'usehooks-ts';
 
 import GlobalPortal from '@/components/global/GlobalPortal';
@@ -16,13 +16,53 @@ type Props = {
   children: ReactElement;
 };
 
+const FOCUSABLE_SELECTOR =
+  'a[href], button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex]:not([tabindex="-1"])';
+
 function ModalContentsBase({ children: child, title, size = 'medium' }: Props) {
   const modalContentsRef = useRef<HTMLDivElement>(null);
   const { open, toggle } = useModalContext();
+  const titleId = useId();
 
   // FIX - https://github.com/juliencrn/usehooks-ts/issues/602
   useOnClickOutside(modalContentsRef as RefObject<HTMLDivElement>, () => toggle(false));
   useScrollLock({ autoLock: open });
+
+  useEffect(() => {
+    if (!open) return;
+    const previousFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        toggle(false);
+        return;
+      }
+
+      if (event.key === 'Tab' && modalContentsRef.current) {
+        const focusables = Array.from(modalContentsRef.current.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR));
+        if (focusables.length === 0) return;
+        const first = focusables[0];
+        const last = focusables[focusables.length - 1];
+
+        if (event.shiftKey) {
+          if (document.activeElement === first || !modalContentsRef.current.contains(document.activeElement)) {
+            event.preventDefault();
+            last.focus();
+          }
+        } else if (document.activeElement === last || !modalContentsRef.current.contains(document.activeElement)) {
+          event.preventDefault();
+          first.focus();
+        }
+      }
+    };
+
+    document.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('keydown', handleKeyDown);
+      previousFocus?.focus?.();
+    };
+  }, [open, toggle]);
 
   return (
     <GlobalPortal>
@@ -37,6 +77,8 @@ function ModalContentsBase({ children: child, title, size = 'medium' }: Props) {
             <motion.div
               ref={modalContentsRef}
               role="dialog"
+              aria-modal="true"
+              aria-labelledby={titleId}
               className={clsx(styles.modalBox, styles[size])}
               initial={{ y: 50, opacity: 0 }}
               animate={{ y: 0, opacity: 1 }}
@@ -49,9 +91,12 @@ function ModalContentsBase({ children: child, title, size = 'medium' }: Props) {
               }}
             >
               <div className={styles.header}>
-                <h1 className={styles.title}>{title}</h1>
+                <h2 id={titleId} className={styles.title}>
+                  {title}
+                </h2>
                 <Button
                   type="button"
+                  aria-label="모달 닫기"
                   className={styles.closeButton}
                   onClick={() => toggle(false)}
                   icon={<CloseIcon />}

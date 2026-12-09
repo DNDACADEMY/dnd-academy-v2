@@ -58,6 +58,31 @@
     overflow-wrap: break-word;
   }
 
+  .closeButton {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 28px;
+    height: 28px;
+    padding: 0;
+    margin-right: 4px;
+    border: none;
+    border-radius: 50%;
+    background: transparent;
+    color: inherit;
+    opacity: 0.75;
+    transition: opacity 0.15s ease;
+
+    &:hover {
+      opacity: 1;
+    }
+
+    svg path {
+      fill: currentColor;
+      stroke: currentColor;
+    }
+  }
+
   &.success {
     background-color: color('success/dark');
 

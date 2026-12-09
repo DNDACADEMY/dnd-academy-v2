@@ -33,51 +33,50 @@
     .subNav {
       display: flex;
       flex-direction: row;
-      height: 70px;
+      height: 56px;
       margin: 0;
       position: fixed;
       top: 72px;
       left: 0;
       gap: 32px;
-      padding: 24px;
+      padding: 16px 24px;
       justify-content: center;
       align-items: center;
       width: 100%;
-      background-color: color('white');
-      backdrop-filter: blur(2px);
+      background-color: rgb(25 28 35 / 94%);
+      border-bottom: 1px solid color('gray08');
+      backdrop-filter: blur(10px);
 
-      @include text('body1/Bold', 'gray09');
+      @include text('body1/Bold', 'gray03');
 
       @include sm {
-        height: 60px;
+        height: 48px;
         top: 104px;
 
-        @include text('body2/Bold', 'gray09');
+        @include text('body2/Bold', 'gray03');
       }
 
       .subNavItem {
         position: relative;
-        transition: color 0.06s ease-in-out;
+        padding: 6px 8px;
+        transition: color 0.12s ease-in-out;
 
-        &:hover {
-          @include text-color('primary');
+        &:hover,
+        &.activeSub {
+          @include text-color('white');
         }
 
         &.activeSub::before {
           content: '';
           position: absolute;
           display: block;
-          width: 8px;
-          height: 8px;
+          width: 6px;
+          height: 6px;
           border-radius: 50%;
-          bottom: 22px;
+          top: -2px;
           left: 50%;
           transform: translateX(-50%);
           background-color: color('primary');
-
-          @include sm {
-            bottom: 20px;
-          }
         }
       }
     }

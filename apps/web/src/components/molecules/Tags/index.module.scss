@@ -9,6 +9,19 @@
   overflow-y: hidden;
   display: inline-flex;
 
+  @include sm {
+    flex-wrap: nowrap;
+    justify-content: flex-start;
+    overflow-x: auto;
+    padding-bottom: 6px;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: thin;
+
+    & > * {
+      flex-shrink: 0;
+    }
+  }
+
   &.small {
     margin-bottom: 32px;
 

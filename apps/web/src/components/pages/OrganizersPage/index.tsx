@@ -1,5 +1,5 @@
 import type { OrganizerDirectory, OrganizerPosition } from '@dnd-academy/core';
-import { Button } from '@dnd-academy/ui';
+import { Button, PageTitle } from '@dnd-academy/ui';
 
 import Tags from '@/components/molecules/Tags';
 import OrganizerCards from '@/components/organisms/OrganizerCards';
@@ -15,6 +15,7 @@ type Props = {
 function OrganizersPage({ organizers, former, organizerCount }: Props) {
   return (
     <>
+      <PageTitle title="운영진" subTitle="모두에게 열린 성장을 만들어가는 DND 운영진을 소개합니다." />
       <Tags paramKey="position" route="/organizers" tagCount={organizerCount} />
       <OrganizerCards organizers={organizers} />
       {former.length > 0 && (
