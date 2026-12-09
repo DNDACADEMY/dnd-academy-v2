@@ -1,6 +1,6 @@
 import { useState } from 'react';
 
-import { positions } from '@/lib/cms/admissions-contract';
+import { type AdmissionsWriteResult, positions } from '@/lib/cms/admissions-contract';
 
 import type { AdminCohort } from './admin-route';
 import { AdmissionsApplicantListCard } from './admissions-applicant-list';
@@ -18,6 +18,12 @@ export function AdmissionsApplicants({ cohort, requests }: { cohort?: AdminCohor
   const [csvDirty, setCsvDirty] = useState(false);
   const [listVersion, setListVersion] = useState(0);
   useUnsavedChanges(dirty || csvDirty);
+
+  async function refreshListIfChanged(result: AdmissionsWriteResult) {
+    if (result.outcome === 'saved' && result.changed !== 0) {
+      setListVersion((version) => version + 1);
+    }
+  }
   return (
     <>
       <div className={styles.admissionsGrid}>
@@ -38,17 +44,19 @@ export function AdmissionsApplicants({ cohort, requests }: { cohort?: AdminCohor
               if (
                 cohort &&
                 position &&
-                (await requests.save({
-                  action: 'applicant',
-                  cohortId: cohort.id,
-                  name: String(data.get('name')),
-                  email: String(data.get('email')),
-                  position,
-                }))
+                (await requests.save(
+                  {
+                    action: 'applicant',
+                    cohortId: cohort.id,
+                    name: String(data.get('name')),
+                    email: String(data.get('email')),
+                    position,
+                  },
+                  refreshListIfChanged,
+                ))
               ) {
                 form.reset();
                 setDirty(false);
-                setListVersion((version) => version + 1);
               }
             }}
           >
@@ -92,11 +100,10 @@ export function AdmissionsApplicants({ cohort, requests }: { cohort?: AdminCohor
                 const rows = parseApplicantCsv(await file.text());
                 if (window.confirm(`${cohort.ordinal}기에 지원자 ${rows.length}명을 등록할까요?`))
                   return { action: 'applicants', cohortId: cohort.id, rows };
-              });
+              }, refreshListIfChanged);
               if (saved) {
                 form.reset();
                 setCsvDirty(false);
-                setListVersion((version) => version + 1);
               }
             }}
           >
