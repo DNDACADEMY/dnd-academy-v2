@@ -3,6 +3,7 @@ import { and, asc, desc, eq, sql } from 'drizzle-orm';
 import type { z } from 'zod';
 
 import { cmsDb, withDbError } from './db';
+import { DatabaseError } from './db';
 import { requireAdmin } from './db-helpers';
 import { cohorts, cohortWeekPeriods, standaloneSlackNotices, weeklySlackNotices } from './schema';
 import type {
@@ -17,7 +18,6 @@ import type {
   WeeklyPeriod,
   weeklyPeriodsRequest,
 } from './slack-notice-contract';
-import { DatabaseError } from './supabase';
 
 type Notice = WeeklyNotice | StandaloneNotice;
 type Draft = Extract<WeeklyNoticeRequest | StandaloneNoticeRequest, { action: 'save' }>;

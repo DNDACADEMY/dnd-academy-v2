@@ -4,12 +4,13 @@ import { randomUUID } from 'node:crypto';
 import { and, asc, eq, lt, sql } from 'drizzle-orm';
 
 import { cmsDb, pgErrorCode, withDbError } from './db';
+import { DatabaseError } from './db';
 import { draftBucket, mediaAssets, publicBucket, recordAsset, signedRead } from './media-assets';
 import { digestMedia } from './media-digest';
 import { publishWithCopies } from './media-publication-flow';
 import { deleteS3Media, isS3Media, mediaExtension, publishS3Media } from './s3-media';
 import { cmsMediaPublicationCopies, mediaAssetsTable } from './schema';
-import { database, DatabaseError } from './supabase';
+import { storageClient } from './supabase';
 
 async function removeCopyRecord(key: string) {
   await withDbError(() =>
@@ -63,7 +64,7 @@ async function discardCopy(key: string) {
   if (isS3Media(key)) {
     await deleteS3Media(key);
   } else {
-    const { error } = await database().storage.from(publicBucket).remove([key]);
+    const { error } = await storageClient().storage.from(publicBucket).remove([key]);
     if (error) throw new DatabaseError('MEDIA_INVALID');
   }
   await removeCopyRecord(key);
@@ -122,7 +123,7 @@ async function copyPublicationAssets(ids: string[], onCopy: (key: string) => voi
     if (useS3) {
       await publishS3Media(asset.object_key, key, asset.mime);
     } else {
-      const { error } = await database()
+      const { error } = await storageClient()
         .storage.from(draftBucket)
         .copy(asset.object_key, key, { destinationBucket: publicBucket });
       if (error) throw new DatabaseError('MEDIA_INVALID');

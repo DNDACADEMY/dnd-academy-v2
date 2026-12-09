@@ -3,7 +3,7 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { cmsDb } from './db';
 import { previewMedia, publicMedia } from './media-assets';
 import { s3SignedRead } from './s3-media';
-import { database } from './supabase';
+import { storageClient } from './supabase';
 
 vi.mock('server-only', () => ({}));
 vi.mock('./db', async (original) => ({
@@ -17,7 +17,7 @@ vi.mock('./s3-media', () => ({
 }));
 vi.mock('./supabase', async (original) => ({
   ...(await original<typeof import('./supabase')>()),
-  database: vi.fn<typeof database>(),
+  storageClient: vi.fn<typeof storageClient>(),
 }));
 
 afterEach(() => {
@@ -63,9 +63,9 @@ it('준비된 비공개 에셋을 각 스토리지 제공자에서 서명하고 
   vi.mocked(cmsDb).mockReturnValue({
     select: () => ({ from: () => ({ where }) }),
   } as unknown as ReturnType<typeof cmsDb>);
-  vi.mocked(database).mockReturnValue({
+  vi.mocked(storageClient).mockReturnValue({
     storage: { from: () => ({ createSignedUrls: signedUrls }) },
-  } as unknown as ReturnType<typeof database>);
+  } as unknown as ReturnType<typeof storageClient>);
 
   expect(await previewMedia(['one', 'two', 'three', 'four', 'one'])).toEqual([
     { id: 'one', mime: 'image/webp', name: null, bytes: 8, url: 'https://signed.example.test/s3-test' },

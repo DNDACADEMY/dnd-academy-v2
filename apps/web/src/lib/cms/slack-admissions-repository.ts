@@ -2,10 +2,10 @@ import 'server-only';
 import { and, asc, desc, eq, sql } from 'drizzle-orm';
 
 import { cmsDb, withDbError } from './db';
+import { DatabaseError } from './db';
 import { recordAudit, requireAdmin } from './db-helpers';
 import { slackAdmissionsDeliveries, slackAdmissionsSettings } from './schema';
 import type { SlackAdmissionSettings } from './slack-admissions-contract';
-import { DatabaseError } from './supabase';
 
 export type SlackAdmissionsSnapshot = {
   designer_count: number | null;

@@ -3,6 +3,7 @@ import { z } from 'zod';
 
 import { acceptsRequestOrigin, hasJsonBody } from '@/app/api/request-guards';
 import { mediaRequest } from '@/lib/cms/content-contract';
+import { DatabaseError } from '@/lib/cms/db';
 import { handleMedia } from '@/lib/cms/media';
 import { previewMedia } from '@/lib/cms/media-assets';
 import { assertSubmissionMediaAccess, requireSubmissionLinkForMedia } from '@/lib/cms/submission-repository';
@@ -13,7 +14,6 @@ import {
   submissionsEnabled,
   submissionSessionCredential,
 } from '@/lib/cms/submissions';
-import { DatabaseError } from '@/lib/cms/supabase';
 
 export const maxDuration = 60;
 type Context = { params: Promise<{ id: string }> };

@@ -8,6 +8,7 @@ import {
   writeContentRecordInTx,
 } from './content-repository';
 import { cmsDb, type CmsExecutor, withDbError } from './db';
+import { DatabaseError } from './db';
 import { requireAdmin } from './db-helpers';
 import {
   cohorts,
@@ -24,7 +25,6 @@ import {
 import type { Submission, SubmissionJob, SubmissionPublication } from './submission-contract';
 import type { ReviewRow } from './submission-publication-plan';
 import { loadSubmissionSnapshot } from './submission-repository';
-import { DatabaseError } from './supabase';
 
 export type ClaimedSubmissionJob = {
   id: string;

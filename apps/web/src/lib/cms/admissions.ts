@@ -11,10 +11,10 @@ import {
   type AdmissionsWriteResult,
 } from './admissions-contract';
 import { cmsDb, withDbError } from './db';
+import { DatabaseError } from './db';
 import { recordAudit, requireAdmin } from './db-helpers';
 import { blindIndex, decryptIdentity, encryptIdentity } from './identity';
 import { admissionEvents, applicationResults, applications, cohorts } from './schema';
-import { DatabaseError } from './supabase';
 
 function hashes({ name, email }: { name: string; email: string }) {
   return { nameHash: blindIndex('name', name), emailHash: blindIndex('email', email) };
@@ -112,16 +112,36 @@ export async function readAdmissionsSelection(
         .where(eq(cohorts.id, selection.cohortId))
         .limit(1);
       if (!cohortRows.length) throw new DatabaseError('P0002');
-      const applicantRows = await db
-        .select({
-          id: applications.id,
-          position: applications.position,
-          nameCiphertext: applications.nameCiphertext,
-          emailCiphertext: applications.emailCiphertext,
-        })
-        .from(applications)
-        .where(eq(applications.cohortId, selection.cohortId))
-        .orderBy(desc(applications.id));
+      const applicantRows =
+        selection.eventId !== undefined
+          ? await db
+              .select({
+                id: applications.id,
+                position: applications.position,
+                nameCiphertext: applications.nameCiphertext,
+                emailCiphertext: applications.emailCiphertext,
+                status: applicationResults.status,
+              })
+              .from(applications)
+              .leftJoin(
+                applicationResults,
+                and(
+                  eq(applicationResults.eventId, selection.eventId),
+                  eq(applicationResults.applicationId, applications.id),
+                ),
+              )
+              .where(eq(applications.cohortId, selection.cohortId))
+              .orderBy(desc(applications.id))
+          : await db
+              .select({
+                id: applications.id,
+                position: applications.position,
+                nameCiphertext: applications.nameCiphertext,
+                emailCiphertext: applications.emailCiphertext,
+              })
+              .from(applications)
+              .where(eq(applications.cohortId, selection.cohortId))
+              .orderBy(desc(applications.id));
       const counts: AdmissionsApplicantList['counts'] = {};
       const rows = applicantRows.map((row) => {
         counts[row.position] = (counts[row.position] ?? 0) + 1;
@@ -130,6 +150,7 @@ export async function readAdmissionsSelection(
           name: decryptIdentity('name', row.nameCiphertext),
           email: decryptIdentity('email', row.emailCiphertext),
           position: row.position,
+          ...('status' in row ? { status: row.status ?? null } : {}),
         };
       });
       await recordAudit(db, actor, 'applicants-view', `${selection.cohortId}:${rows.length}`);
@@ -343,6 +364,37 @@ export async function writeAdmissions(
           return { outcome: existing.at(0)?.position === request.position ? 'duplicate' : 'conflict' };
         }
         await recordAudit(tx, actor, 'applicant', String(targetId));
+        return { outcome: 'saved', id: targetId };
+      }
+
+      if (request.action === 'update-applicant') {
+        const updated = await tx
+          .update(applications)
+          .set({ position: request.position })
+          .where(and(eq(applications.id, request.applicantId), eq(applications.cohortId, request.cohortId)))
+          .returning({ id: applications.id });
+        const targetId = updated.at(0)?.id;
+        if (targetId === undefined) throw new DatabaseError('P0002');
+        await recordAudit(tx, actor, 'applicant.update', String(targetId));
+        return { outcome: 'saved', id: targetId };
+      }
+
+      if (request.action === 'delete-applicant') {
+        await tx
+          .delete(applicationResults)
+          .where(
+            and(
+              eq(applicationResults.applicationId, request.applicantId),
+              eq(applicationResults.cohortId, request.cohortId),
+            ),
+          );
+        const deleted = await tx
+          .delete(applications)
+          .where(and(eq(applications.id, request.applicantId), eq(applications.cohortId, request.cohortId)))
+          .returning({ id: applications.id });
+        const targetId = deleted.at(0)?.id;
+        if (targetId === undefined) throw new DatabaseError('P0002');
+        await recordAudit(tx, actor, 'applicant.delete', String(targetId));
         return { outcome: 'saved', id: targetId };
       }
 

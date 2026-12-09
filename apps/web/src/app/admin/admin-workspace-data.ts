@@ -194,7 +194,10 @@ async function loadAdminPanel({
       return {
         section: route.section,
         tab: route.tab,
-        events: route.tab === 'results' && selected ? await readCohortEvents(selected.id) : undefined,
+        events:
+          (route.tab === 'results' || route.tab === 'applicants') && selected
+            ? await readCohortEvents(selected.id)
+            : undefined,
       };
     case 'submissions':
       return {

@@ -1,8 +1,8 @@
 import { acceptsJsonMutation } from '@/app/api/request-guards';
 import { readAdmissions, readAdmissionsSelection, writeAdmissions } from '@/lib/cms/admissions';
 import { admissionsRequest, admissionsSelection } from '@/lib/cms/admissions-contract';
+import { DatabaseError } from '@/lib/cms/db';
 import { canAdmin } from '@/lib/cms/permissions';
-import { DatabaseError } from '@/lib/cms/supabase';
 
 const headers = { 'Cache-Control': 'private, no-store' };
 
@@ -14,9 +14,9 @@ export async function GET(request: Request) {
     if (!parameters.has('scope')) return Response.json(await readAdmissions(actor), { headers });
     const selection = admissionsSelection.safeParse({
       scope: parameters.get('scope'),
-      eventId: Number(parameters.get('eventId')),
-      applicantId: Number(parameters.get('applicantId')),
-      cohortId: Number(parameters.get('cohortId')),
+      eventId: parameters.has('eventId') ? Number(parameters.get('eventId')) : undefined,
+      applicantId: parameters.has('applicantId') ? Number(parameters.get('applicantId')) : undefined,
+      cohortId: parameters.has('cohortId') ? Number(parameters.get('cohortId')) : undefined,
     });
     if (!selection.success) return Response.json({ message: '조회 대상을 확인해 주세요.' }, { status: 422, headers });
     return Response.json(await readAdmissionsSelection(actor, selection.data), { headers });

@@ -1,11 +1,11 @@
 import { expect, it, vi } from 'vitest';
 
+import { DatabaseError } from '@/lib/cms/db';
 import { canAdmin } from '@/lib/cms/permissions';
 import { approveSubmissions } from '@/lib/cms/submission-approval';
 import { dispatchSubmissionPublication } from '@/lib/cms/submission-publication-dispatch';
 import { runAdminSubmissionAction } from '@/lib/cms/submission-repository';
 import { submissionsEnabled, tokenHash } from '@/lib/cms/submissions';
-import { DatabaseError } from '@/lib/cms/supabase';
 
 import { POST } from './route';
 

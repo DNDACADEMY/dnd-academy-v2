@@ -2,6 +2,7 @@ import 'server-only';
 import { and, eq, sql } from 'drizzle-orm';
 
 import { cmsDb, type CmsExecutor, withDbError } from './db';
+import { DatabaseError } from './db';
 import { recordAudit, requireAdmin } from './db-helpers';
 import type {
   CohortRecruitmentRequest,
@@ -10,7 +11,6 @@ import type {
   RecruitmentInput,
 } from './recruitment-contract';
 import { admissionEvents, cohorts, recruitmentControls } from './schema';
-import { DatabaseError } from './supabase';
 
 async function loadRecruitmentSettingsFor(
   executor: CmsExecutor,

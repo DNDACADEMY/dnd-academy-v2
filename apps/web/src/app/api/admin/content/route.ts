@@ -2,10 +2,10 @@ import { acceptsJsonMutation } from '@/app/api/request-guards';
 import { contentAssets, editableContent } from '@/lib/cms/content';
 import { contentRequest, safeContentLink } from '@/lib/cms/content-contract';
 import { softDeleteOrganizer, writeContentRecord } from '@/lib/cms/content-repository';
+import { DatabaseError } from '@/lib/cms/db';
 import { requireAttachableMedia } from '@/lib/cms/media-assets';
 import { publishWithMedia } from '@/lib/cms/media-publication';
 import { canAdmin } from '@/lib/cms/permissions';
-import { DatabaseError } from '@/lib/cms/supabase';
 
 export const maxDuration = 60;
 const headers = { 'Cache-Control': 'private, no-store' };

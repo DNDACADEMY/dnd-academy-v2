@@ -1,10 +1,10 @@
 import { acceptsJsonMutation } from '@/app/api/request-guards';
+import { DatabaseError } from '@/lib/cms/db';
 import { canAdmin } from '@/lib/cms/permissions';
 import { readSlackAdmissionSettings } from '@/lib/cms/slack-admissions';
 import { slackAdmissionRequest } from '@/lib/cms/slack-admissions-contract';
 import { reserveSlackAdmissionsTest, saveSlackAdmissionsSetting } from '@/lib/cms/slack-admissions-repository';
 import { listSlackChannels, postSlackMessage, slackBotConfigured, SlackBotError } from '@/lib/cms/slack-bot';
-import { DatabaseError } from '@/lib/cms/supabase';
 
 const headers = { 'Cache-Control': 'private, no-store' };
 
