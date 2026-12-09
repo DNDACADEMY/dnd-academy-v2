@@ -2,8 +2,9 @@ import { acceptsJsonMutation } from '@/app/api/request-guards';
 import { canAdmin } from '@/lib/cms/permissions';
 import { readSlackAdmissionSettings } from '@/lib/cms/slack-admissions';
 import { slackAdmissionRequest } from '@/lib/cms/slack-admissions-contract';
+import { reserveSlackAdmissionsTest, saveSlackAdmissionsSetting } from '@/lib/cms/slack-admissions-repository';
 import { listSlackChannels, postSlackMessage, slackBotConfigured, SlackBotError } from '@/lib/cms/slack-bot';
-import { DatabaseError, rpc } from '@/lib/cms/supabase';
+import { DatabaseError } from '@/lib/cms/supabase';
 
 const headers = { 'Cache-Control': 'private, no-store' };
 
@@ -49,17 +50,17 @@ export async function POST(request: Request) {
       }
     }
     if (input.action === 'test') {
-      const allowed = await rpc<boolean>('reserve_slack_admissions_test', { actor, target_channel: input.channelId });
+      const allowed = await reserveSlackAdmissionsTest(actor, input.channelId);
       if (!allowed) return fail(429, '테스트 발송은 30초 후 다시 시도해 주세요.');
       await postSlackMessage(input.channelId, 'DND 관리자에서 보낸 Slack 알림 테스트입니다.');
       return Response.json({ sent: true }, { headers });
     }
-    await rpc('save_slack_admissions_setting', {
+    await saveSlackAdmissionsSetting({
       actor,
-      target_rule: input.rule,
-      target_channel: input.channelId,
-      active: input.enabled,
-      daily_at: input.sendAt,
+      rule: input.rule,
+      channelId: input.channelId,
+      enabled: input.enabled,
+      sendAt: input.sendAt,
     });
     return Response.json({ saved: true }, { headers });
   } catch (error) {

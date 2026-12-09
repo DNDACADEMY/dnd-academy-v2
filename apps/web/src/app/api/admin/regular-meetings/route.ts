@@ -4,13 +4,13 @@ import { canAdmin } from '@/lib/cms/permissions';
 import {
   type MeetingPanelData,
   type MeetingSettings,
-  type MeetingWorkspace,
   regularMeetingSettings,
 } from '@/lib/cms/regular-meeting-contract';
+import { readRegularMeetings, saveRegularMeetingSettingsIfCurrent } from '@/lib/cms/regular-meeting-repository';
 import { regularMeetingsConfigured } from '@/lib/cms/regular-meeting-worker';
 import { listSlackMeetingMembers, readSlackMeetingMember } from '@/lib/cms/slack-bot';
 import { readNoticeChannels } from '@/lib/cms/slack-notice-delivery';
-import { DatabaseError, rpc } from '@/lib/cms/supabase';
+import { DatabaseError } from '@/lib/cms/supabase';
 
 function json(body: object, status = 200) {
   return Response.json(body, { status, headers: { 'Cache-Control': 'private, no-store' } });
@@ -25,7 +25,7 @@ export async function GET() {
   if (!actor) return json({ message: '콘텐츠 담당 권한이 필요합니다.' }, 403);
   try {
     const [workspace, channels, members] = await Promise.all([
-      rpc<MeetingWorkspace>('read_regular_meetings', { actor }),
+      readRegularMeetings(actor),
       readNoticeChannels(),
       listSlackMeetingMembers().catch(() => null),
     ]);
@@ -51,7 +51,7 @@ export async function POST(request: Request) {
   const { revision, enabled, approver_id, channel_id, next_meeting_date, reminder_channel_id } = setting.data;
 
   try {
-    const { settings } = await rpc<MeetingWorkspace>('read_regular_meetings', { actor });
+    const { settings } = await readRegularMeetings(actor);
     if ((settings?.revision ?? 0) !== revision) return settingsConflict(settings);
     if (settings?.approver_id !== approver_id && !(await readSlackMeetingMember(approver_id))) {
       return json({ message: 'Slack에서 활동 중인 확인 담당자를 선택해 주세요.' }, 422);
@@ -68,17 +68,17 @@ export async function POST(request: Request) {
         return json({ message: '디디가 참여 중인 리마인더 채널을 선택해 주세요.' }, 422);
       }
     }
-    const saved = await rpc<MeetingSettings | null>('save_regular_meeting_settings_if_current', {
+    const saved = await saveRegularMeetingSettingsIfCurrent({
       actor,
-      expected_revision: revision,
-      active: enabled,
-      member_id: approver_id,
-      destination: channel_id,
-      selected_date: next_meeting_date ?? null,
-      reminder_destination: reminder_channel_id ?? null,
+      expectedRevision: revision,
+      enabled,
+      approverId: approver_id,
+      channelId: channel_id,
+      nextMeetingDate: next_meeting_date ?? null,
+      reminderChannelId: reminder_channel_id ?? null,
     });
     if (saved) return json({ settings: saved });
-    const latest = await rpc<MeetingWorkspace>('read_regular_meetings', { actor });
+    const latest = await readRegularMeetings(actor);
     return settingsConflict(latest.settings);
   } catch (error) {
     if (error instanceof DatabaseError && error.code === '22023') {

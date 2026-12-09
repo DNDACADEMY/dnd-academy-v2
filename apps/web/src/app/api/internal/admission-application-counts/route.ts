@@ -1,5 +1,8 @@
+import {
+  readApplicationCountSnapshotTarget,
+  saveApplicationCountSnapshot,
+} from '@/lib/cms/application-count-snapshots';
 import { collectApplicationCounts } from '@/lib/cms/application-counts';
-import { rpc } from '@/lib/cms/supabase';
 
 import { hasWorkerCredential, workerHourRequest } from '../worker-request';
 
@@ -17,18 +20,15 @@ export async function POST(request: Request) {
   if (!parsed.success) return new Response(null, { status: 422, headers });
   const hourAt = parsed.data.hourAt;
   try {
-    const target = await rpc<{ cohortId: number; ordinal: number; version: number } | null>(
-      'application_count_snapshot_target',
-      { selected_hour: hourAt },
-    );
+    const target = await readApplicationCountSnapshotTarget(hourAt);
     if (!target) return Response.json({ state: 'idle' }, { headers });
 
     const snapshot = await collectApplicationCounts(target.ordinal);
     if (!snapshot) return Response.json({ state: 'unconfigured' }, { headers });
-    const saved = await rpc<boolean>('save_application_count_snapshot', {
-      selected_hour: hourAt,
-      selected_cohort: target.cohortId,
-      expected_version: target.version,
+    const saved = await saveApplicationCountSnapshot({
+      selectedHour: hourAt,
+      selectedCohort: target.cohortId,
+      expectedVersion: target.version,
       snapshot,
     });
     return Response.json({ state: saved ? 'saved' : 'idle' }, { headers });

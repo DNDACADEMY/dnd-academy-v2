@@ -3,15 +3,19 @@ import { createHash, randomBytes } from 'node:crypto';
 
 import { contentEnabled } from './content';
 import type { ContentKind } from './content-contract';
-import type {
-  Submission,
-  SubmissionContentMatch,
-  SubmissionHistoryFilter,
-  SubmissionOrganizerWorkspace,
-  SubmissionView,
-  SubmissionWorkspace,
-} from './submission-contract';
-import { DatabaseError, rpc } from './supabase';
+import type { SubmissionHistoryFilter, SubmissionView } from './submission-contract';
+import {
+  readOrganizerSubmissionHistory,
+  readPendingSubmissionCount,
+  readSubmissionRecord,
+  readSubmissionSessionCredential,
+  readSubmissionWorkspace,
+  searchSubmissionContent,
+  type SubmissionWaitingSummary,
+} from './submission-repository';
+import { DatabaseError } from './supabase';
+
+export type { SubmissionWaitingSummary };
 
 export const submissionHeaders = {
   'Cache-Control': 'private, no-store',
@@ -25,48 +29,26 @@ export const tokenHash = (token: string) => createHash('sha256').update(token).d
 
 export const submissionsEnabled = () => contentEnabled() && process.env.DND_CONTENT_SUBMISSIONS === 'enabled';
 
-export type SubmissionWaitingSummary = { total: number } & Record<ContentKind, number>;
-
 export function pendingSubmissionCount(actor: string, cohortId: number | null) {
-  return rpc<SubmissionWaitingSummary>('admin_submission_waiting_summary', {
-    actor,
-    selected_cohort: cohortId,
-  });
+  return readPendingSubmissionCount(actor, cohortId);
 }
 
 export function organizerSubmissionHistory(actor: string, cohort: number | null, filter: SubmissionHistoryFilter) {
-  return rpc<SubmissionOrganizerWorkspace>('admin_organizer_submission_history', {
-    actor,
-    cohort_number: cohort,
-    search_label: filter.label ?? null,
-    search_state: filter.state ?? null,
-    before_at: filter.cursor?.at ?? null,
-    before_id: filter.cursor?.id ?? null,
-  });
+  return readOrganizerSubmissionHistory(actor, cohort, filter);
 }
 
 export function submissionWorkspace(actor: string, view: Exclude<SubmissionView, 'organizers'>, cohort: number | null) {
-  return rpc<SubmissionWorkspace>('admin_submission_view', {
-    actor,
-    selected_view: view,
-    cohort_number: cohort,
-  });
+  return readSubmissionWorkspace(actor, view, cohort);
 }
 
 export function lookupSubmissionContent(actor: string, options: { kind: ContentKind; query: string; cohort?: number }) {
-  return rpc<SubmissionContentMatch[]>('lookup_submission_content', {
-    actor,
-    kind: options.kind,
-    search_term: options.query,
-    cohort_number: options.cohort ?? null,
-  });
+  return searchSubmissionContent(actor, options);
 }
 
 export const submissionSessionCredential = (id: string, session: string) =>
-  rpc<string>('submission_session_credential', { selected_link: id, session_digest: tokenHash(session) });
+  readSubmissionSessionCredential(id, tokenHash(session));
 
-export const readSubmission = (id: string, credential: string) =>
-  rpc<Submission>('read_submission', { selected_link: id, credential });
+export const readSubmission = (id: string, credential: string) => readSubmissionRecord(id, credential);
 
 export function submissionError(error: unknown) {
   const [status, message] = (() => {

@@ -7,6 +7,7 @@ namespace NodeJS {
     NEXT_PUBLIC_GA_MEASUREMENT_ID: string;
     NEXT_PUBLIC_CHANNEL_IO_PLUGIN_KEY: string;
     DND_ACADEMY_V2_BLOB_READ_WRITE_TOKEN: string;
+    DND_DATABASE_URL?: string;
     REVALIDATION_TOKEN: string;
   }
 }

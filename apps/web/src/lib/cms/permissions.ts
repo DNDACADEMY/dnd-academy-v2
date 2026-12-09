@@ -1,6 +1,7 @@
-import { auth, rpc } from './supabase';
+import { readAdminPermissions, type AdminPermission } from './db-helpers';
+import { auth } from './supabase';
 
-export type Permission = 'admissions' | 'content';
+export type Permission = AdminPermission;
 
 export async function adminSession(writable = false) {
   if (!process.env.DND_SUPABASE_URL) return null;
@@ -10,7 +11,7 @@ export async function adminSession(writable = false) {
     error,
   } = await client.auth.getUser();
   if (error || !user) return null;
-  const permissions = await rpc<Permission[]>('cms_permissions', { actor: user.id });
+  const permissions = await readAdminPermissions(user.id);
   return { id: user.id, permissions };
 }
 

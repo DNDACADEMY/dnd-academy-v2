@@ -2,13 +2,22 @@ import { beforeEach, expect, it, vi } from 'vitest';
 
 import { canAdmin } from '@/lib/cms/permissions';
 import {
+  cancelScheduledSlackMessage,
   listSlackChannels,
   postSlackMessage,
   scheduleSlackMessage,
-  cancelScheduledSlackMessage,
   SlackBotError,
 } from '@/lib/cms/slack-bot';
-import { database, DatabaseError, rpc } from '@/lib/cms/supabase';
+import type { WeeklyNotice } from '@/lib/cms/slack-notice-contract';
+import {
+  claimNoticeDelivery,
+  finishNoticeDelivery,
+  readNoticeForDelivery,
+  readWeeklyNoticeWorkspace,
+  saveNoticeDraft,
+  saveNoticePeriods,
+} from '@/lib/cms/slack-notice-repository';
+import { DatabaseError } from '@/lib/cms/supabase';
 
 import { GET, POST } from './route';
 
@@ -21,14 +30,17 @@ vi.mock('@/lib/cms/slack-bot', async (original) => ({
   scheduleSlackMessage: vi.fn<typeof scheduleSlackMessage>(),
   cancelScheduledSlackMessage: vi.fn<typeof cancelScheduledSlackMessage>(),
 }));
-vi.mock('@/lib/cms/supabase', async (original) => ({
-  ...(await original<typeof import('@/lib/cms/supabase')>()),
-  database: vi.fn<typeof database>(),
-  rpc: vi.fn<typeof rpc>(),
+vi.mock('@/lib/cms/slack-notice-repository', () => ({
+  claimNoticeDelivery: vi.fn<typeof claimNoticeDelivery>(),
+  finishNoticeDelivery: vi.fn<typeof finishNoticeDelivery>(),
+  readNoticeForDelivery: vi.fn<typeof readNoticeForDelivery>(),
+  readWeeklyNoticeWorkspace: vi.fn<typeof readWeeklyNoticeWorkspace>(),
+  saveNoticeDraft: vi.fn<typeof saveNoticeDraft>(),
+  saveNoticePeriods: vi.fn<typeof saveNoticePeriods>(),
 }));
 
 const channel = { id: 'CTEST01', name: 'dnd-bot-테스트', isPrivate: true };
-const notice = {
+const notice: WeeklyNotice = {
   cohort_id: 16,
   week: 1,
   channel_id: channel.id,
@@ -36,7 +48,13 @@ const notice = {
   revision: 1,
   title: '주간 공지 테스트',
   body: '팀별 일정 확인 부탁드립니다.',
+  slack_ts: null,
+  sent_at: null,
+  scheduled_at: null,
+  slack_scheduled_id: null,
+  delivery_ref: null,
 };
+const target = { cohortId: 16, week: 1 };
 const endpoint = 'https://dnd.ac/api/admin/weekly-notices';
 const deliveryRef = 'df0fec61-037c-4cc8-bdcc-4093ef23b2df';
 
@@ -57,49 +75,40 @@ function request(action: 'send' | 'save' | 'schedule' | 'cancel', scheduledLocal
   });
 }
 
-function mockNotice(current: object) {
-  const query = (data: object | null) => {
-    const relation = {
-      select: () => relation,
-      eq: () => relation,
-      maybeSingle: async () => ({ data, error: null }),
-    };
-    return relation;
-  };
-  vi.mocked(database).mockReturnValue({
-    from: (name: string) =>
-      query(name === 'cohorts' ? { ordinal: 16 } : name === 'cohort_week_periods' ? null : current),
-  } as unknown as ReturnType<typeof database>);
-}
-
 beforeEach(() => {
   vi.resetAllMocks();
   vi.mocked(canAdmin).mockResolvedValue('content-admin');
   vi.mocked(listSlackChannels).mockResolvedValue([channel]);
   vi.mocked(postSlackMessage).mockResolvedValue('123.456');
-  mockNotice(notice);
+  vi.mocked(readNoticeForDelivery).mockResolvedValue({ notice, ordinal: 16, period: undefined });
 });
 
-it('blocks unauthorized reads and writes before loading notices or Slack channels', async () => {
+it('공지나 Slack 채널을 조회하기 전에 권한 없는 읽기·쓰기를 차단한다', async () => {
   vi.mocked(canAdmin).mockResolvedValue(null);
   expect((await GET(new Request(endpoint))).status).toBe(403);
   expect((await POST(request('send'))).status).toBe(403);
-  expect(database).not.toHaveBeenCalled();
+  expect(readWeeklyNoticeWorkspace).not.toHaveBeenCalled();
+  expect(readNoticeForDelivery).not.toHaveBeenCalled();
   expect(listSlackChannels).not.toHaveBeenCalled();
 });
 
-it('saves a draft without sending a Slack message', async () => {
-  vi.mocked(rpc).mockResolvedValue(notice);
+it('Slack 메시지를 보내지 않고 초안을 저장한다', async () => {
+  vi.mocked(saveNoticeDraft).mockResolvedValue(notice);
   expect((await POST(request('save'))).status).toBe(200);
-  expect(rpc).toHaveBeenCalledWith('save_weekly_slack_notice', expect.objectContaining({ target_channel: channel.id }));
+  expect(saveNoticeDraft).toHaveBeenCalledWith('content-admin', expect.objectContaining({ channelId: channel.id }));
   expect(postSlackMessage).not.toHaveBeenCalled();
 });
 
-it('sends only the claimed version to the selected channel and saves the Slack receipt', async () => {
-  vi.mocked(rpc)
+it('선점한 버전만 선택한 채널로 발송하고 Slack 영수증을 저장한다', async () => {
+  vi.mocked(claimNoticeDelivery)
     .mockResolvedValueOnce({ ...notice, revision: 2, state: 'sending' })
-    .mockResolvedValueOnce({ ...notice, revision: 2, state: 'sent', slack_ts: '123.456' })
     .mockRejectedValueOnce(new DatabaseError('40001'));
+  vi.mocked(finishNoticeDelivery).mockResolvedValueOnce({
+    ...notice,
+    revision: 2,
+    state: 'sent',
+    slack_ts: '123.456',
+  });
   expect((await POST(request('send'))).status).toBe(200);
   expect((await POST(request('send'))).status).toBe(409);
   expect(postSlackMessage).toHaveBeenCalledExactlyOnceWith(
@@ -107,47 +116,52 @@ it('sends only the claimed version to the selected channel and saves the Slack r
     'DND 16기 · 1주차 공지\n주간 공지 테스트\n\n팀별 일정 확인 부탁드립니다.',
     { plainText: true },
   );
-  expect(rpc).toHaveBeenCalledWith(
-    'finish_weekly_slack_notice',
-    expect.objectContaining({
-      expected_revision: 2,
-      outcome: 'sent',
-      message_ts: '123.456',
-    }),
-  );
+  expect(finishNoticeDelivery).toHaveBeenCalledWith(expect.objectContaining(target), 'send', 2, {
+    outcome: 'sent',
+    slackId: '123.456',
+  });
 });
 
-it('rejects a channel the bot cannot access', async () => {
+it('봇이 접근할 수 없는 채널은 거부한다', async () => {
   vi.mocked(listSlackChannels).mockResolvedValue([]);
   expect((await POST(request('send'))).status).toBe(422);
-  expect(rpc).not.toHaveBeenCalled();
+  expect(claimNoticeDelivery).not.toHaveBeenCalled();
   expect(postSlackMessage).not.toHaveBeenCalled();
 });
 
-it('records an ambiguous Slack timeout without repeating the send', async () => {
-  vi.mocked(rpc)
-    .mockResolvedValueOnce({ ...notice, revision: 2, state: 'sending' })
-    .mockResolvedValueOnce({ state: 'unknown' });
+it('모호한 Slack 타임아웃 시 재발송하지 않고 상태를 기록한다', async () => {
+  vi.mocked(claimNoticeDelivery).mockResolvedValueOnce({ ...notice, revision: 2, state: 'sending' });
+  vi.mocked(finishNoticeDelivery).mockResolvedValueOnce({ ...notice, state: 'unknown' });
   vi.mocked(postSlackMessage).mockRejectedValueOnce(new SlackBotError('network_error', undefined, true));
-  await expect((await POST(request('send'))).json()).resolves.toEqual({ notice: { state: 'unknown' } });
+  await expect((await POST(request('send'))).json()).resolves.toEqual({ notice: { ...notice, state: 'unknown' } });
   expect(postSlackMessage).toHaveBeenCalledTimes(1);
-  expect(rpc).toHaveBeenLastCalledWith('finish_weekly_slack_notice', expect.objectContaining({ outcome: 'unknown' }));
+  expect(finishNoticeDelivery).toHaveBeenLastCalledWith(expect.objectContaining(target), 'send', 2, {
+    outcome: 'unknown',
+    slackId: null,
+  });
 });
 
-it('reserves the Slack message at the chosen Korean local time and saves the reservation receipt', async () => {
+it('선택한 한국 시각으로 Slack 메시지를 예약하고 예약 영수증을 저장한다', async () => {
   const future = Date.now() + 3_600_000;
   const local = new Date(future + 9 * 3_600_000).toISOString().slice(0, 16);
   const expected = Math.floor(future / 60_000) * 60;
   vi.mocked(scheduleSlackMessage).mockResolvedValue('reservation-1');
-  vi.mocked(rpc)
-    .mockResolvedValueOnce({ ...notice, revision: 2, state: 'scheduling', delivery_ref: deliveryRef })
-    .mockResolvedValueOnce({ ...notice, revision: 2, state: 'scheduled' });
+  vi.mocked(claimNoticeDelivery).mockResolvedValueOnce({
+    ...notice,
+    revision: 2,
+    state: 'scheduling',
+    delivery_ref: deliveryRef,
+  });
+  vi.mocked(finishNoticeDelivery).mockResolvedValueOnce({ ...notice, revision: 2, state: 'scheduled' });
 
   expect((await POST(request('schedule', local))).status).toBe(200);
-  expect(rpc).toHaveBeenNthCalledWith(
+  expect(claimNoticeDelivery).toHaveBeenCalledExactlyOnceWith(
+    expect.objectContaining(target),
+    'content-admin',
+    'schedule',
     1,
-    'claim_tracked_weekly_notice_reservation',
-    expect.objectContaining({ expected_revision: 1 }),
+    channel.id,
+    new Date(expected * 1000).toISOString(),
   );
   expect(scheduleSlackMessage).toHaveBeenCalledExactlyOnceWith(
     channel.id,
@@ -155,45 +169,51 @@ it('reserves the Slack message at the chosen Korean local time and saves the res
     expected,
     deliveryRef,
   );
-  expect(rpc).toHaveBeenLastCalledWith(
-    'finish_weekly_notice_reservation',
-    expect.objectContaining({
-      outcome: 'scheduled',
-      reservation_id: 'reservation-1',
-    }),
-  );
+  expect(finishNoticeDelivery).toHaveBeenLastCalledWith(expect.objectContaining(target), 'schedule', 2, {
+    outcome: 'scheduled',
+    slackId: 'reservation-1',
+  });
   expect(postSlackMessage).not.toHaveBeenCalled();
 });
 
-it('rejects a past reservation before loading Slack', async () => {
+it('Slack을 호출하기 전에 과거 시각 예약을 거부한다', async () => {
   expect((await POST(request('schedule', '2000-01-01T09:00'))).status).toBe(422);
   expect(listSlackChannels).not.toHaveBeenCalled();
   expect(scheduleSlackMessage).not.toHaveBeenCalled();
 });
 
-it('cancels the existing Slack reservation and returns it to a draft', async () => {
-  const saved = { ...notice, state: 'scheduled', scheduled_at: new Date(Date.now() + 3_600_000).toISOString() };
-  mockNotice(saved);
-  vi.mocked(rpc)
-    .mockResolvedValueOnce({ ...saved, revision: 2, state: 'cancelling', slack_scheduled_id: 'reservation-1' })
-    .mockResolvedValueOnce({ ...saved, revision: 2, state: 'draft' });
+it('기존 Slack 예약을 취소하고 초안 상태로 되돌린다', async () => {
+  const saved: WeeklyNotice = {
+    ...notice,
+    state: 'scheduled',
+    scheduled_at: new Date(Date.now() + 3_600_000).toISOString(),
+  };
+  vi.mocked(readNoticeForDelivery).mockResolvedValue({ notice: saved, ordinal: 16, period: undefined });
+  vi.mocked(claimNoticeDelivery).mockResolvedValueOnce({
+    ...saved,
+    revision: 2,
+    state: 'cancelling',
+    slack_scheduled_id: 'reservation-1',
+  });
+  vi.mocked(finishNoticeDelivery).mockResolvedValueOnce({ ...saved, revision: 2, state: 'draft' });
 
   expect((await POST(request('cancel'))).status).toBe(200);
   expect(cancelScheduledSlackMessage).toHaveBeenCalledExactlyOnceWith(channel.id, 'reservation-1');
-  expect(rpc).toHaveBeenLastCalledWith(
-    'finish_weekly_notice_reservation',
-    expect.objectContaining({
-      outcome: 'draft',
-      reservation_id: null,
-    }),
-  );
+  expect(finishNoticeDelivery).toHaveBeenLastCalledWith(expect.objectContaining(target), 'cancel', 2, {
+    outcome: 'draft',
+    slackId: null,
+  });
 });
 
-it('blocks cancellation within five minutes without calling Slack', async () => {
-  mockNotice({ ...notice, state: 'scheduled', scheduled_at: new Date(Date.now() + 120_000).toISOString() });
+it('발송 5분 이내에는 Slack을 호출하지 않고 취소를 차단한다', async () => {
+  vi.mocked(readNoticeForDelivery).mockResolvedValue({
+    notice: { ...notice, state: 'scheduled', scheduled_at: new Date(Date.now() + 120_000).toISOString() },
+    ordinal: 16,
+    period: undefined,
+  });
 
   expect((await POST(request('cancel'))).status).toBe(422);
   expect(listSlackChannels).not.toHaveBeenCalled();
   expect(cancelScheduledSlackMessage).not.toHaveBeenCalled();
-  expect(rpc).not.toHaveBeenCalled();
+  expect(claimNoticeDelivery).not.toHaveBeenCalled();
 });

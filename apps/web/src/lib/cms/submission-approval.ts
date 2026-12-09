@@ -2,17 +2,9 @@ import 'server-only';
 import { contentAssets } from './content';
 import { previewMedia } from './media-assets';
 import type { ApprovalReview, SubmissionApprovalReceipt, SubmissionInspection } from './submission-contract';
-import {
-  describeReview,
-  planSubmissionPublication,
-  type ReviewRow,
-  SubmissionPlanError,
-} from './submission-publication-plan';
-import { DatabaseError, rpc } from './supabase';
-
-async function readReview(actor: string, ids: string[]) {
-  return rpc<ReviewRow[]>('admin_submission_review', { actor, link_ids: ids });
-}
+import { describeReview, planSubmissionPublication, SubmissionPlanError } from './submission-publication-plan';
+import { queueReviewedSubmissionPublication, readAdminSubmissionReview } from './submission-publication-repository';
+import { DatabaseError } from './supabase';
 
 export async function inspectSubmission(actor: string, id: string): Promise<SubmissionInspection> {
   const {
@@ -34,7 +26,7 @@ export async function reviewApproval(actor: string, ids: string[]): Promise<Appr
 }
 
 export async function prepareApproval(actor: string, ids: string[]) {
-  const rows = await readReview(actor, ids);
+  const rows = await readAdminSubmissionReview(actor, ids);
   try {
     return planSubmissionPublication(rows);
   } catch (error) {
@@ -53,13 +45,12 @@ export async function approveSubmissions(
   if (reviewed !== confirmation || (conflicts.length > 0 && !acceptConflicts)) {
     throw new DatabaseError('40001');
   }
-  const jobId = await rpc<string>('queue_reviewed_submission_publication', {
+  const jobId = await queueReviewedSubmissionPublication({
     actor,
-    selected_team: team,
-    link_ids: ids,
+    selectedTeam: team,
+    linkIds: ids,
     fingerprint: confirmation,
-    // The RPC compares the live revision, submitted revision, and edit number under lock.
-    expected_versions: Object.fromEntries(
+    expectedVersions: Object.fromEntries(
       items.map(({ linkId, expectedLive, expectedRevision, expectedEdit }) => [
         linkId,
         [expectedLive, expectedRevision, expectedEdit],
