@@ -121,27 +121,6 @@ create table public."applications" (
   constraint "applications_name_hmac_check" CHECK ((name_hmac ~ '^[a-f0-9]{64}$'::text))
 );
 
-create table public."cms_imported_rows" (
-  "source" text not null,
-  "kind" content_kind not null,
-  "record_id" integer not null,
-  "source_sha256" text not null,
-  "imported_at" timestamp with time zone default now() not null,
-  constraint "cms_imported_rows_pkey" PRIMARY KEY (source, kind, record_id),
-  constraint "cms_imported_rows_record_id_check" CHECK ((record_id >= 0)),
-  constraint "cms_imported_rows_source_sha256_check" CHECK ((source_sha256 ~ '^[a-f0-9]{64}$'::text))
-);
-
-create table public."cms_legacy_media" (
-  "source_object_key" text not null,
-  "source_sha256" text not null,
-  "conversion" text not null,
-  "asset_id" uuid not null,
-  "verified_at" timestamp with time zone default now() not null,
-  constraint "cms_legacy_media_pkey" PRIMARY KEY (source_object_key),
-  constraint "cms_legacy_media_source_sha256_check" CHECK ((source_sha256 ~ '^[a-f0-9]{64}$'::text))
-);
-
 create table public."cms_media_publication_copies" (
   "object_key" text not null,
   "cleanup_after" timestamp with time zone default (now() + '00:15:00'::interval) not null,
@@ -646,12 +625,6 @@ create table public."slack_admissions_deliveries" (
   constraint "slack_admissions_deliveries_state_check" CHECK ((state = ANY (ARRAY['pending'::text, 'sending'::text, 'sent'::text, 'failed'::text, 'unknown'::text, 'cancelled'::text])))
 );
 
-create table public."slack_admissions_incidents" (
-  "cohort_id" bigint not null,
-  "delayed_hour" timestamp with time zone not null,
-  constraint "slack_admissions_incidents_pkey" PRIMARY KEY (cohort_id)
-);
-
 create table public."slack_admissions_settings" (
   "rule" text not null,
   "channel_id" text not null,
@@ -794,7 +767,6 @@ alter table public."admission_events" add constraint "admission_events_cohort_id
 alter table public."application_results" add constraint "application_results_cohort_id_application_id_fkey" FOREIGN KEY (cohort_id, application_id) REFERENCES applications(cohort_id, id);
 alter table public."application_results" add constraint "application_results_cohort_id_event_id_fkey" FOREIGN KEY (cohort_id, event_id) REFERENCES admission_events(cohort_id, id);
 alter table public."applications" add constraint "applications_cohort_id_fkey" FOREIGN KEY (cohort_id) REFERENCES cohorts(id);
-alter table public."cms_legacy_media" add constraint "cms_legacy_media_asset_id_fkey" FOREIGN KEY (asset_id) REFERENCES media_assets(id);
 alter table public."cms_uploads" add constraint "cms_uploads_actor_fkey" FOREIGN KEY (actor) REFERENCES auth.users(id);
 alter table public."cms_uploads" add constraint "cms_uploads_submission_link_id_fkey" FOREIGN KEY (submission_link_id) REFERENCES content_submission_links(id);
 alter table public."cms_uploads" add constraint "cms_uploads_verified_asset_id_fkey" FOREIGN KEY (verified_asset_id) REFERENCES media_assets(id);
@@ -851,7 +823,6 @@ alter table public."review_revisions" add constraint "review_revisions_editor_fk
 alter table public."review_revisions" add constraint "review_revisions_parent_id_fkey" FOREIGN KEY (parent_id) REFERENCES reviews(id);
 alter table public."review_revisions" add constraint "review_revisions_project_id_fkey" FOREIGN KEY (project_id) REFERENCES projects(id);
 alter table public."slack_admissions_deliveries" add constraint "slack_admissions_deliveries_cohort_id_fkey" FOREIGN KEY (cohort_id) REFERENCES cohorts(id);
-alter table public."slack_admissions_incidents" add constraint "slack_admissions_incidents_cohort_id_fkey" FOREIGN KEY (cohort_id) REFERENCES cohorts(id);
 alter table public."slack_admissions_test_limits" add constraint "slack_admissions_test_limits_actor_fkey" FOREIGN KEY (actor) REFERENCES auth.users(id) ON DELETE CASCADE;
 alter table public."standalone_slack_notices" add constraint "standalone_slack_notices_cohort_id_fkey" FOREIGN KEY (cohort_id) REFERENCES cohorts(id);
 alter table public."submission_publication_assets" add constraint "submission_publication_assets_job_id_fkey" FOREIGN KEY (job_id) REFERENCES submission_publication_jobs(id) ON DELETE CASCADE;
@@ -903,8 +874,6 @@ alter table public."admission_events" enable row level security;
 alter table public."admission_rate_limits" enable row level security;
 alter table public."application_results" enable row level security;
 alter table public."applications" enable row level security;
-alter table public."cms_imported_rows" enable row level security;
-alter table public."cms_legacy_media" enable row level security;
 alter table public."cms_media_publication_copies" enable row level security;
 alter table public."cms_uploads" enable row level security;
 alter table public."cohort_week_periods" enable row level security;
@@ -944,7 +913,6 @@ alter table public."review_revisions" enable row level security;
 alter table public."reviews" enable row level security;
 alter table public."skills" enable row level security;
 alter table public."slack_admissions_deliveries" enable row level security;
-alter table public."slack_admissions_incidents" enable row level security;
 alter table public."slack_admissions_settings" enable row level security;
 alter table public."slack_admissions_test_limits" enable row level security;
 alter table public."standalone_slack_notices" enable row level security;
