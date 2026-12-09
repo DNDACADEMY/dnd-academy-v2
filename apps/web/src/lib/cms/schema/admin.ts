@@ -16,7 +16,7 @@ import {
 export const revisionStateEnum = pgEnum('revision_state', ['draft', 'published', 'archived']);
 
 export const cohorts = pgTable('cohorts', {
-  id: bigint('id', { mode: 'number' }).primaryKey(),
+  id: bigint('id', { mode: 'number' }).primaryKey().generatedByDefaultAsIdentity(),
   ordinal: integer('ordinal').notNull().unique(),
 });
 

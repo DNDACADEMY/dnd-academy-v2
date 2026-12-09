@@ -4,12 +4,15 @@ import { createHash } from 'node:crypto';
 import dayjs from 'dayjs';
 import timezone from 'dayjs/plugin/timezone';
 import utc from 'dayjs/plugin/utc';
+import { and, count, desc, eq, gt, sql } from 'drizzle-orm';
 import { z } from 'zod';
 
+import { cmsDb, withDbError } from './db';
+import { requireAdmin } from './db-helpers';
 import { decryptIdentity, encryptIdentity } from './identity';
 import type { OrganizerApplication, OrganizerApplicationDashboard } from './organizer-application-contract';
+import { organizerApplicationSnapshot, organizerApplicationSync } from './schema';
 import { readSheetColumns, sheetSource } from './sheets';
-import { rpc } from './supabase';
 
 dayjs.extend(utc);
 dayjs.extend(timezone);
@@ -70,26 +73,120 @@ async function collect(source: Source) {
   }));
 }
 
-export async function syncOrganizerApplications(source: Source, slot: string) {
-  const save = (observation: Awaited<ReturnType<typeof collect>> | null) =>
-    rpc<boolean>('save_organizer_application_snapshot', { source: source.key, slot, observation });
+async function saveOrganizerApplicationSnapshot(
+  sourceKey: string,
+  slot: string,
+  observation: Awaited<ReturnType<typeof collect>> | null,
+): Promise<boolean> {
+  return withDbError(() =>
+    cmsDb().transaction(async (tx) => {
+      const [{ matches }] = (await tx.execute(sql`
+        select (${slot}::timestamptz is not distinct from date_trunc('hour', statement_timestamp(), 'UTC')) as matches
+      `)) as unknown as [{ matches: boolean }];
+      if (!matches) return false;
 
+      const updated = await tx.execute(sql`
+        insert into public.organizer_application_sync as s (
+          source_key, attempted_slot, successful_slot, synced_at
+        ) values (
+          ${sourceKey},
+          ${slot}::timestamptz,
+          ${observation !== null ? sql`${slot}::timestamptz` : sql`null`},
+          ${observation !== null ? sql`statement_timestamp()` : sql`null`}
+        ) on conflict (source_key) do update set
+          attempted_slot = excluded.attempted_slot,
+          attempted_at = excluded.attempted_at,
+          successful_slot = coalesce(excluded.successful_slot, s.successful_slot),
+          synced_at = coalesce(excluded.synced_at, s.synced_at)
+        where s.attempted_slot <= excluded.attempted_slot
+          and (s.successful_slot is null or s.successful_slot < excluded.attempted_slot)
+        returning source_key
+      `);
+      if (!updated.length) return false;
+      if (observation === null) return true;
+
+      await tx.delete(organizerApplicationSnapshot).where(eq(organizerApplicationSnapshot.sourceKey, sourceKey));
+      if (observation.length) {
+        await tx.insert(organizerApplicationSnapshot).values(
+          observation.map((row) => ({
+            sourceKey,
+            sourceRow: row.row,
+            submittedAt: row.submittedAt,
+            nameCiphertext: row.nameCiphertext,
+            position: row.position,
+          })),
+        );
+      }
+      return true;
+    }),
+  );
+}
+
+export async function syncOrganizerApplications(source: Source, slot: string) {
   try {
-    return (await save(await collect(source))) ? 'saved' : 'idle';
+    return (await saveOrganizerApplicationSnapshot(source.key, slot, await collect(source))) ? 'saved' : 'idle';
   } catch {
-    await save(null);
+    await saveOrganizerApplicationSnapshot(source.key, slot, null);
     return 'unavailable';
   }
 }
 
-type Snapshot = Omit<OrganizerApplicationDashboard, 'configured' | 'rows'> & {
-  rows: (Omit<OrganizerApplication, 'name'> & { nameCiphertext: string | null })[];
-};
-
 export async function readOrganizerApplications(actor: string, page: number): Promise<OrganizerApplicationDashboard> {
   const source = organizerApplicationSource();
   const snapshot = source
-    ? await rpc<Snapshot | null>('read_organizer_application_dashboard', { actor, source: source.key, page })
+    ? await withDbError(() =>
+        cmsDb().transaction(async (tx) => {
+          await requireAdmin(tx, actor, 'admissions');
+          const syncRows = await tx
+            .select({
+              attemptedSlot: organizerApplicationSync.attemptedSlot,
+              attemptedAt: organizerApplicationSync.attemptedAt,
+              successfulSlot: organizerApplicationSync.successfulSlot,
+              syncedAt: organizerApplicationSync.syncedAt,
+              visibleAfter: organizerApplicationSync.visibleAfter,
+            })
+            .from(organizerApplicationSync)
+            .where(eq(organizerApplicationSync.sourceKey, source.key))
+            .limit(1);
+          const sync = syncRows.at(0);
+          if (!sync) return null;
+          const visible = and(
+            eq(organizerApplicationSnapshot.sourceKey, source.key),
+            gt(organizerApplicationSnapshot.submittedAt, sync.visibleAfter),
+          );
+          const [totalRows, positions, rows] = await Promise.all([
+            tx.select({ total: count() }).from(organizerApplicationSnapshot).where(visible),
+            tx.execute(sql`
+              select position, count(*)::int as count
+              from public.organizer_application_snapshot
+              where source_key = ${source.key} and submitted_at > ${sync.visibleAfter}::timestamptz
+              group by position
+              order by count desc, position asc nulls last
+            `),
+            tx
+              .select({
+                row: organizerApplicationSnapshot.sourceRow,
+                submittedAt: organizerApplicationSnapshot.submittedAt,
+                nameCiphertext: organizerApplicationSnapshot.nameCiphertext,
+                position: organizerApplicationSnapshot.position,
+              })
+              .from(organizerApplicationSnapshot)
+              .where(visible)
+              .orderBy(desc(organizerApplicationSnapshot.submittedAt), desc(organizerApplicationSnapshot.sourceRow))
+              .limit(50)
+              .offset((page - 1) * 50),
+          ]);
+          return {
+            attemptedSlot: sync.attemptedSlot,
+            attemptedAt: sync.attemptedAt,
+            successfulSlot: sync.successfulSlot,
+            syncedAt: sync.syncedAt,
+            total: Number(totalRows.at(0)?.total ?? 0),
+            positions: positions as unknown as OrganizerApplicationDashboard['positions'],
+            rows,
+          };
+        }),
+      )
     : null;
   if (!snapshot) {
     return {

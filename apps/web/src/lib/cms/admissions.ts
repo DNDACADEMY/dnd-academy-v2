@@ -1,3 +1,5 @@
+import 'server-only';
+import { and, desc, eq, ne, sql } from 'drizzle-orm';
 import { z } from 'zod';
 
 import {
@@ -7,61 +9,308 @@ import {
   type AdmissionsState,
   type AdmissionsWriteResult,
 } from './admissions-contract';
+import { cmsDb, withDbError } from './db';
+import { recordAudit, requireAdmin } from './db-helpers';
 import { blindIndex, encryptIdentity } from './identity';
-import { database, DatabaseError, rpc } from './supabase';
+import { admissionEvents, applicationResults, applications, cohorts } from './schema';
+import { DatabaseError } from './supabase';
 
 function hashes({ name, email }: { name: string; email: string }) {
   return { nameHash: blindIndex('name', name), emailHash: blindIndex('email', email) };
 }
 
-export function readAdmissions(actor: string, eventId?: number, identity?: { name: string; email: string }) {
+const eventSelection = {
+  id: admissionEvents.id,
+  cohort_id: admissionEvents.cohortId,
+  name: admissionEvents.name,
+  starts_at: admissionEvents.startsAt,
+  ends_at: admissionEvents.endsAt,
+  ready: admissionEvents.ready,
+  is_current: admissionEvents.isCurrent,
+};
+
+export async function readAdmissions(
+  actor: string,
+  eventId?: number,
+  identity?: { name: string; email: string },
+): Promise<AdmissionsState> {
   const indexed = identity && hashes(identity);
-  return rpc<AdmissionsState>('admissions_read', {
-    actor,
-    selected_event: eventId ?? null,
-    name_hash: indexed?.nameHash ?? null,
-    email_hash: indexed?.emailHash ?? null,
-  });
+  return withDbError(() =>
+    cmsDb().transaction(async (tx) => {
+      await requireAdmin(tx, actor, 'admissions');
+      const [cohortRows, eventRows, matchRows] = await Promise.all([
+        tx.select({ id: cohorts.id, ordinal: cohorts.ordinal }).from(cohorts).orderBy(desc(cohorts.ordinal)),
+        tx.select(eventSelection).from(admissionEvents).orderBy(desc(admissionEvents.id)),
+        eventId !== undefined && indexed
+          ? tx
+              .select({
+                id: applications.id,
+                position: applications.position,
+                status: applicationResults.status,
+              })
+              .from(admissionEvents)
+              .innerJoin(applications, eq(applications.cohortId, admissionEvents.cohortId))
+              .leftJoin(
+                applicationResults,
+                and(
+                  eq(applicationResults.eventId, admissionEvents.id),
+                  eq(applicationResults.applicationId, applications.id),
+                ),
+              )
+              .where(
+                and(
+                  eq(admissionEvents.id, eventId),
+                  eq(applications.nameHmac, indexed.nameHash),
+                  eq(applications.emailHmac, indexed.emailHash),
+                ),
+              )
+              .limit(1)
+          : [],
+      ]);
+      return {
+        cohorts: cohortRows,
+        events: eventRows,
+        match: (matchRows.at(0) as AdmissionsState['match']) ?? null,
+      };
+    }),
+  );
 }
 
 export async function readCohortEvents(cohortId: number): Promise<AdmissionsState['events']> {
-  const { data, error } = await database()
-    .from('admission_events')
-    .select('id,cohort_id,name,starts_at,ends_at,ready,is_current')
-    .eq('cohort_id', cohortId)
-    .order('id', { ascending: false });
-  if (error) throw new DatabaseError(error.code);
-  return data;
+  return withDbError(() =>
+    cmsDb()
+      .select(eventSelection)
+      .from(admissionEvents)
+      .where(eq(admissionEvents.cohortId, cohortId))
+      .orderBy(desc(admissionEvents.id)),
+  );
 }
 
-export function readAdmissionsSelection(actor: string, selection: AdmissionsSelection) {
-  return rpc<AdmissionsState['cohorts'] | AdmissionsEventSelection | AdmissionsState['match']>('admissions_selection', {
-    actor,
-    scope: selection.scope,
-    selected_event: selection.scope === 'cohorts' ? null : selection.eventId,
-    selected_applicant: selection.scope === 'result' ? selection.applicantId : null,
-  });
+export async function readAdmissionsSelection(
+  actor: string,
+  selection: AdmissionsSelection,
+): Promise<AdmissionsState['cohorts'] | AdmissionsEventSelection | AdmissionsState['match']> {
+  return withDbError(() =>
+    cmsDb().transaction(async (tx) => {
+      await requireAdmin(tx, actor, 'admissions');
+      if (selection.scope === 'cohorts') {
+        return tx.select({ id: cohorts.id, ordinal: cohorts.ordinal }).from(cohorts).orderBy(desc(cohorts.ordinal));
+      }
+      if (selection.scope === 'event') {
+        const [eventRows, currentRows] = await Promise.all([
+          tx.select(eventSelection).from(admissionEvents).where(eq(admissionEvents.id, selection.eventId)).limit(1),
+          tx
+            .select({ id: admissionEvents.id })
+            .from(admissionEvents)
+            .where(eq(admissionEvents.isCurrent, true))
+            .limit(1),
+        ]);
+        const event = eventRows.at(0);
+        if (!event) throw new DatabaseError('P0002');
+        return { event, currentEventId: currentRows.at(0)?.id ?? null };
+      }
+      const rows = await tx
+        .select({
+          id: applications.id,
+          position: applications.position,
+          status: applicationResults.status,
+        })
+        .from(admissionEvents)
+        .innerJoin(
+          applications,
+          and(eq(applications.id, selection.applicantId), eq(applications.cohortId, admissionEvents.cohortId)),
+        )
+        .leftJoin(
+          applicationResults,
+          and(
+            eq(applicationResults.eventId, admissionEvents.id),
+            eq(applicationResults.applicationId, applications.id),
+          ),
+        )
+        .where(eq(admissionEvents.id, selection.eventId))
+        .limit(1);
+      return (rows.at(0) as AdmissionsState['match']) ?? null;
+    }),
+  );
 }
 
-export async function writeAdmissions(actor: string, request: z.infer<typeof admissionsRequest>) {
-  const { action } = request;
-  if (action === 'search') return readAdmissions(actor, request.eventId, request.identity);
-  let input: Record<string, unknown> = request;
-  if (action === 'applicant') {
-    input = {
-      cohortId: request.cohortId,
-      position: request.position,
-      ...hashes(request),
-      nameCiphertext: encryptIdentity('name', request.name),
-      emailCiphertext: encryptIdentity('email', request.email),
-    };
-  }
-  if (action === 'results') {
+export async function writeAdmissions(
+  actor: string,
+  request: z.infer<typeof admissionsRequest>,
+): Promise<AdmissionsState | AdmissionsWriteResult> {
+  if (request.action === 'search') return readAdmissions(actor, request.eventId, request.identity);
+
+  if (request.action === 'results') {
     const rows = request.rows.map((row) => ({ ...hashes(row), status: row.status }));
     if (new Set(rows.map((row) => row.nameHash + row.emailHash)).size !== rows.length) {
       return { outcome: 'conflict' };
     }
-    input = { eventId: request.eventId, rows };
+    return withDbError(() =>
+      cmsDb().transaction(async (tx) => {
+        await requireAdmin(tx, actor, 'admissions');
+        const eventRows = await tx
+          .select({ id: admissionEvents.id, cohortId: admissionEvents.cohortId })
+          .from(admissionEvents)
+          .where(eq(admissionEvents.id, request.eventId))
+          .for('update')
+          .limit(1);
+        const event = eventRows.at(0);
+        if (!event) throw new DatabaseError('P0002');
+
+        let changed = 0;
+        for (const item of rows) {
+          const applicantRows = await tx
+            .select({ id: applications.id })
+            .from(applications)
+            .where(
+              and(
+                eq(applications.cohortId, event.cohortId),
+                eq(applications.nameHmac, item.nameHash),
+                eq(applications.emailHmac, item.emailHash),
+              ),
+            )
+            .limit(1);
+          const applicant = applicantRows.at(0);
+          if (!applicant) throw new DatabaseError('P0002');
+          const upserted = await tx
+            .insert(applicationResults)
+            .values({
+              eventId: event.id,
+              applicationId: applicant.id,
+              cohortId: event.cohortId,
+              status: item.status,
+            })
+            .onConflictDoUpdate({
+              target: [applicationResults.eventId, applicationResults.applicationId],
+              set: { status: item.status },
+              setWhere: sql`${applicationResults.status} is distinct from ${item.status}::public.application_status`,
+            })
+            .returning({ applicationId: applicationResults.applicationId });
+          if (upserted.length) {
+            await recordAudit(tx, actor, 'result', `${event.id}/${applicant.id}`);
+            changed += 1;
+          }
+        }
+        return { outcome: 'saved', changed };
+      }),
+    );
   }
-  return rpc<AdmissionsWriteResult>('admissions_write', { actor, operation: action, input });
+
+  return withDbError(() =>
+    cmsDb().transaction(async (tx) => {
+      await requireAdmin(tx, actor, 'admissions');
+      if (request.action === 'cohort') {
+        const inserted = await tx
+          .insert(cohorts)
+          .values({ ordinal: request.ordinal })
+          .onConflictDoNothing({ target: cohorts.ordinal })
+          .returning({ id: cohorts.id });
+        const targetId = inserted.at(0)?.id;
+        if (targetId === undefined) return { outcome: 'duplicate' };
+        await recordAudit(tx, actor, 'cohort', String(targetId));
+        return { outcome: 'saved', id: targetId };
+      }
+
+      if (request.action === 'applicant') {
+        const cohortRows = await tx
+          .select({ id: cohorts.id })
+          .from(cohorts)
+          .where(eq(cohorts.id, request.cohortId))
+          .for('update')
+          .limit(1);
+        const cohort = cohortRows.at(0);
+        if (!cohort) throw new DatabaseError('P0002');
+        const { nameHash, emailHash } = hashes(request);
+        const inserted = await tx
+          .insert(applications)
+          .values({
+            cohortId: cohort.id,
+            position: request.position,
+            nameCiphertext: encryptIdentity('name', request.name),
+            emailCiphertext: encryptIdentity('email', request.email),
+            nameHmac: nameHash,
+            emailHmac: emailHash,
+          })
+          .onConflictDoNothing()
+          .returning({ id: applications.id });
+        const targetId = inserted.at(0)?.id;
+        if (targetId === undefined) {
+          const existing = await tx
+            .select({ position: applications.position })
+            .from(applications)
+            .where(
+              and(
+                eq(applications.cohortId, cohort.id),
+                eq(applications.nameHmac, nameHash),
+                eq(applications.emailHmac, emailHash),
+              ),
+            )
+            .limit(1);
+          return { outcome: existing.at(0)?.position === request.position ? 'duplicate' : 'conflict' };
+        }
+        await recordAudit(tx, actor, 'applicant', String(targetId));
+        return { outcome: 'saved', id: targetId };
+      }
+
+      if (request.action === 'event') {
+        await tx.execute(sql`select pg_advisory_xact_lock(160026)`);
+        const cohortRows = await tx
+          .select({ id: cohorts.id, ordinal: cohorts.ordinal })
+          .from(cohorts)
+          .where(eq(cohorts.id, request.cohortId))
+          .limit(1);
+        const cohort = cohortRows.at(0);
+        if (!cohort) throw new DatabaseError('P0002');
+        const existingEvent = await tx
+          .select({ cohortId: admissionEvents.cohortId })
+          .from(admissionEvents)
+          .where(eq(admissionEvents.id, request.id))
+          .for('update')
+          .limit(1);
+        if (existingEvent.length && existingEvent[0].cohortId !== cohort.id) throw new DatabaseError('23514');
+        if (cohort.ordinal === 16 && Date.parse(request.startsAt) !== Date.parse('2026-12-19T00:00:00+09:00')) {
+          throw new DatabaseError('23514');
+        }
+        if (request.current) {
+          await tx
+            .update(admissionEvents)
+            .set({ isCurrent: false })
+            .where(and(eq(admissionEvents.isCurrent, true), ne(admissionEvents.id, request.id)));
+        }
+        await tx
+          .insert(admissionEvents)
+          .values({
+            id: request.id,
+            cohortId: cohort.id,
+            name: request.name,
+            startsAt: request.startsAt,
+            endsAt: request.endsAt,
+            ready: false,
+            isCurrent: request.current,
+          })
+          .onConflictDoUpdate({
+            target: admissionEvents.id,
+            set: {
+              name: request.name,
+              startsAt: request.startsAt,
+              endsAt: request.endsAt,
+              ready: false,
+              isCurrent: request.current,
+            },
+          });
+        await recordAudit(tx, actor, 'event', String(request.id));
+        return { outcome: 'saved', id: request.id };
+      }
+
+      const updated = await tx
+        .update(admissionEvents)
+        .set({ ready: request.action === 'ready' })
+        .where(eq(admissionEvents.id, request.eventId))
+        .returning({ id: admissionEvents.id });
+      const targetId = updated.at(0)?.id;
+      if (targetId === undefined) throw new DatabaseError('P0002');
+      await recordAudit(tx, actor, request.action, String(targetId));
+      return { outcome: 'saved', id: targetId };
+    }),
+  );
 }

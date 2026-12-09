@@ -1,6 +1,11 @@
 import 'server-only';
+import { desc, eq, sql } from 'drizzle-orm';
+
 import type { ApplicationCountHistoryRow, ApplicationCounts, CountResult } from './application-count-contract';
-import { rpc } from './supabase';
+import type { collectApplicationCounts } from './application-counts';
+import { cmsDb, withDbError } from './db';
+import { requireAdmin } from './db-helpers';
+import { admissionApplicationCountSnapshots, cohorts } from './schema';
 
 type Snapshot = {
   hourAt: string;
@@ -9,8 +14,133 @@ type Snapshot = {
   developer: (NonNullable<ApplicationCounts['development']> & { readAt: string }) | null;
 };
 
+type SnapshotInput = NonNullable<Awaited<ReturnType<typeof collectApplicationCounts>>>;
+
+function buildPositions(row: {
+  backendCount: number | null;
+  frontendCount: number | null;
+  androidCount: number | null;
+  iosCount: number | null;
+  reactNativeCount: number | null;
+  flutterCount: number | null;
+}) {
+  const positions: Record<string, number> = {};
+  if (row.backendCount !== null) positions.backend = row.backendCount;
+  if (row.frontendCount !== null) positions.frontend = row.frontendCount;
+  if (row.androidCount !== null) positions.android = row.androidCount;
+  if (row.iosCount !== null) positions.ios = row.iosCount;
+  if (row.reactNativeCount !== null) positions.reactNative = row.reactNativeCount;
+  if (row.flutterCount !== null) positions.flutter = row.flutterCount;
+  return positions;
+}
+
+export async function readApplicationCountSnapshotTarget(
+  selectedHour: string,
+): Promise<{ cohortId: number; ordinal: number; version: number } | null> {
+  const rows = (await withDbError(() =>
+    cmsDb().execute(sql`
+      select c.id::int as "cohortId", c.ordinal::int as ordinal, r.version::int as version
+      from public.recruitment_controls r
+      join public.cohorts c on c.id = r.cohort_id
+      where r.singleton
+        and ${selectedHour}::timestamptz = date_trunc('hour', statement_timestamp(), 'UTC')
+        and ${selectedHour}::timestamptz between r.starts_at and r.ends_at
+        and not exists (
+          select 1 from public.admission_application_count_snapshots s
+          where s.cohort_id = c.id and s.hour_at = ${selectedHour}::timestamptz
+        )
+      limit 1
+    `),
+  )) as unknown as { cohortId: number; ordinal: number; version: number }[];
+  return rows.at(0) ?? null;
+}
+
+export async function saveApplicationCountSnapshot(input: {
+  selectedHour: string;
+  selectedCohort: number;
+  expectedVersion: number;
+  snapshot: SnapshotInput;
+}): Promise<boolean> {
+  return withDbError(() =>
+    cmsDb().transaction(async (tx) => {
+      const valid = await tx.execute(sql`
+        select 1 from public.recruitment_controls r
+        where r.singleton and r.cohort_id = ${input.selectedCohort} and r.version = ${input.expectedVersion}
+          and ${input.selectedHour}::timestamptz between r.starts_at and r.ends_at
+          and ${input.selectedHour}::timestamptz = date_trunc('hour', statement_timestamp(), 'UTC')
+        for share
+      `);
+      if (!valid.length) return false;
+
+      const inserted = await tx
+        .insert(admissionApplicationCountSnapshots)
+        .values({
+          cohortId: input.selectedCohort,
+          hourAt: input.selectedHour,
+          designerCount: input.snapshot.designer?.count ?? null,
+          designerReadAt: input.snapshot.designer?.readAt ?? null,
+          developerReadAt: input.snapshot.developer?.readAt ?? null,
+          backendCount: input.snapshot.developer?.positions.backend ?? null,
+          frontendCount: input.snapshot.developer?.positions.frontend ?? null,
+          androidCount: input.snapshot.developer?.positions.android ?? null,
+          iosCount: input.snapshot.developer?.positions.ios ?? null,
+          reactNativeCount: input.snapshot.developer?.positions.reactNative ?? null,
+          flutterCount: input.snapshot.developer?.positions.flutter ?? null,
+          unclassifiedCount: input.snapshot.developer?.unclassified ?? null,
+        })
+        .onConflictDoNothing({
+          target: [admissionApplicationCountSnapshots.cohortId, admissionApplicationCountSnapshots.hourAt],
+        })
+        .returning({ hourAt: admissionApplicationCountSnapshots.hourAt });
+      return inserted.length > 0;
+    }),
+  );
+}
+
 export async function readApplicationCounts(actor: string, ordinal: number): Promise<ApplicationCounts> {
-  const snapshot = await rpc<Snapshot | null>('read_application_count_snapshot', { actor, ordinal });
+  const snapshot = await withDbError(() =>
+    cmsDb().transaction(async (tx): Promise<Snapshot | null> => {
+      await requireAdmin(tx, actor, 'admissions');
+      const rows = await tx
+        .select({
+          hourAt: admissionApplicationCountSnapshots.hourAt,
+          origin: admissionApplicationCountSnapshots.origin,
+          designerCount: admissionApplicationCountSnapshots.designerCount,
+          designerReadAt: admissionApplicationCountSnapshots.designerReadAt,
+          developerReadAt: admissionApplicationCountSnapshots.developerReadAt,
+          backendCount: admissionApplicationCountSnapshots.backendCount,
+          frontendCount: admissionApplicationCountSnapshots.frontendCount,
+          androidCount: admissionApplicationCountSnapshots.androidCount,
+          iosCount: admissionApplicationCountSnapshots.iosCount,
+          reactNativeCount: admissionApplicationCountSnapshots.reactNativeCount,
+          flutterCount: admissionApplicationCountSnapshots.flutterCount,
+          unclassifiedCount: admissionApplicationCountSnapshots.unclassifiedCount,
+        })
+        .from(cohorts)
+        .innerJoin(admissionApplicationCountSnapshots, eq(admissionApplicationCountSnapshots.cohortId, cohorts.id))
+        .where(eq(cohorts.ordinal, ordinal))
+        .orderBy(desc(admissionApplicationCountSnapshots.hourAt))
+        .limit(1);
+      const row = rows.at(0);
+      if (!row) return null;
+      return {
+        hourAt: row.hourAt,
+        origin: row.origin as Snapshot['origin'],
+        designer:
+          row.designerReadAt !== null && row.designerCount !== null
+            ? { count: row.designerCount, readAt: row.designerReadAt }
+            : null,
+        developer:
+          row.developerReadAt !== null && row.unclassifiedCount !== null
+            ? {
+                readAt: row.developerReadAt,
+                unclassified: row.unclassifiedCount,
+                positions: buildPositions(row),
+              }
+            : null,
+      };
+    }),
+  );
   if (!snapshot) {
     return { hourAt: null, tracks: { designer: 'unconfigured', backend: 'unconfigured', frontend: 'unconfigured' } };
   }
@@ -35,14 +165,78 @@ export async function readApplicationCounts(actor: string, ordinal: number): Pro
   };
 }
 
-export function readApplicationCountHistory(actor: string, ordinal: number, day: string) {
-  return rpc<ApplicationCountHistoryRow[]>('read_application_count_history', { actor, ordinal, selected_day: day });
+export async function readApplicationCountHistory(
+  actor: string,
+  ordinal: number,
+  day: string,
+): Promise<ApplicationCountHistoryRow[]> {
+  return withDbError(() =>
+    cmsDb().transaction(async (tx) => {
+      await requireAdmin(tx, actor, 'admissions');
+      const rows = (await tx.execute(sql`
+        select
+          s.hour_at as "hourAt",
+          s.origin,
+          s.designer_count as designer,
+          jsonb_strip_nulls(jsonb_build_object(
+            'backend', s.backend_count,
+            'frontend', s.frontend_count,
+            'android', s.android_count,
+            'ios', s.ios_count,
+            'reactNative', s.react_native_count,
+            'flutter', s.flutter_count
+          )) as positions,
+          s.unclassified_count as unclassified
+        from public.cohorts c
+        join public.admission_application_count_snapshots s on s.cohort_id = c.id
+        where c.ordinal = ${ordinal}
+          and s.hour_at >= (${day}::date::timestamp at time zone 'Asia/Seoul')
+          and s.hour_at < ((${day}::date + 1)::timestamp at time zone 'Asia/Seoul')
+        order by s.hour_at desc
+      `)) as unknown as ApplicationCountHistoryRow[];
+      return rows;
+    }),
+  );
 }
 
-export function readApplicationCountDailyHistory(actor: string, ordinal: number, through: string) {
-  return rpc<ApplicationCountHistoryRow[]>('read_application_count_daily_history', {
-    actor,
-    ordinal,
-    through_day: through,
-  });
+export async function readApplicationCountDailyHistory(
+  actor: string,
+  ordinal: number,
+  through: string,
+): Promise<ApplicationCountHistoryRow[]> {
+  return withDbError(() =>
+    cmsDb().transaction(async (tx) => {
+      await requireAdmin(tx, actor, 'admissions');
+      const rows = (await tx.execute(sql`
+        select
+          s.hour_at as "hourAt",
+          s.origin,
+          s.designer_count as designer,
+          jsonb_strip_nulls(jsonb_build_object(
+            'backend', s.backend_count,
+            'frontend', s.frontend_count,
+            'android', s.android_count,
+            'ios', s.ios_count,
+            'reactNative', s.react_native_count,
+            'flutter', s.flutter_count
+          )) as positions,
+          s.unclassified_count as unclassified
+        from (
+          select distinct on (local_day)
+            snapshots.hour_at, snapshots.origin, snapshots.designer_count,
+            snapshots.backend_count, snapshots.frontend_count, snapshots.android_count, snapshots.ios_count,
+            snapshots.react_native_count, snapshots.flutter_count, snapshots.unclassified_count,
+            (snapshots.hour_at at time zone 'Asia/Seoul')::date as local_day
+          from public.cohorts c
+          join public.admission_application_count_snapshots snapshots on snapshots.cohort_id = c.id
+          where c.ordinal = ${ordinal}
+            and snapshots.hour_at >= ((${through}::date - 30)::timestamp at time zone 'Asia/Seoul')
+            and snapshots.hour_at < ((${through}::date + 1)::timestamp at time zone 'Asia/Seoul')
+          order by local_day, snapshots.hour_at desc
+        ) s
+        order by s.hour_at desc
+      `)) as unknown as ApplicationCountHistoryRow[];
+      return rows;
+    }),
+  );
 }

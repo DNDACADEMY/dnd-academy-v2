@@ -1,5 +1,6 @@
 import { afterEach, expect, it, vi } from 'vitest';
 
+import { cmsDb } from './db';
 import { decryptIdentity } from './identity';
 import {
   organizerApplicationSource,
@@ -7,13 +8,16 @@ import {
   syncOrganizerApplications,
 } from './organizer-applications';
 import { readSheetColumns } from './sheets';
-import { rpc } from './supabase';
 
+vi.mock('server-only', () => ({}));
+vi.mock('./db', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('./db')>()),
+  cmsDb: vi.fn<typeof cmsDb>(),
+}));
 vi.mock('./sheets', async (importOriginal) => ({
   ...(await importOriginal<typeof import('./sheets')>()),
   readSheetColumns: vi.fn<typeof readSheetColumns>(),
 }));
-vi.mock('./supabase', () => ({ rpc: vi.fn<typeof rpc>() }));
 
 afterEach(() => {
   vi.resetAllMocks();
@@ -56,21 +60,34 @@ it('persists only the selected cells and encrypts the name; fetch errors never s
   vi.stubEnv('DND_APP_ENCRYPTION_KEY', Buffer.alloc(32, 1).toString('base64'));
   const source = organizerApplicationSource()!;
   vi.mocked(readSheetColumns).mockResolvedValueOnce([[[serial]], [['가상 지원자']], [['디자인']]]);
-  vi.mocked(rpc).mockResolvedValue(true);
+
+  const insertedBatches: unknown[][] = [];
+  const del = vi.fn<() => { where: () => Promise<void> }>(() => ({ where: async () => undefined }));
+  const insert = vi.fn<() => { values: (rows: unknown[]) => Promise<void> }>(() => ({
+    values: async (rows: unknown[]) => {
+      insertedBatches.push(rows);
+    },
+  }));
+  const mockTx = () => {
+    const execute = vi
+      .fn<() => Promise<unknown[]>>()
+      .mockResolvedValueOnce([{ matches: true }])
+      .mockResolvedValueOnce([{ source_key: source.key }]);
+    return { execute, delete: del, insert };
+  };
+  vi.mocked(cmsDb).mockReturnValue({
+    transaction: async (cb: (tx: ReturnType<typeof mockTx>) => Promise<boolean>) => cb(mockTx()),
+  } as unknown as ReturnType<typeof cmsDb>);
 
   await expect(syncOrganizerApplications(source, hourAt)).resolves.toBe('saved');
   expect(readSheetColumns).toHaveBeenCalledExactlyOnceWith(source, ['접수', '이름', '분야']);
-  const request = vi.mocked(rpc).mock.calls[0]?.[1];
-  const [row] = request!.observation as [{ nameCiphertext: string; position: string }];
-  expect(JSON.stringify(request)).not.toContain('가상 지원자');
+  const [row] = insertedBatches[0] as [{ nameCiphertext: string; position: string }];
+  expect(JSON.stringify(insertedBatches[0])).not.toContain('가상 지원자');
   expect(decryptIdentity('organizer-applicant-name', row.nameCiphertext)).toBe('가상 지원자');
   expect(row.position).toBe('디자인');
 
   vi.mocked(readSheetColumns).mockRejectedValueOnce(new Error('Read error'));
   await expect(syncOrganizerApplications(source, hourAt)).resolves.toBe('unavailable');
-  expect(rpc).toHaveBeenLastCalledWith('save_organizer_application_snapshot', {
-    source: source.key,
-    slot: hourAt,
-    observation: null,
-  });
+  expect(del).toHaveBeenCalledTimes(1);
+  expect(insert).toHaveBeenCalledTimes(1);
 });
