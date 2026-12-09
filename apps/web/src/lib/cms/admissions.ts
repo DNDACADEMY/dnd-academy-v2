@@ -4,6 +4,7 @@ import { z } from 'zod';
 
 import {
   admissionsRequest,
+  type AdmissionsApplicantList,
   type AdmissionsEventSelection,
   type AdmissionsSelection,
   type AdmissionsState,
@@ -11,7 +12,7 @@ import {
 } from './admissions-contract';
 import { cmsDb, withDbError } from './db';
 import { recordAudit, requireAdmin } from './db-helpers';
-import { blindIndex, encryptIdentity } from './identity';
+import { blindIndex, decryptIdentity, encryptIdentity } from './identity';
 import { admissionEvents, applicationResults, applications, cohorts } from './schema';
 import { DatabaseError } from './supabase';
 
@@ -88,49 +89,70 @@ export async function readCohortEvents(cohortId: number): Promise<AdmissionsStat
 export async function readAdmissionsSelection(
   actor: string,
   selection: AdmissionsSelection,
-): Promise<AdmissionsState['cohorts'] | AdmissionsEventSelection | AdmissionsState['match']> {
-  return withDbError(() =>
-    cmsDb().transaction(async (tx) => {
-      await requireAdmin(tx, actor, 'admissions');
-      if (selection.scope === 'cohorts') {
-        return tx.select({ id: cohorts.id, ordinal: cohorts.ordinal }).from(cohorts).orderBy(desc(cohorts.ordinal));
-      }
-      if (selection.scope === 'event') {
-        const [eventRows, currentRows] = await Promise.all([
-          tx.select(eventSelection).from(admissionEvents).where(eq(admissionEvents.id, selection.eventId)).limit(1),
-          tx
-            .select({ id: admissionEvents.id })
-            .from(admissionEvents)
-            .where(eq(admissionEvents.isCurrent, true))
-            .limit(1),
-        ]);
-        const event = eventRows.at(0);
-        if (!event) throw new DatabaseError('P0002');
-        return { event, currentEventId: currentRows.at(0)?.id ?? null };
-      }
-      const rows = await tx
+): Promise<AdmissionsState['cohorts'] | AdmissionsEventSelection | AdmissionsState['match'] | AdmissionsApplicantList> {
+  return withDbError(async () => {
+    const db = cmsDb();
+    await requireAdmin(db, actor, 'admissions');
+    if (selection.scope === 'cohorts') {
+      return db.select({ id: cohorts.id, ordinal: cohorts.ordinal }).from(cohorts).orderBy(desc(cohorts.ordinal));
+    }
+    if (selection.scope === 'event') {
+      const [eventRows, currentRows] = await Promise.all([
+        db.select(eventSelection).from(admissionEvents).where(eq(admissionEvents.id, selection.eventId)).limit(1),
+        db.select({ id: admissionEvents.id }).from(admissionEvents).where(eq(admissionEvents.isCurrent, true)).limit(1),
+      ]);
+      const event = eventRows.at(0);
+      if (!event) throw new DatabaseError('P0002');
+      return { event, currentEventId: currentRows.at(0)?.id ?? null };
+    }
+    if (selection.scope === 'applicants') {
+      const cohortRows = await db
+        .select({ id: cohorts.id })
+        .from(cohorts)
+        .where(eq(cohorts.id, selection.cohortId))
+        .limit(1);
+      if (!cohortRows.length) throw new DatabaseError('P0002');
+      const applicantRows = await db
         .select({
           id: applications.id,
           position: applications.position,
-          status: applicationResults.status,
+          nameCiphertext: applications.nameCiphertext,
+          emailCiphertext: applications.emailCiphertext,
         })
-        .from(admissionEvents)
-        .innerJoin(
-          applications,
-          and(eq(applications.id, selection.applicantId), eq(applications.cohortId, admissionEvents.cohortId)),
-        )
-        .leftJoin(
-          applicationResults,
-          and(
-            eq(applicationResults.eventId, admissionEvents.id),
-            eq(applicationResults.applicationId, applications.id),
-          ),
-        )
-        .where(eq(admissionEvents.id, selection.eventId))
-        .limit(1);
-      return (rows.at(0) as AdmissionsState['match']) ?? null;
-    }),
-  );
+        .from(applications)
+        .where(eq(applications.cohortId, selection.cohortId))
+        .orderBy(desc(applications.id));
+      const counts: AdmissionsApplicantList['counts'] = {};
+      const rows = applicantRows.map((row) => {
+        counts[row.position] = (counts[row.position] ?? 0) + 1;
+        return {
+          id: row.id,
+          name: decryptIdentity('name', row.nameCiphertext),
+          email: decryptIdentity('email', row.emailCiphertext),
+          position: row.position,
+        };
+      });
+      return { total: rows.length, counts, rows };
+    }
+    const rows = await db
+      .select({
+        id: applications.id,
+        position: applications.position,
+        status: applicationResults.status,
+      })
+      .from(admissionEvents)
+      .innerJoin(
+        applications,
+        and(eq(applications.id, selection.applicantId), eq(applications.cohortId, admissionEvents.cohortId)),
+      )
+      .leftJoin(
+        applicationResults,
+        and(eq(applicationResults.eventId, admissionEvents.id), eq(applicationResults.applicationId, applications.id)),
+      )
+      .where(eq(admissionEvents.id, selection.eventId))
+      .limit(1);
+    return (rows.at(0) as AdmissionsState['match']) ?? null;
+  });
 }
 
 export async function writeAdmissions(

@@ -16,6 +16,7 @@ export async function GET(request: Request) {
       scope: parameters.get('scope'),
       eventId: Number(parameters.get('eventId')),
       applicantId: Number(parameters.get('applicantId')),
+      cohortId: Number(parameters.get('cohortId')),
     });
     if (!selection.success) return Response.json({ message: '조회 대상을 확인해 주세요.' }, { status: 422, headers });
     return Response.json(await readAdmissionsSelection(actor, selection.data), { headers });
