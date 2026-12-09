@@ -269,12 +269,11 @@ export async function readEditableContentInTx(
 }
 
 export async function readEditableContent(actor: string, kind: ContentKind, id?: number): Promise<ContentRecord[]> {
-  return withDbError(() =>
-    cmsDb().transaction(async (tx) => {
-      await requireAdmin(tx, actor, 'content');
-      return readEditableContentInTx(tx, kind, id);
-    }),
-  );
+  return withDbError(async () => {
+    const db = cmsDb();
+    await requireAdmin(db, actor, 'content');
+    return readEditableContentInTx(db, kind, id);
+  });
 }
 
 async function readWorkspaceSummaries(tx: CmsExecutor, kind: ContentKind): Promise<ContentSummary[]> {
@@ -364,19 +363,18 @@ export async function readContentWorkspace(
   kind: ContentKind,
   selectedId: number | null,
 ): Promise<{ rows: ContentSummary[]; initial: ContentRecord | null }> {
-  return withDbError(() =>
-    cmsDb().transaction(async (tx) => {
-      await requireAdmin(tx, actor, 'content');
-      const [rows, initialRows] = await Promise.all([
-        readWorkspaceSummaries(tx, kind),
-        selectedId !== null ? readEditableContentInTx(tx, kind, selectedId) : Promise.resolve([]),
-      ]);
-      return {
-        rows,
-        initial: initialRows[0] ?? null,
-      };
-    }),
-  );
+  return withDbError(async () => {
+    const db = cmsDb();
+    await requireAdmin(db, actor, 'content');
+    const [rows, initialRows] = await Promise.all([
+      readWorkspaceSummaries(db, kind),
+      selectedId !== null ? readEditableContentInTx(db, kind, selectedId) : Promise.resolve([]),
+    ]);
+    return {
+      rows,
+      initial: initialRows[0] ?? null,
+    };
+  });
 }
 
 async function createAndLockParent(tx: CmsExecutor, kind: ContentKind, selectedId: number | null): Promise<number> {
