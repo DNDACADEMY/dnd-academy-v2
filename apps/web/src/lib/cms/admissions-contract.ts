@@ -11,10 +11,12 @@ export const identity = z.object({
   email: z.email().max(254),
 });
 export const resultRow = identity.extend({ status: z.enum(statuses) });
+export const applicantRow = identity.extend({ position: z.enum(positions) });
 
 export const admissionsRequest = z.discriminatedUnion('action', [
   z.object({ action: z.literal('cohort'), ordinal: key.max(10000) }),
   identity.extend({ action: z.literal('applicant'), cohortId: key, position: z.enum(positions) }),
+  z.object({ action: z.literal('applicants'), cohortId: key, rows: z.array(applicantRow).min(1).max(1000) }),
   z.object({
     action: z.literal('event'),
     id: key,
