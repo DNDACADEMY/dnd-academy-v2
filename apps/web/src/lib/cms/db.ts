@@ -17,7 +17,7 @@ export function cmsDb(): CmsDatabase {
   if (cached?.url === url) return cached.db;
 
   // Transaction Pooler (Supabase port 6543) requires disabling prepared statements.
-  const client = postgres(url, { prepare: false, max: 3, idle_timeout: 20 });
+  const client = postgres(url, { prepare: false, max: 10, idle_timeout: 20, connect_timeout: 10 });
   const db = drizzle(client, { schema });
   cached = { url, db };
   return db;
