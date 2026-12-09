@@ -3,8 +3,11 @@ import { drizzle, type PostgresJsDatabase } from 'drizzle-orm/postgres-js';
 import postgres from 'postgres';
 
 import * as schema from './schema';
+import { DatabaseError } from './supabase';
 
 export type CmsDatabase = PostgresJsDatabase<typeof schema>;
+export type CmsTransaction = Parameters<Parameters<CmsDatabase['transaction']>[0]>[0];
+export type CmsExecutor = CmsDatabase | CmsTransaction;
 
 let cached: { url: string; db: CmsDatabase } | undefined;
 
@@ -18,4 +21,24 @@ export function cmsDb(): CmsDatabase {
   const db = drizzle(client, { schema });
   cached = { url, db };
   return db;
+}
+
+export function pgErrorCode(error: unknown): string | undefined {
+  if (!error || typeof error !== 'object') return undefined;
+  if ('code' in error && typeof error.code === 'string') return error.code;
+  if ('cause' in error) return pgErrorCode(error.cause);
+  return undefined;
+}
+
+export function toDatabaseError(error: unknown): DatabaseError {
+  if (error instanceof DatabaseError) return error;
+  return new DatabaseError(pgErrorCode(error) ?? 'DATABASE_ERROR');
+}
+
+export async function withDbError<T>(operation: () => Promise<T>): Promise<T> {
+  try {
+    return await operation();
+  } catch (error) {
+    throw toDatabaseError(error);
+  }
 }

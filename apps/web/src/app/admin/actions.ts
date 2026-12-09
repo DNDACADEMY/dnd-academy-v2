@@ -4,7 +4,8 @@ import { headers } from 'next/headers';
 import { redirect } from 'next/navigation';
 
 import { reserveAdminLogin } from '@/lib/cms/admin-login-limit';
-import { auth, rpc } from '@/lib/cms/supabase';
+import { readAdminPermissions } from '@/lib/cms/db-helpers';
+import { auth } from '@/lib/cms/supabase';
 
 import { adminReturnHref } from './admin-route';
 
@@ -40,7 +41,7 @@ async function authenticateAdmin(email: string, password: string) {
 
   let allowed = false;
   try {
-    const permissions = await rpc<string[]>('cms_permissions', { actor: data.user.id });
+    const permissions = await readAdminPermissions(data.user.id);
     allowed = permissions.length > 0;
     return allowed ? 'success' : 'failed';
   } finally {

@@ -1,10 +1,15 @@
 import { afterEach, expect, it, vi } from 'vitest';
 
+import { cmsDb } from './db';
 import { previewMedia, publicMedia } from './media-assets';
 import { s3SignedRead } from './s3-media';
 import { database } from './supabase';
 
 vi.mock('server-only', () => ({}));
+vi.mock('./db', async (original) => ({
+  ...(await original<typeof import('./db')>()),
+  cmsDb: vi.fn<typeof cmsDb>(),
+}));
 vi.mock('./s3-media', () => ({
   isS3Media: (key: string) => key.startsWith('s3/'),
   s3PublicMedia: (key: string) => 'https://cdn.example.test/' + key.slice(3),
@@ -53,12 +58,12 @@ it('signs ready private assets in their own storage provider and omits unavailab
     { id: 'two', object_key: 'cached', bucket: 'cms-drafts', ready: true },
     { id: 'three', object_key: 'missing', bucket: 'cms-drafts', ready: true },
     { id: 'four', object_key: 'not-ready', bucket: 'cms-drafts', ready: false },
-  ].map((row) => ({ ...row, mime: 'image/webp', display_name: null, bytes: 8 }));
-  const filter = vi
-    .fn<(column: string, ids: string[]) => Promise<{ data: typeof rows; error: null }>>()
-    .mockResolvedValue({ data: rows, error: null });
+  ].map((row) => ({ ...row, mime: 'image/webp', display_name: null, bytes: 8, sha256: '0'.repeat(64) }));
+  const where = vi.fn<() => Promise<typeof rows>>().mockResolvedValue(rows);
+  vi.mocked(cmsDb).mockReturnValue({
+    select: () => ({ from: () => ({ where }) }),
+  } as unknown as ReturnType<typeof cmsDb>);
   vi.mocked(database).mockReturnValue({
-    from: () => ({ select: () => ({ in: filter }) }),
     storage: { from: () => ({ createSignedUrls: signedUrls }) },
   } as unknown as ReturnType<typeof database>);
 
@@ -66,7 +71,7 @@ it('signs ready private assets in their own storage provider and omits unavailab
     { id: 'one', mime: 'image/webp', name: null, bytes: 8, url: 'https://signed.example.test/s3-test' },
     { id: 'two', mime: 'image/webp', name: null, bytes: 8, url: 'https://signed.example.test/supabase' },
   ]);
-  expect(filter).toHaveBeenCalledExactlyOnceWith('id', ['one', 'two', 'three', 'four']);
+  expect(where).toHaveBeenCalledTimes(1);
   expect(s3SignedRead).toHaveBeenCalledExactlyOnceWith('s3/cms/drafts/one.webp');
   expect(signedUrls).toHaveBeenCalledExactlyOnceWith(['cached', 'missing'], 300);
 });

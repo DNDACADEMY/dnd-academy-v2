@@ -1,8 +1,11 @@
 import 'server-only';
+import { and, desc, eq, ilike, inArray } from 'drizzle-orm';
 import type { z } from 'zod';
 
 import type { MediaItem, MediaLibrary, mediaRequest } from './content-contract';
+import { cmsDb, withDbError } from './db';
 import { isS3Media, s3PublicMedia, s3SignedRead } from './s3-media';
+import { mediaAssetsTable } from './schema';
 import { database, DatabaseError, supabaseUrl } from './supabase';
 
 export const draftBucket = 'cms-drafts';
@@ -27,16 +30,27 @@ export function publicMedia(key: string) {
   ).href;
 }
 
-const assetColumns = 'id,object_key,bucket,bytes,sha256,mime,ready,display_name,publication_pending';
+const assetSelection = {
+  id: mediaAssetsTable.id,
+  object_key: mediaAssetsTable.objectKey,
+  bucket: mediaAssetsTable.bucket,
+  bytes: mediaAssetsTable.bytes,
+  sha256: mediaAssetsTable.sha256,
+  mime: mediaAssetsTable.mime,
+  ready: mediaAssetsTable.ready,
+  display_name: mediaAssetsTable.displayName,
+  publication_pending: mediaAssetsTable.publicationPending,
+};
 
 export async function mediaAssets(ids: string[]) {
   if (!ids.length) return new Map<string, Asset>();
-  const result = await database()
-    .from('media_assets')
-    .select(assetColumns)
-    .in('id', [...new Set(ids)]);
-  if (result.error) throw new DatabaseError(result.error.code);
-  return new Map((result.data as Asset[]).map((asset) => [asset.id, asset]));
+  const rows = await withDbError(() =>
+    cmsDb()
+      .select(assetSelection)
+      .from(mediaAssetsTable)
+      .where(inArray(mediaAssetsTable.id, [...new Set(ids)])),
+  );
+  return new Map((rows as Asset[]).map((asset) => [asset.id, asset]));
 }
 
 export async function requireAttachableMedia(images: string[], pdf?: string | null) {
@@ -86,50 +100,70 @@ export async function signedRead(bucket: string, key: string) {
 }
 
 export async function recordAsset(asset: Omit<Asset, 'id' | 'ready'>) {
-  const db = database();
-  const { error } = await db
-    .from('media_assets')
-    .upsert(asset, { onConflict: 'bucket,object_key', ignoreDuplicates: true });
-  if (error) throw new DatabaseError(error.code);
-  const result = await db
-    .from('media_assets')
-    .select('id,sha256,bytes,mime,ready')
-    .eq('bucket', asset.bucket)
-    .eq('object_key', asset.object_key)
-    .single();
+  const db = cmsDb();
+  await withDbError(() =>
+    db
+      .insert(mediaAssetsTable)
+      .values({
+        bucket: asset.bucket,
+        objectKey: asset.object_key,
+        mime: asset.mime,
+        bytes: asset.bytes,
+        sha256: asset.sha256,
+        displayName: asset.display_name,
+        ...(asset.publication_pending !== undefined ? { publicationPending: asset.publication_pending } : {}),
+      })
+      .onConflictDoNothing({ target: [mediaAssetsTable.bucket, mediaAssetsTable.objectKey] }),
+  );
+  const rows = await withDbError(() =>
+    db
+      .select({
+        id: mediaAssetsTable.id,
+        sha256: mediaAssetsTable.sha256,
+        bytes: mediaAssetsTable.bytes,
+        mime: mediaAssetsTable.mime,
+        ready: mediaAssetsTable.ready,
+      })
+      .from(mediaAssetsTable)
+      .where(and(eq(mediaAssetsTable.bucket, asset.bucket), eq(mediaAssetsTable.objectKey, asset.object_key)))
+      .limit(1),
+  );
+  const recorded = rows.at(0);
   if (
-    result.error ||
-    !result.data.ready ||
-    result.data.sha256 !== asset.sha256 ||
-    result.data.bytes !== asset.bytes ||
-    result.data.mime !== asset.mime
+    !recorded ||
+    !recorded.ready ||
+    recorded.sha256 !== asset.sha256 ||
+    recorded.bytes !== asset.bytes ||
+    recorded.mime !== asset.mime
   )
     throw new DatabaseError('MEDIA_INVALID');
-  return result.data.id as string;
+  return recorded.id;
 }
 
 export async function readMediaLibrary(request: Extract<z.infer<typeof mediaRequest>, { action: 'library' }>) {
-  const db = database();
   const pageSize = 18;
   const start = request.page * pageSize;
-  let query = db
-    .from('media_assets')
-    .select(assetColumns)
-    .eq('ready', true)
-    .eq('publication_pending', false)
-    .eq('mime', request.mime);
+  const filters = [
+    eq(mediaAssetsTable.ready, true),
+    eq(mediaAssetsTable.publicationPending, false),
+    eq(mediaAssetsTable.mime, request.mime),
+  ];
   if (request.query) {
     const pattern = request.query.replace(/[\\%_]/g, '\\$&');
-    query = query.ilike('display_name', `%${pattern}%`);
+    filters.push(ilike(mediaAssetsTable.displayName, `%${pattern}%`));
   }
-  const { data, error } = await query
-    .order('created_at', { ascending: false })
-    .order('id', { ascending: false })
-    .range(start, start + pageSize);
-  if (error) throw new DatabaseError(error.code);
+  const rows = await withDbError(() =>
+    cmsDb()
+      .select(assetSelection)
+      .from(mediaAssetsTable)
+      .where(and(...filters))
+      .orderBy(desc(mediaAssetsTable.createdAt), desc(mediaAssetsTable.id))
+      .offset(start)
+      .limit(pageSize + 1),
+  );
   return {
-    items: await mediaItems((data as Asset[]).slice(0, pageSize)),
-    hasMore: data.length > pageSize,
+    items: await mediaItems((rows as Asset[]).slice(0, pageSize)),
+    hasMore: rows.length > pageSize,
   } satisfies MediaLibrary;
 }
 

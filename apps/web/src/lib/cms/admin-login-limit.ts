@@ -2,7 +2,9 @@ import 'server-only';
 import { createHmac } from 'node:crypto';
 import { isIP } from 'node:net';
 
-import { rpc } from './supabase';
+import { sql } from 'drizzle-orm';
+
+import { cmsDb, withDbError } from './db';
 
 function clientNetwork(requestHeaders: Headers) {
   if (!process.env.VERCEL) return null;
@@ -23,7 +25,7 @@ function clientNetwork(requestHeaders: Headers) {
   return [...start, ...Array(8 - start.length - end.length).fill('0'), ...end].slice(0, 4).join(':') + '::/64';
 }
 
-export function reserveAdminLogin(email: string, requestHeaders: Headers) {
+export async function reserveAdminLogin(email: string, requestHeaders: Headers): Promise<boolean> {
   const secret = process.env.DND_SUPABASE_SERVICE_KEY;
   if (!secret) throw new Error('Admin login rate limiter is unavailable');
 
@@ -31,9 +33,44 @@ export function reserveAdminLogin(email: string, requestHeaders: Headers) {
     createHmac('sha256', secret).update('admin-login\0').update(scope).update('\0').update(value).digest('hex');
   const account = email.toLowerCase();
   const network = clientNetwork(requestHeaders);
-  return rpc<boolean>('reserve_admin_login', {
-    network_digest: network && digest('network', network),
-    pair_digest: network && digest('network_account', `${network}\0${account}`),
-    account_digest: digest('account', account),
-  });
+  const buckets = [
+    ...(network
+      ? ([
+          { scope: 'network', digest: digest('network', network), quota: 20 },
+          { scope: 'network_account', digest: digest('network_account', `${network}\0${account}`), quota: 5 },
+        ] as const)
+      : []),
+    { scope: 'account', digest: digest('account', account), quota: 15 },
+  ] as const;
+
+  return withDbError(() =>
+    cmsDb().transaction(async (tx) => {
+      // Consume buckets in a fixed order. Rejected network attempts cannot exhaust the account bucket.
+      for (const bucket of buckets) {
+        const rows = await tx.execute(sql`
+          insert into public.admin_login_rate_limits as rate (scope, digest, expires_at, hits)
+          values (${bucket.scope}, ${bucket.digest}, clock_timestamp() + interval '15 minutes', 1)
+          on conflict (scope, digest) do update
+            set hits = case when rate.expires_at <= clock_timestamp() then 1 else rate.hits + 1 end,
+                expires_at = case when rate.expires_at <= clock_timestamp() then excluded.expires_at else rate.expires_at end
+            where rate.expires_at <= clock_timestamp() or rate.hits < ${bucket.quota}
+          returning scope
+        `);
+        if (!rows.length) return false;
+      }
+
+      await tx.execute(sql`
+        delete from public.admin_login_rate_limits rate
+        using (
+          select scope, digest from public.admin_login_rate_limits
+          where expires_at <= clock_timestamp()
+          order by expires_at
+          limit 64
+          for update skip locked
+        ) expired
+        where rate.scope = expired.scope and rate.digest = expired.digest
+      `);
+      return true;
+    }),
+  );
 }
