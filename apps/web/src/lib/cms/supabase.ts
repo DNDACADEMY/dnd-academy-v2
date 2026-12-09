@@ -41,12 +41,6 @@ export async function auth(writable = false) {
   });
 }
 
-export async function rpc<T>(name: string, args: Record<string, unknown> = {}): Promise<T> {
-  const { data, error } = await database().rpc(name, args);
-  if (error) throw new DatabaseError(error.code);
-  return data as T;
-}
-
 export class DatabaseError extends Error {
   constructor(readonly code: string) {
     super('Database request failed');

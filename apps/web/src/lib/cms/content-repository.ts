@@ -99,17 +99,23 @@ export async function loadContentData(
   return { ...rows[0].record, links };
 }
 
-export async function readPublishedContentRows(kind: ContentKind, selectedId?: number): Promise<ContentRecord[]> {
+export async function readPublishedContentInTx(
+  executor: CmsExecutor,
+  kind: ContentKind,
+  selectedId?: number,
+): Promise<ContentRecord[]> {
   const table = sql.raw(`public.${revisionTable(kind)}`);
-  const rows = (await withDbError(() =>
-    cmsDb().execute(sql`
-      select id::bigint as id
-      from ${table}
-      where state = 'published' and (${selectedId ?? null}::int is null or parent_id = ${selectedId ?? null}::int)
-      order by parent_id
-    `),
-  )) as unknown as { id: string | number }[];
-  return Promise.all(rows.map(({ id }) => loadContentData(cmsDb(), kind, Number(id))));
+  const rows = (await executor.execute(sql`
+    select id::bigint as id
+    from ${table}
+    where state = 'published' and (${selectedId ?? null}::int is null or parent_id = ${selectedId ?? null}::int)
+    order by parent_id
+  `)) as unknown as { id: string | number }[];
+  return Promise.all(rows.map(({ id }) => loadContentData(executor, kind, Number(id))));
+}
+
+export async function readPublishedContentRows(kind: ContentKind, selectedId?: number): Promise<ContentRecord[]> {
+  return withDbError(() => readPublishedContentInTx(cmsDb(), kind, selectedId));
 }
 
 export async function readPublishedProjectName(projectId: number): Promise<string | null> {
@@ -123,7 +129,7 @@ export async function readPublishedProjectName(projectId: number): Promise<strin
   return rows.at(0)?.name ?? null;
 }
 
-async function readEditableContentInTx(
+export async function readEditableContentInTx(
   executor: CmsExecutor,
   kind: ContentKind,
   selectedId?: number,
@@ -217,85 +223,85 @@ export async function readContentWorkspace(
   );
 }
 
-export async function writeContentRecord(input: {
-  actor: string;
-  kind: ContentKind;
-  selectedId: number | null;
-  expectedRevision: number | null;
-  expectedEdit: number | null;
-  operation: 'save' | 'publish' | 'unpublish';
-  payload: unknown;
-}): Promise<{ id: number; revisionId: number; editNumber: number }> {
+export async function writeContentRecordInTx(
+  tx: CmsExecutor,
+  input: {
+    actor: string;
+    kind: ContentKind;
+    selectedId: number | null;
+    expectedRevision: number | null;
+    expectedEdit: number | null;
+    operation: 'save' | 'publish' | 'unpublish';
+    payload: unknown;
+  },
+): Promise<{ id: number; revisionId: number; editNumber: number }> {
   const { actor, kind, selectedId, expectedRevision, expectedEdit, operation, payload } = input;
   const pTable = sql.raw(`public.${parentTable(kind)}`);
   const rTable = sql.raw(`public.${revisionTable(kind)}`);
   const lTable = sql.raw(`public.${linksTable(kind)}`);
+  await requireAdmin(tx, actor, 'content');
+  let parent = selectedId;
+  if (parent === null) {
+    if (operation !== 'save') throw new DatabaseError('22023');
+    const created = (await tx.execute(
+      sql`insert into ${pTable} default values returning id::int as id`,
+    )) as unknown as [{ id: number }];
+    parent = created[0].id;
+  }
+  const locked = (await tx.execute(
+    sql`select id::int as id from ${pTable} where id = ${parent} for update`,
+  )) as unknown as {
+    id: number;
+  }[];
+  if (!locked.length) throw new DatabaseError('P0002');
 
-  return withDbError(() =>
-    cmsDb().transaction(async (tx) => {
-      await requireAdmin(tx, actor, 'content');
-      let parent = selectedId;
-      if (parent === null) {
-        if (operation !== 'save') throw new DatabaseError('22023');
-        const created = (await tx.execute(
-          sql`insert into ${pTable} default values returning id::int as id`,
-        )) as unknown as [{ id: number }];
-        parent = created[0].id;
-      }
-      const locked = (await tx.execute(
-        sql`select id::int as id from ${pTable} where id = ${parent} for update`,
-      )) as unknown as {
-        id: number;
-      }[];
-      if (!locked.length) throw new DatabaseError('P0002');
-
-      const latestRows =
-        operation === 'unpublish'
-          ? ((await tx.execute(sql`
+  const latestRows =
+    operation === 'unpublish'
+      ? ((await tx.execute(sql`
               select id::bigint as id, edit_number::int as edit_number, state::text as state
               from ${rTable} where parent_id = ${parent} and state = 'published'
             `)) as unknown as { id: string | number; edit_number: number; state: string }[])
-          : ((await tx.execute(sql`
+      : ((await tx.execute(sql`
               select id::bigint as id, edit_number::int as edit_number, state::text as state
               from ${rTable} where parent_id = ${parent} order by state, version desc limit 1
             `)) as unknown as { id: string | number; edit_number: number; state: string }[]);
 
-      const current = latestRows.at(0);
-      let revision = current ? Number(current.id) : null;
-      let edit = current ? current.edit_number : null;
-      const state = current?.state ?? null;
-      if (expectedRevision !== revision || expectedEdit !== edit) throw new DatabaseError('40001');
+  const current = latestRows.at(0);
+  let revision = current ? Number(current.id) : null;
+  let edit = current ? current.edit_number : null;
+  const state = current?.state ?? null;
+  if (expectedRevision !== revision || expectedEdit !== edit) throw new DatabaseError('40001');
 
-      if (operation === 'save') {
-        const data = payload as Record<string, unknown>;
-        const thumbnail = (data.thumbnailId as string | null | undefined) ?? null;
-        const pdf = (data.pdfId as string | null | undefined) ?? null;
-        let cohortId: number | null = null;
-        if (data.cohort != null) {
-          const cRows = (await tx.execute(sql`
+  if (operation === 'save') {
+    const data = payload as Record<string, unknown>;
+    const thumbnail = (data.thumbnailId as string | null | undefined) ?? null;
+    const pdf = (data.pdfId as string | null | undefined) ?? null;
+    let cohortId: number | null = null;
+    if (data.cohort != null) {
+      const cRows = (await tx.execute(sql`
             select id::bigint as id from public.cohorts where ordinal = ${Number(data.cohort)}
           `)) as unknown as { id: string | number }[];
-          if (!cRows.length) throw new DatabaseError('P0002');
-          cohortId = Number(cRows[0].id);
-        }
+      if (!cRows.length) throw new DatabaseError('P0002');
+      cohortId = Number(cRows[0].id);
+    }
 
-        let versionNumber: number;
-        if (state !== 'draft') {
-          const [{ next_version }] = (await tx.execute(sql`
+    let versionNumber: number;
+    if (state !== 'draft') {
+      const [{ next_version }] = (await tx.execute(sql`
             select coalesce(max(version), 0) + 1 as next_version from ${rTable} where parent_id = ${parent}
           `)) as unknown as [{ next_version: number }];
-          versionNumber = Number(next_version);
-          edit = 1;
-        } else {
-          const deleted = (await tx.execute(sql`
+      versionNumber = Number(next_version);
+      edit = 1;
+    } else {
+      const deleted = (await tx.execute(sql`
             delete from ${rTable} where id = ${revision} returning version::int as version, (edit_number + 1)::int as next_edit
           `)) as unknown as [{ version: number; next_edit: number }];
-          versionNumber = deleted[0].version;
-          edit = deleted[0].next_edit;
-        }
+      versionNumber = deleted[0].version;
+      edit = deleted[0].next_edit;
+    }
 
-        if (kind === 'project') {
-          const inserted = (await tx.execute(sql`
+    if (kind === 'project') {
+      const inserted = (await tx.execute(sql`
             insert into public.project_revisions (
               parent_id, version, edit_number, editor, state, name, title, description, cohort_id,
               thumbnail_id, pdf_id, legacy_thumbnail, legacy_pdf
@@ -305,16 +311,16 @@ export async function writeContentRecord(input: {
               ${thumbnail}::uuid, ${pdf}::uuid, ${(data.legacyThumbnail as string | null) ?? null}, ${(data.legacyPdf as string | null) ?? null}
             ) returning id::bigint as id
           `)) as unknown as [{ id: string | number }];
-          revision = Number(inserted[0].id);
-          const images = (data.images as { mediaId: string | null; legacyUrl: string | null }[] | undefined) ?? [];
-          for (let i = 0; i < images.length; i++) {
-            await tx.execute(sql`
+      revision = Number(inserted[0].id);
+      const images = (data.images as { mediaId: string | null; legacyUrl: string | null }[] | undefined) ?? [];
+      for (let i = 0; i < images.length; i++) {
+        await tx.execute(sql`
               insert into public.project_revision_images (revision_id, ordinal, media_id, legacy_url)
               values (${revision}, ${i}, ${images[i].mediaId}::uuid, ${images[i].legacyUrl})
             `);
-          }
-        } else if (kind === 'organizer') {
-          const inserted = (await tx.execute(sql`
+      }
+    } else if (kind === 'organizer') {
+      const inserted = (await tx.execute(sql`
             insert into public.organizer_revisions (
               parent_id, version, edit_number, editor, state, name, author, position, introduction,
               mbti, emoji, is_archived, thumbnail_id, legacy_thumbnail
@@ -325,16 +331,16 @@ export async function writeContentRecord(input: {
               ${thumbnail}::uuid, ${(data.legacyThumbnail as string | null) ?? null}
             ) returning id::bigint as id
           `)) as unknown as [{ id: string | number }];
-          revision = Number(inserted[0].id);
-          const details = (data.details as { kind: string; body: string }[] | undefined) ?? [];
-          for (let i = 0; i < details.length; i++) {
-            await tx.execute(sql`
+      revision = Number(inserted[0].id);
+      const details = (data.details as { kind: string; body: string }[] | undefined) ?? [];
+      for (let i = 0; i < details.length; i++) {
+        await tx.execute(sql`
               insert into public.organizer_revision_details (revision_id, kind, ordinal, body)
               values (${revision}, ${details[i].kind}, ${i}, ${details[i].body})
             `);
-          }
-        } else {
-          const inserted = (await tx.execute(sql`
+      }
+    } else {
+      const inserted = (await tx.execute(sql`
             insert into public.review_revisions (
               parent_id, version, edit_number, editor, state, name, position, body, cohort_id, project_id, original_project_name
             ) values (
@@ -343,86 +349,94 @@ export async function writeContentRecord(input: {
               ${cohortId}, ${(data.projectId as number | null) ?? null}, ${(data.originalProjectName as string | null) ?? ''}
             ) returning id::bigint as id
           `)) as unknown as [{ id: string | number }];
-          revision = Number(inserted[0].id);
-        }
+      revision = Number(inserted[0].id);
+    }
 
-        const links = (data.links as { kind: string; url: string }[] | undefined) ?? [];
-        for (let i = 0; i < links.length; i++) {
-          await tx.execute(sql`
+    const links = (data.links as { kind: string; url: string }[] | undefined) ?? [];
+    for (let i = 0; i < links.length; i++) {
+      await tx.execute(sql`
             insert into ${lTable} (revision_id, ordinal, kind, url)
             values (${revision}, ${i}, ${links[i].kind}, ${links[i].url})
           `);
-        }
+    }
 
-        if (kind !== 'review') {
-          const skills = (data.skills as string[] | undefined) ?? [];
-          if (skills.length) {
-            const uniqueSkills = [...new Set(skills)].sort();
-            for (const label of uniqueSkills) {
-              await tx.execute(sql`insert into public.skills(label) values (${label}) on conflict (label) do nothing`);
-            }
-            const sTable = sql.raw(`public.${skillsTable(kind)}`);
-            const skillsJson = JSON.stringify(skills);
-            await tx.execute(sql`
+    if (kind !== 'review') {
+      const skills = (data.skills as string[] | undefined) ?? [];
+      if (skills.length) {
+        const uniqueSkills = [...new Set(skills)].sort();
+        for (const label of uniqueSkills) {
+          await tx.execute(sql`insert into public.skills(label) values (${label}) on conflict (label) do nothing`);
+        }
+        const sTable = sql.raw(`public.${skillsTable(kind)}`);
+        const skillsJson = JSON.stringify(skills);
+        await tx.execute(sql`
               insert into ${sTable} (revision_id, skill_id, ordinal)
               select ${revision}, s.id, min(ordinal) - 1
               from jsonb_array_elements_text(${skillsJson}::jsonb) with ordinality as items(value, ordinal)
               join public.skills s on s.label = value
               group by s.id
             `);
-          }
-        }
-      } else if (operation === 'publish' && state === 'draft' && revision !== null) {
-        const replacements = (payload as Record<string, string>) ?? {};
-        const assets = (await tx.execute(sql`
+      }
+    }
+  } else if (operation === 'publish' && state === 'draft' && revision !== null) {
+    const replacements = (payload as Record<string, string>) ?? {};
+    const assets = (await tx.execute(sql`
           select thumbnail_id::text as asset from public.project_revisions where ${kind} = 'project' and id = ${revision} and thumbnail_id is not null
           union select pdf_id::text from public.project_revisions where ${kind} = 'project' and id = ${revision} and pdf_id is not null
           union select media_id::text from public.project_revision_images where ${kind} = 'project' and revision_id = ${revision} and media_id is not null
           union select thumbnail_id::text from public.organizer_revisions where ${kind} = 'organizer' and id = ${revision} and thumbnail_id is not null
         `)) as unknown as { asset: string }[];
 
-        for (const { asset } of assets) {
-          const targetId = replacements[asset] ?? asset;
-          const matched = (await tx.execute(sql`
+    for (const { asset } of assets) {
+      const targetId = replacements[asset] ?? asset;
+      const matched = (await tx.execute(sql`
             select p.id::text as id
             from public.media_assets d
             join public.media_assets p on p.sha256 = d.sha256 and p.mime = d.mime and p.bytes = d.bytes
             where d.id = ${asset}::uuid and d.ready and p.ready and p.bucket = 'cms-public' and p.id = ${targetId}::uuid
           `)) as unknown as { id: string }[];
-          if (!matched.length) throw new DatabaseError('P0002');
-          const publicAsset = matched[0].id;
-          if (kind === 'project') {
-            await tx.execute(sql`
+      if (!matched.length) throw new DatabaseError('P0002');
+      const publicAsset = matched[0].id;
+      if (kind === 'project') {
+        await tx.execute(sql`
               update public.project_revisions set
                 thumbnail_id = case when thumbnail_id = ${asset}::uuid then ${publicAsset}::uuid else thumbnail_id end,
                 pdf_id = case when pdf_id = ${asset}::uuid then ${publicAsset}::uuid else pdf_id end
               where id = ${revision}
             `);
-            await tx.execute(sql`
+        await tx.execute(sql`
               update public.project_revision_images set media_id = ${publicAsset}::uuid
               where revision_id = ${revision} and media_id = ${asset}::uuid
             `);
-          } else {
-            await tx.execute(sql`
+      } else {
+        await tx.execute(sql`
               update public.organizer_revisions set thumbnail_id = ${publicAsset}::uuid
               where id = ${revision} and thumbnail_id = ${asset}::uuid
             `);
-          }
-        }
-        await tx.execute(
-          sql`update ${rTable} set state = 'archived' where parent_id = ${parent} and state = 'published'`,
-        );
-        await tx.execute(sql`update ${rTable} set state = 'published' where id = ${revision}`);
-      } else if (operation === 'unpublish' && revision !== null) {
-        await tx.execute(sql`update ${rTable} set state = 'archived' where id = ${revision}`);
-      } else {
-        throw new DatabaseError('22023');
       }
+    }
+    await tx.execute(sql`update ${rTable} set state = 'archived' where parent_id = ${parent} and state = 'published'`);
+    await tx.execute(sql`update ${rTable} set state = 'published' where id = ${revision}`);
+  } else if (operation === 'unpublish' && revision !== null) {
+    await tx.execute(sql`update ${rTable} set state = 'archived' where id = ${revision}`);
+  } else {
+    throw new DatabaseError('22023');
+  }
 
-      await recordAudit(tx, actor, operation, `${kind}/${parent}`);
-      return { id: parent, revisionId: revision!, editNumber: edit! };
-    }),
-  );
+  await recordAudit(tx, actor, operation, `${kind}/${parent}`);
+  return { id: parent, revisionId: revision!, editNumber: edit! };
+}
+
+export async function writeContentRecord(input: {
+  actor: string;
+  kind: ContentKind;
+  selectedId: number | null;
+  expectedRevision: number | null;
+  expectedEdit: number | null;
+  operation: 'save' | 'publish' | 'unpublish';
+  payload: unknown;
+}): Promise<{ id: number; revisionId: number; editNumber: number }> {
+  return withDbError(() => cmsDb().transaction((tx) => writeContentRecordInTx(tx, input)));
 }
 
 export async function softDeleteOrganizer(input: {

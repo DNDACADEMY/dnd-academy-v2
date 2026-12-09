@@ -4,6 +4,7 @@ import { z } from 'zod';
 import { acceptsRequestOrigin, hasJsonBody } from '@/app/api/request-guards';
 import { contentSkills } from '@/lib/cms/content';
 import { submissionRequest } from '@/lib/cms/submission-contract';
+import { openSubmissionSession, saveSubmissionRecord } from '@/lib/cms/submission-repository';
 import {
   readSubmission,
   submissionCookie,
@@ -14,7 +15,6 @@ import {
   submissionsEnabled,
   tokenHash,
 } from '@/lib/cms/submissions';
-import { rpc } from '@/lib/cms/supabase';
 
 export async function POST(request: Request, context: { params: Promise<{ id: string }> }) {
   if (!submissionsEnabled()) return new Response(null, { status: 404, headers: submissionHeaders });
@@ -32,11 +32,7 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
   try {
     if (input.action === 'open') {
       const session = submissionToken();
-      const current = await rpc('open_submission_session', {
-        selected_link: id.data,
-        credential: tokenHash(input.token),
-        session_digest: tokenHash(session),
-      });
+      const current = await openSubmissionSession(id.data, tokenHash(input.token), tokenHash(session));
       jar.set(sessionName, session, {
         httpOnly: true,
         secure: process.env.NODE_ENV === 'production',
@@ -60,11 +56,11 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
       await readSubmission(id.data, credential);
       return Response.json({ skills: await contentSkills() }, { headers: submissionHeaders });
     }
-    const result = await rpc('save_submission', {
-      selected_link: id.data,
+    const result = await saveSubmissionRecord({
+      linkId: id.data,
       credential,
-      expected_version: input.version,
-      input: input.input,
+      expectedVersion: input.version,
+      data: input.input as Record<string, unknown>,
       submit: input.action === 'submit',
     });
     if (input.action === 'submit') jar.set(sessionName, '', { path: '/api/submissions/' + id.data, maxAge: 0 });
