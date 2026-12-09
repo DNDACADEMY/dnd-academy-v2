@@ -1,10 +1,10 @@
 import 'server-only';
 import { contentAssets } from './content';
+import { DatabaseError } from './db';
 import { previewMedia } from './media-assets';
 import type { ApprovalReview, SubmissionApprovalReceipt, SubmissionInspection } from './submission-contract';
 import { describeReview, planSubmissionPublication, SubmissionPlanError } from './submission-publication-plan';
 import { queueReviewedSubmissionPublication, readAdminSubmissionReview } from './submission-publication-repository';
-import { DatabaseError } from './supabase';
 
 export async function inspectSubmission(actor: string, id: string): Promise<SubmissionInspection> {
   const {

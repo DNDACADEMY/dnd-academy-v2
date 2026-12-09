@@ -3,7 +3,12 @@ import { drizzle, type PostgresJsDatabase } from 'drizzle-orm/postgres-js';
 import postgres from 'postgres';
 
 import * as schema from './schema';
-import { DatabaseError } from './supabase';
+
+export class DatabaseError extends Error {
+  constructor(readonly code: string) {
+    super('Database request failed');
+  }
+}
 
 export type CmsDatabase = PostgresJsDatabase<typeof schema>;
 export type CmsTransaction = Parameters<Parameters<CmsDatabase['transaction']>[0]>[0];

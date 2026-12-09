@@ -4,6 +4,7 @@ import { and, asc, desc, eq, gt, inArray, isNotNull, isNull, lt, or, sql } from 
 import type { ContentKind, ContentRecord } from './content-contract';
 import { loadContentData, readPublishedContentInTx } from './content-repository';
 import { cmsDb, type CmsExecutor, withDbError } from './db';
+import { DatabaseError } from './db';
 import { requireAdmin } from './db-helpers';
 import {
   cmsUploads,
@@ -39,7 +40,6 @@ import type {
   SubmissionView,
   SubmissionWorkspace,
 } from './submission-contract';
-import { DatabaseError } from './supabase';
 
 export type SubmissionWaitingSummary = { total: number } & Record<ContentKind, number>;
 

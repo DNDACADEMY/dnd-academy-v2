@@ -4,9 +4,10 @@ import type { z } from 'zod';
 
 import type { MediaItem, MediaLibrary, mediaRequest } from './content-contract';
 import { cmsDb, withDbError } from './db';
+import { DatabaseError } from './db';
 import { isS3Media, s3PublicMedia, s3SignedRead } from './s3-media';
 import { mediaAssetsTable } from './schema';
-import { database, DatabaseError, supabaseUrl } from './supabase';
+import { storageClient, supabaseUrl } from './supabase';
 
 export const draftBucket = 'cms-drafts';
 export const publicBucket = 'cms-public';
@@ -80,7 +81,7 @@ async function mediaItems(records: Asset[]): Promise<MediaItem[]> {
     ),
   );
   if (draftKeys.length) {
-    const { data, error } = await database().storage.from(draftBucket).createSignedUrls(draftKeys, 300);
+    const { data, error } = await storageClient().storage.from(draftBucket).createSignedUrls(draftKeys, 300);
     if (error) throw new DatabaseError('MEDIA_INVALID');
     for (const item of data) {
       if (item.path && item.signedUrl && !item.error) signed.set(item.path, item.signedUrl);
@@ -94,7 +95,7 @@ async function mediaItems(records: Asset[]): Promise<MediaItem[]> {
 
 export async function signedRead(bucket: string, key: string) {
   if (isS3Media(key)) return s3SignedRead(key);
-  const { data, error } = await database().storage.from(bucket).createSignedUrl(key, 300);
+  const { data, error } = await storageClient().storage.from(bucket).createSignedUrl(key, 300);
   if (error) throw new DatabaseError('MEDIA_INVALID');
   return data.signedUrl;
 }

@@ -1,6 +1,6 @@
 import { useState } from 'react';
 
-import { type AdmissionsWriteResult, positions } from '@/lib/cms/admissions-contract';
+import { type AdmissionsState, type AdmissionsWriteResult, positions } from '@/lib/cms/admissions-contract';
 
 import type { AdminCohort } from './admin-route';
 import { AdmissionsApplicantListCard } from './admissions-applicant-list';
@@ -13,7 +13,15 @@ import styles from './styles.module.scss';
 
 const sampleApplicantCsv = '\uFEFFname,email,position\r\n테스트,test@example.com,BACKEND\r\n';
 
-export function AdmissionsApplicants({ cohort, requests }: { cohort?: AdminCohort; requests: AdmissionsRequests }) {
+export function AdmissionsApplicants({
+  cohort,
+  events = [],
+  requests,
+}: {
+  cohort?: AdminCohort;
+  events?: AdmissionsState['events'];
+  requests: AdmissionsRequests;
+}) {
   const [dirty, setDirty] = useState(false);
   const [csvDirty, setCsvDirty] = useState(false);
   const [listVersion, setListVersion] = useState(0);
@@ -138,7 +146,7 @@ export function AdmissionsApplicants({ cohort, requests }: { cohort?: AdminCohor
           </form>
         </section>
       </div>
-      <AdmissionsApplicantListCard cohort={cohort} refreshVersion={listVersion} />
+      <AdmissionsApplicantListCard cohort={cohort} events={events} requests={requests} refreshVersion={listVersion} />
     </>
   );
 }

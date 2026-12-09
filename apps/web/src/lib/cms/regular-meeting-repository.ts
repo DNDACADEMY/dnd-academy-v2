@@ -2,10 +2,10 @@ import 'server-only';
 import { and, desc, eq, inArray, sql } from 'drizzle-orm';
 
 import { cmsDb, pgErrorCode, withDbError } from './db';
+import { DatabaseError } from './db';
 import { recordAudit, requireAdmin } from './db-helpers';
 import type { MeetingSettings, MeetingWorkspace } from './regular-meeting-contract';
 import { regularMeetings, regularMeetingSettings } from './schema';
-import { DatabaseError } from './supabase';
 
 export type MeetingClaim = {
   meeting_date: string;

@@ -1,6 +1,6 @@
+import { DatabaseError } from '@/lib/cms/db';
 import { readOrganizerApplications } from '@/lib/cms/organizer-applications';
 import { canAdmin } from '@/lib/cms/permissions';
-import { DatabaseError } from '@/lib/cms/supabase';
 
 const headers = { 'Cache-Control': 'private, no-store' };
 const denied = () => Response.json({ message: '모집 담당 권한이 필요합니다.' }, { status: 403, headers });

@@ -1,11 +1,11 @@
 import type { z } from 'zod';
 
 import { acceptsJsonMutation } from '@/app/api/request-guards';
+import { DatabaseError } from '@/lib/cms/db';
 import { canAdmin } from '@/lib/cms/permissions';
 import type { SlackNoticeTarget } from '@/lib/cms/slack-notice-contract';
 import { SlackNoticeDeliveryError } from '@/lib/cms/slack-notice-delivery';
 import { readSentNotice } from '@/lib/cms/slack-notice-repository';
-import { DatabaseError } from '@/lib/cms/supabase';
 
 const privateHeaders = { 'Cache-Control': 'private, no-store' };
 
