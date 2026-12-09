@@ -956,37 +956,18 @@ alter table public."submission_teams" enable row level security;
 alter table public."weekly_slack_notices" enable row level security;
 
 -- Retained trigger and pg_cron/worker helper functions
-CREATE OR REPLACE FUNCTION public.application_count_snapshot_target(selected_hour timestamp with time zone)
- RETURNS jsonb
+CREATE OR REPLACE FUNCTION public.slack_admissions_worker_config()
+ RETURNS TABLE(url text, secret text, preview_bypass text)
  LANGUAGE sql
- STABLE
+ STABLE SECURITY DEFINER
  SET search_path TO ''
 AS $function$
-  select jsonb_build_object('cohortId', c.id, 'ordinal', c.ordinal, 'version', r.version)
-  from public.recruitment_controls r
-  join public.cohorts c on c.id = r.cohort_id
-  where r.singleton
-    and selected_hour = date_trunc('hour', statement_timestamp(), 'UTC')
-    and selected_hour between r.starts_at and r.ends_at
-    and not exists (
-      select 1 from public.admission_application_count_snapshots s
-      where s.cohort_id = c.id and s.hour_at = selected_hour
-    )
+  select max(decrypted_secret) filter (where name = 'dnd_slack_admissions_url'),
+    max(decrypted_secret) filter (where name = 'dnd_slack_admissions_worker_secret'),
+    max(decrypted_secret) filter (where name = 'dnd_slack_admissions_preview_bypass')
+  from vault.decrypted_secrets
+  where name in ('dnd_slack_admissions_url', 'dnd_slack_admissions_worker_secret', 'dnd_slack_admissions_preview_bypass')
 $function$
-;
-
-CREATE OR REPLACE FUNCTION public.bump_regular_meeting_settings_revision()
- RETURNS trigger
- LANGUAGE plpgsql
- SET search_path TO ''
-AS $function$
-begin
-  new.revision := old.revision;
-  if new is distinct from old then
-    new.revision := old.revision + 1;
-  end if;
-  return new;
-end $function$
 ;
 
 CREATE OR REPLACE FUNCTION public.dispatch_slack_admissions_delivery(target_delivery_id bigint)
@@ -1006,32 +987,6 @@ AS $function$
   )
   from public.slack_admissions_worker_config() config
   where config.url like 'https://%' and nullif(config.secret, '') is not null
-$function$
-;
-
-CREATE OR REPLACE FUNCTION public.due_slack_notice_receipt_targets(batch_size integer)
- RETURNS TABLE(cohort_id bigint, week smallint, notice_id uuid)
- LANGUAGE sql
- STABLE SECURITY DEFINER
- SET search_path TO ''
-AS $function$
-  select candidate.cohort_id, candidate.week, candidate.notice_id
-  from (
-    select n.cohort_id, n.week, null::uuid as notice_id, n.scheduled_at, n.delivery_checked_at
-    from public.weekly_slack_notices n
-    where n.state = 'scheduled' and n.delivery_ref is not null
-      and n.scheduled_at between now() - interval '24 hours' and now()
-    union all
-    select n.cohort_id, null::smallint, n.id, n.scheduled_at, n.delivery_checked_at
-    from public.standalone_slack_notices n
-    where n.state = 'scheduled' and n.delivery_ref is not null
-      and n.scheduled_at between now() - interval '24 hours' and now()
-  ) candidate
-  where candidate.delivery_checked_at is null
-    or candidate.delivery_checked_at <= now() - interval '60 seconds'
-  order by candidate.delivery_checked_at nulls first, candidate.scheduled_at,
-           candidate.cohort_id, candidate.week, candidate.notice_id
-  limit greatest(0, least(coalesce(batch_size, 0), 10));
 $function$
 ;
 
@@ -1081,19 +1036,6 @@ begin
   end if;
 
 end $function$
-;
-
-CREATE OR REPLACE FUNCTION public.require_undeleted_organizer_revision()
- RETURNS trigger
- LANGUAGE plpgsql
- SET search_path TO ''
-AS $function$
-begin
-  perform 1 from public.organizers where id=new.parent_id and deleted_at is null for update;
-  if not found then raise serialization_failure; end if;
-  return new;
-end
-$function$
 ;
 
 CREATE OR REPLACE FUNCTION public.run_slack_admissions_daily(configured_time time without time zone)
@@ -1156,20 +1098,6 @@ begin
 end $function$
 ;
 
-CREATE OR REPLACE FUNCTION public.slack_admissions_worker_config()
- RETURNS TABLE(url text, secret text, preview_bypass text)
- LANGUAGE sql
- STABLE SECURITY DEFINER
- SET search_path TO ''
-AS $function$
-  select max(decrypted_secret) filter (where name = 'dnd_slack_admissions_url'),
-    max(decrypted_secret) filter (where name = 'dnd_slack_admissions_worker_secret'),
-    max(decrypted_secret) filter (where name = 'dnd_slack_admissions_preview_bypass')
-  from vault.decrypted_secrets
-  where name in ('dnd_slack_admissions_url', 'dnd_slack_admissions_worker_secret', 'dnd_slack_admissions_preview_bypass')
-$function$
-;
-
 CREATE OR REPLACE FUNCTION public.sync_slack_admissions_schedule()
  RETURNS void
  LANGUAGE plpgsql
@@ -1202,6 +1130,78 @@ begin
     format('select public.run_slack_admissions_daily(%L::time)', send_time)
   );
 end $function$
+;
+
+CREATE OR REPLACE FUNCTION public.application_count_snapshot_target(selected_hour timestamp with time zone)
+ RETURNS jsonb
+ LANGUAGE sql
+ STABLE
+ SET search_path TO ''
+AS $function$
+  select jsonb_build_object('cohortId', c.id, 'ordinal', c.ordinal, 'version', r.version)
+  from public.recruitment_controls r
+  join public.cohorts c on c.id = r.cohort_id
+  where r.singleton
+    and selected_hour = date_trunc('hour', statement_timestamp(), 'UTC')
+    and selected_hour between r.starts_at and r.ends_at
+    and not exists (
+      select 1 from public.admission_application_count_snapshots s
+      where s.cohort_id = c.id and s.hour_at = selected_hour
+    )
+$function$
+;
+
+CREATE OR REPLACE FUNCTION public.due_slack_notice_receipt_targets(batch_size integer)
+ RETURNS TABLE(cohort_id bigint, week smallint, notice_id uuid)
+ LANGUAGE sql
+ STABLE SECURITY DEFINER
+ SET search_path TO ''
+AS $function$
+  select candidate.cohort_id, candidate.week, candidate.notice_id
+  from (
+    select n.cohort_id, n.week, null::uuid as notice_id, n.scheduled_at, n.delivery_checked_at
+    from public.weekly_slack_notices n
+    where n.state = 'scheduled' and n.delivery_ref is not null
+      and n.scheduled_at between now() - interval '24 hours' and now()
+    union all
+    select n.cohort_id, null::smallint, n.id, n.scheduled_at, n.delivery_checked_at
+    from public.standalone_slack_notices n
+    where n.state = 'scheduled' and n.delivery_ref is not null
+      and n.scheduled_at between now() - interval '24 hours' and now()
+  ) candidate
+  where candidate.delivery_checked_at is null
+    or candidate.delivery_checked_at <= now() - interval '60 seconds'
+  order by candidate.delivery_checked_at nulls first, candidate.scheduled_at,
+           candidate.cohort_id, candidate.week, candidate.notice_id
+  limit greatest(0, least(coalesce(batch_size, 0), 10));
+$function$
+;
+
+CREATE OR REPLACE FUNCTION public.bump_regular_meeting_settings_revision()
+ RETURNS trigger
+ LANGUAGE plpgsql
+ SET search_path TO ''
+AS $function$
+begin
+  new.revision := old.revision;
+  if new is distinct from old then
+    new.revision := old.revision + 1;
+  end if;
+  return new;
+end $function$
+;
+
+CREATE OR REPLACE FUNCTION public.require_undeleted_organizer_revision()
+ RETURNS trigger
+ LANGUAGE plpgsql
+ SET search_path TO ''
+AS $function$
+begin
+  perform 1 from public.organizers where id=new.parent_id and deleted_at is null for update;
+  if not found then raise serialization_failure; end if;
+  return new;
+end
+$function$
 ;
 
 -- Triggers
