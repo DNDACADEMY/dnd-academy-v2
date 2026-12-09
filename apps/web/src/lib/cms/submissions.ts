@@ -3,6 +3,7 @@ import { createHash, randomBytes } from 'node:crypto';
 
 import { contentEnabled } from './content';
 import type { ContentKind } from './content-contract';
+import { DatabaseError } from './db';
 import type { SubmissionHistoryFilter, SubmissionView } from './submission-contract';
 import {
   readOrganizerSubmissionHistory,
@@ -13,7 +14,6 @@ import {
   searchSubmissionContent,
   type SubmissionWaitingSummary,
 } from './submission-repository';
-import { DatabaseError } from './supabase';
 
 export type { SubmissionWaitingSummary };
 

@@ -150,6 +150,51 @@ describe('admissions save and refresh', () => {
     expect(screen.queryByText('이디자인')).toBeNull();
   });
 
+  it('지원자 명단에서 직군 변경·합불 변경·삭제를 즉시 반영한다', async () => {
+    vi.stubGlobal('confirm', vi.fn<typeof window.confirm>().mockReturnValue(true));
+    const request = mockRequests()
+      .mockResolvedValueOnce(
+        Response.json({
+          total: 1,
+          counts: { BACKEND: 1 },
+          rows: [{ id: 2, name: '김백엔드', email: 'be@example.test', position: 'BACKEND', status: 'NONE' }],
+        }),
+      )
+      .mockResolvedValueOnce(Response.json({ outcome: 'saved', id: 2 }))
+      .mockResolvedValueOnce(
+        Response.json({
+          total: 1,
+          counts: { FRONTEND: 1 },
+          rows: [{ id: 2, name: '김백엔드', email: 'be@example.test', position: 'FRONTEND', status: 'NONE' }],
+        }),
+      )
+      .mockResolvedValueOnce(Response.json({ outcome: 'saved', changed: 1 }))
+      .mockResolvedValueOnce(
+        Response.json({
+          total: 1,
+          counts: { FRONTEND: 1 },
+          rows: [{ id: 2, name: '김백엔드', email: 'be@example.test', position: 'FRONTEND', status: 'PASSED' }],
+        }),
+      )
+      .mockResolvedValueOnce(Response.json({ outcome: 'saved', id: 2 }))
+      .mockResolvedValueOnce(Response.json({ total: 0, counts: {}, rows: [] }));
+
+    render(<AdmissionsPanel events={initial.events} cohort={initial.cohorts[0]} initialTab="applicants" />);
+    expect(await screen.findByText('김백엔드')).toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText('김백엔드 직군'), { target: { value: 'FRONTEND' } });
+    expect(await screen.findByText('저장했습니다.')).toBeInTheDocument();
+    await vi.waitFor(() => expect(screen.getByLabelText('김백엔드 직군')).toHaveValue('FRONTEND'));
+
+    fireEvent.change(screen.getByLabelText('김백엔드 합불 결과'), { target: { value: 'PASSED' } });
+    expect(await screen.findByText('1건을 반영했습니다.')).toBeInTheDocument();
+    await vi.waitFor(() => expect(screen.getByRole('button', { name: '삭제' })).toBeEnabled());
+
+    fireEvent.click(screen.getByRole('button', { name: '삭제' }));
+    expect(await screen.findByText('등록된 지원자가 없습니다.')).toBeInTheDocument();
+    expect(request.mock.calls.filter(([, options]) => options?.method === 'POST')).toHaveLength(3);
+  });
+
   it('refreshes only the edited event and writes dates at the KST boundary', async () => {
     const request = mockRequests()
       .mockResolvedValueOnce(Response.json({ outcome: 'saved', id: 42 }))

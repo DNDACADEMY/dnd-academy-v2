@@ -4,11 +4,11 @@ import { and, asc, eq, isNotNull, or } from 'drizzle-orm';
 import { getProjectCards } from '@/lib/apis/project';
 
 import { cmsDb, type CmsExecutor, withDbError } from './db';
+import { DatabaseError } from './db';
 import { recordAudit, requireAdmin } from './db-helpers';
 import type { HomeInput, HomeWorkspace } from './home-contract';
 import { mediaAssets, previewMedia, publicBucket, publicMedia } from './media-assets';
 import { homeFaqs, homeFeaturedProjects, homeRevisions, homeSponsors, homeState, mediaAssetsTable } from './schema';
-import { DatabaseError } from './supabase';
 
 async function loadHomeRevision(
   executor: CmsExecutor,

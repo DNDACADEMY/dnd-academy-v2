@@ -1,5 +1,6 @@
 import { beforeEach, expect, it, vi } from 'vitest';
 
+import { DatabaseError } from '@/lib/cms/db';
 import { canAdmin } from '@/lib/cms/permissions';
 import {
   cancelScheduledSlackMessage,
@@ -17,7 +18,6 @@ import {
   saveNoticeDraft,
   saveNoticePeriods,
 } from '@/lib/cms/slack-notice-repository';
-import { DatabaseError } from '@/lib/cms/supabase';
 
 import { GET, POST } from './route';
 

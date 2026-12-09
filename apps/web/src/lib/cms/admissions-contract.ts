@@ -17,6 +17,8 @@ export const admissionsRequest = z.discriminatedUnion('action', [
   z.object({ action: z.literal('cohort'), ordinal: key.max(10000) }),
   identity.extend({ action: z.literal('applicant'), cohortId: key, position: z.enum(positions) }),
   z.object({ action: z.literal('applicants'), cohortId: key, rows: z.array(applicantRow).min(1).max(1000) }),
+  z.object({ action: z.literal('update-applicant'), cohortId: key, applicantId: key, position: z.enum(positions) }),
+  z.object({ action: z.literal('delete-applicant'), cohortId: key, applicantId: key }),
   z.object({
     action: z.literal('event'),
     id: key,
@@ -53,7 +55,7 @@ export const admissionsSelection = z.discriminatedUnion('scope', [
   z.object({ scope: z.literal('cohorts') }),
   z.object({ scope: z.literal('event'), eventId: key }),
   z.object({ scope: z.literal('result'), eventId: key, applicantId: key }),
-  z.object({ scope: z.literal('applicants'), cohortId: key }),
+  z.object({ scope: z.literal('applicants'), cohortId: key, eventId: key.optional() }),
 ]);
 
 export type AdmissionsSelection = z.infer<typeof admissionsSelection>;
@@ -62,6 +64,7 @@ export type AdmissionsApplicantItem = {
   name: string;
   email: string;
   position: (typeof positions)[number];
+  status?: (typeof statuses)[number] | null;
 };
 export type AdmissionsApplicantList = {
   total: number;

@@ -1,4 +1,5 @@
 import { acceptsJsonMutation, acceptsRequestOrigin } from '@/app/api/request-guards';
+import { DatabaseError } from '@/lib/cms/db';
 import { checkMeetingNotion } from '@/lib/cms/meeting-notion';
 import { canAdmin } from '@/lib/cms/permissions';
 import {
@@ -10,7 +11,6 @@ import { readRegularMeetings, saveRegularMeetingSettingsIfCurrent } from '@/lib/
 import { regularMeetingsConfigured } from '@/lib/cms/regular-meeting-worker';
 import { listSlackMeetingMembers, readSlackMeetingMember } from '@/lib/cms/slack-bot';
 import { readNoticeChannels } from '@/lib/cms/slack-notice-delivery';
-import { DatabaseError } from '@/lib/cms/supabase';
 
 function json(body: object, status = 200) {
   return Response.json(body, { status, headers: { 'Cache-Control': 'private, no-store' } });

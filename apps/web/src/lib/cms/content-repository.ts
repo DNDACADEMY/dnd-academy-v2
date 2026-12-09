@@ -4,6 +4,7 @@ import { alias } from 'drizzle-orm/pg-core';
 
 import type { ContentKind, ContentRecord, ContentSummary } from './content-contract';
 import { cmsDb, type CmsExecutor, withDbError } from './db';
+import { DatabaseError } from './db';
 import { recordAudit, requireAdmin } from './db-helpers';
 import {
   cohorts,
@@ -23,7 +24,6 @@ import {
   reviews,
   skills,
 } from './schema';
-import { DatabaseError } from './supabase';
 
 type RevisionRowMeta = {
   id: number;

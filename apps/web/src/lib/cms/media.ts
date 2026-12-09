@@ -6,6 +6,7 @@ import type { z } from 'zod';
 
 import { type MediaItem, type mediaRequest, mediaMax } from './content-contract';
 import { cmsDb, withDbError } from './db';
+import { DatabaseError } from './db';
 import { draftBucket, readMediaLibrary, readMediaPreview, recordAsset, signedRead } from './media-assets';
 import { digestMedia } from './media-digest';
 import {
@@ -17,7 +18,7 @@ import {
   startS3Multipart,
 } from './s3-media';
 import { cmsUploads } from './schema';
-import { database, DatabaseError, supabaseUrl } from './supabase';
+import { storageClient, supabaseUrl } from './supabase';
 
 export async function handleMedia(
   owner: { actor: string } | { submissionLinkId: string },
@@ -55,7 +56,9 @@ export async function handleMedia(
         : { provider: 's3', key, method: 'put', ...(await s3UploadUrl(objectKey, request.mime, request.bytes)) };
     }
 
-    const { data: upload, error: uploadError } = await database().storage.from(draftBucket).createSignedUploadUrl(key);
+    const { data: upload, error: uploadError } = await storageClient()
+      .storage.from(draftBucket)
+      .createSignedUploadUrl(key);
     if (uploadError) throw new DatabaseError('MEDIA_INVALID');
     const endpoint = new URL('/storage/v1/upload/resumable/sign', supabaseUrl());
     if (endpoint.hostname.endsWith('.supabase.co'))

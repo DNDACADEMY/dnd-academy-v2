@@ -19,6 +19,33 @@ const tabs = { faqs: 'FAQ', sponsors: '후원사', projectIds: '프로젝트 슬
 type Tab = keyof typeof tabs;
 type HomeDraft = Omit<HomeInput, 'faqs'> & { faqs: FaqDraft[] };
 
+function homeValidationMessage(path: readonly PropertyKey[]) {
+  const [section, index, field] = path;
+  if (section === 'faqs' && typeof index === 'number') {
+    const label = field === 'question' ? '질문' : field === 'answer' ? '답변' : '항목';
+    return `FAQ ${index + 1}번 항목의 ${label}을(를) 확인해 주세요.`;
+  }
+  if (section === 'sponsors' && typeof index === 'number') {
+    const label =
+      field === 'name'
+        ? '이름'
+        : field === 'mediaId' || field === 'legacyImage'
+          ? '로고 이미지'
+          : field === 'link'
+            ? '링크 주소'
+            : '항목';
+    return `후원사 ${index + 1}번 항목의 ${label}을(를) 확인해 주세요.`;
+  }
+  if (section === 'sponsorInfo') {
+    return field === 'contactUrl'
+      ? '후원 문의 링크 주소(http/https)를 확인해 주세요.'
+      : '후원 안내 문구를 입력해 주세요.';
+  }
+  if (section === 'projectIds') return '프로젝트 슬라이더 선택 항목을 확인해 주세요.';
+  if (section === 'stats') return '누적 실적 숫자 및 기준일 형식을 확인해 주세요.';
+  return '필수 항목, 링크 주소, 후원사 로고를 확인해 주세요.';
+}
+
 export default function HomePanel({ initial, cohortNumber }: { initial: HomeWorkspace | null; cohortNumber?: number }) {
   if (!initial) {
     return (
@@ -69,29 +96,39 @@ function Editor({ initial, cohortNumber }: { initial: HomeWorkspace; cohortNumbe
     setExpandedFaqs((previous) => new Set([...previous, editorId]));
   }
 
-  async function submit(action: 'save' | 'publish') {
+  async function submit(action: 'save' | 'publish' | 'save-and-publish') {
     setNotice('');
     setError('');
     const valid = homeInput.safeParse(input);
     if (!valid.success) {
-      const [field, index] = valid.error.issues[0]?.path ?? [];
+      const issuePath = valid.error.issues[0]?.path ?? [];
+      const [field, index] = issuePath;
       const invalidFaq = field === 'faqs' && typeof index === 'number' ? input.faqs[index] : undefined;
       if (invalidFaq) setExpandedFaqs((previous) => new Set([...previous, invalidFaq.editorId]));
       setTab(field === 'sponsorInfo' ? 'sponsors' : field && field in tabs ? (field as Tab) : tab);
-      setError('필수 항목, 링크 주소, 후원사 로고를 확인해 주세요.');
+      setError(homeValidationMessage(issuePath));
       return;
     }
     setBusy(true);
     try {
-      const saved = await adminRequest<HomeWorkspace>('home', {
-        action,
-        revisionId: workspace.revisionId,
-        ...(action === 'save' ? { input: valid.data } : {}),
-      });
-      setWorkspace(saved);
+      let current = workspace;
+      if (action === 'save' || action === 'save-and-publish') {
+        current = await adminRequest<HomeWorkspace>('home', {
+          action: 'save',
+          revisionId: current.revisionId,
+          input: valid.data,
+        });
+      }
+      if (action === 'publish' || action === 'save-and-publish') {
+        current = await adminRequest<HomeWorkspace>('home', {
+          action: 'publish',
+          revisionId: current.revisionId,
+        });
+      }
+      setWorkspace(current);
       setInput({
-        ...saved.input,
-        faqs: saved.input.faqs.map((row, index) => ({
+        ...current.input,
+        faqs: current.input.faqs.map((row, index) => ({
           ...row,
           editorId: input.faqs[index]?.editorId ?? nextFaqId.current++,
         })),
@@ -167,9 +204,21 @@ function Editor({ initial, cohortNumber }: { initial: HomeWorkspace; cohortNumbe
           <button type="button" disabled={busy || !dirty} onClick={() => void submit('save')}>
             초안 저장
           </button>
+          {dirty && (
+            <button
+              type="button"
+              className={styles.primary}
+              disabled={busy}
+              onClick={() => {
+                if (window.confirm('변경 사항을 저장하고 바로 홈에 게시할까요?')) void submit('save-and-publish');
+              }}
+            >
+              저장 후 게시
+            </button>
+          )}
           <button
             type="button"
-            className={styles.primary}
+            className={dirty ? styles.secondary : styles.primary}
             disabled={busy || dirty || workspace.publishedId === workspace.revisionId}
             onClick={() => {
               if (window.confirm('저장한 홈 초안을 게시할까요?')) void submit('publish');

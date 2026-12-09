@@ -1,12 +1,12 @@
 import { revalidatePath } from 'next/cache';
 
 import { acceptsJsonMutation } from '@/app/api/request-guards';
+import { DatabaseError } from '@/lib/cms/db';
 import { editableHome, homeLogoIds, writeHome } from '@/lib/cms/home';
 import { homeRequest, type HomeInput, type HomeWorkspace } from '@/lib/cms/home-contract';
 import { requireAttachableMedia } from '@/lib/cms/media-assets';
 import { publishWithMedia } from '@/lib/cms/media-publication';
 import { canAdmin } from '@/lib/cms/permissions';
-import { DatabaseError } from '@/lib/cms/supabase';
 
 const headers = { 'Cache-Control': 'private, no-store' };
 export const maxDuration = 60;

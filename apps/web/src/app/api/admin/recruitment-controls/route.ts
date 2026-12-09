@@ -1,8 +1,8 @@
 import { acceptsJsonMutation } from '@/app/api/request-guards';
+import { DatabaseError } from '@/lib/cms/db';
 import { canAdmin } from '@/lib/cms/permissions';
 import { writeCohortRecruitment, writeRecruitmentControls } from '@/lib/cms/recruitment';
 import { cohortRecruitmentRequest, recruitmentRequest } from '@/lib/cms/recruitment-contract';
-import { DatabaseError } from '@/lib/cms/supabase';
 
 const headers = { 'Cache-Control': 'private, no-store' };
 

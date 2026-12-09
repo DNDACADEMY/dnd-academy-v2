@@ -4,7 +4,7 @@ import { getOrganizerDirectory } from '@/lib/apis/organizer';
 import { getProjectIds } from '@/lib/apis/project';
 import { readPublishedSitemapEntries } from '@/lib/cms/catalog-read-repository';
 import { contentEnabled } from '@/lib/cms/content';
-import { DatabaseError } from '@/lib/cms/supabase';
+import { DatabaseError } from '@/lib/cms/db';
 import { PUBLIC_ORIGIN } from '@/lib/constants/origin';
 import { isPublicContentId } from '@/lib/public-content-id';
 

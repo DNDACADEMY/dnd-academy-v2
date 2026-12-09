@@ -2,6 +2,7 @@ import 'server-only';
 import { randomUUID } from 'node:crypto';
 
 import { contentAssets } from './content';
+import { DatabaseError } from './db';
 import { mediaAssets } from './media-assets';
 import { publishWithMedia } from './media-publication';
 import { prepareApproval } from './submission-approval';
@@ -10,7 +11,6 @@ import {
   claimSubmissionPublication,
   releaseSubmissionPublication,
 } from './submission-publication-repository';
-import { DatabaseError } from './supabase';
 
 export async function processSubmissionPublication(jobId: string | null) {
   const worker = randomUUID();

@@ -153,7 +153,7 @@ export default function AdmissionsPanel({
           <AdmissionsResults selectedEvent={selectedEvent} resetVersion={resetVersion} requests={requests} />
         </>
       )}
-      {active === 'applicants' && <AdmissionsApplicants cohort={cohort} requests={requests} />}
+      {active === 'applicants' && <AdmissionsApplicants cohort={cohort} events={events} requests={requests} />}
     </>
   );
 }

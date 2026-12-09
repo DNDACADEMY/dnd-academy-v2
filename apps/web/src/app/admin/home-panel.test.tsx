@@ -61,3 +61,26 @@ it('preserves the expanded FAQ and its edits after reordering and saving', async
   expect(second.getByRole('textbox', { name: '답변' })).toHaveValue('바뀐 답변');
   expect(screen.getByRole('button', { name: '홈 게시' })).toBeEnabled();
 });
+
+it('변경 후 저장 후 게시 버튼으로 저장과 게시를 한 번에 처리하고 필드별 검증 오류를 표시한다', async () => {
+  vi.stubGlobal('confirm', vi.fn<typeof window.confirm>().mockReturnValue(true));
+  const updatedFaqs = [{ ...workspace.input.faqs[0], answer: '새 답변' }, workspace.input.faqs[1]];
+  const updatedInput = { ...workspace.input, faqs: updatedFaqs };
+  vi.mocked(adminRequest)
+    .mockResolvedValueOnce({ ...workspace, revisionId: 2, input: updatedInput })
+    .mockResolvedValueOnce({ ...workspace, revisionId: 2, publishedId: 2, input: updatedInput });
+
+  render(<HomePanel initial={workspace} cohortNumber={16} />);
+  const first = within(screen.getByRole('group', { name: '첫 질문' }));
+  fireEvent.click(first.getByRole('button', { name: '첫 질문 공개' }));
+  fireEvent.change(first.getByRole('textbox', { name: '답변' }), { target: { value: '' } });
+  fireEvent.click(screen.getByRole('button', { name: '초안 저장' }));
+  expect(await screen.findByText('FAQ 1번 항목의 답변을(를) 확인해 주세요.')).toBeVisible();
+
+  fireEvent.change(first.getByRole('textbox', { name: '답변' }), { target: { value: '새 답변' } });
+  fireEvent.click(screen.getByRole('button', { name: '저장 후 게시' }));
+  expect(await screen.findByText('홈에 게시했습니다.')).toBeVisible();
+  expect(adminRequest).toHaveBeenCalledWith('home', { action: 'save', revisionId: 1, input: updatedInput });
+  expect(adminRequest).toHaveBeenCalledWith('home', { action: 'publish', revisionId: 2 });
+  vi.unstubAllGlobals();
+});
