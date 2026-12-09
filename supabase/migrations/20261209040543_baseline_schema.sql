@@ -451,11 +451,7 @@ create table public."organizer_revisions" (
   "is_archived" boolean not null,
   "thumbnail_id" uuid,
   "legacy_thumbnail" text,
-  "activity_status" organizer_activity_status default 
-CASE
-    WHEN is_archived THEN 'former'::organizer_activity_status
-    ELSE 'active'::organizer_activity_status
-END,
+  "activity_status" organizer_activity_status generated always as (case when is_archived then 'former'::organizer_activity_status else 'active'::organizer_activity_status end) stored,
   constraint "organizer_revisions_pkey" PRIMARY KEY (id),
   constraint "organizer_revisions_parent_id_version_key" UNIQUE (parent_id, version),
   constraint "organizer_revisions_edit_number_check" CHECK ((edit_number > 0)),
