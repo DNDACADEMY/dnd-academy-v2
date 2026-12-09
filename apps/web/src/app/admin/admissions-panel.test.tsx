@@ -108,8 +108,7 @@ describe('admissions save and refresh', () => {
     const request = mockRequests()
       .mockResolvedValueOnce(Response.json({ total: 0, counts: {}, rows: [] }))
       .mockResolvedValueOnce(Response.json({ message: '대상 기수를 확인해 주세요.' }, { status: 422 }))
-      .mockResolvedValueOnce(Response.json({ outcome: 'duplicate' }))
-      .mockResolvedValueOnce(Response.json({ total: 0, counts: {}, rows: [] }));
+      .mockResolvedValueOnce(Response.json({ outcome: 'duplicate' }));
     render(<AdmissionsPanel events={initial.events} cohort={initial.cohorts[0]} initialTab="applicants" />);
     fillIdentity();
     const card = screen.getByRole('heading', { name: '지원자 개별 등록' }).closest('section') as HTMLElement;
@@ -121,7 +120,7 @@ describe('admissions save and refresh', () => {
 
     fireEvent.click(save);
     expect(await screen.findByText('이미 등록되어 있습니다.')).toBeInTheDocument();
-    expect(request.mock.calls.filter(([, options]) => options?.method === 'POST')).toHaveLength(2);
+    expect(request.mock.calls.map(([, options]) => options?.method ?? 'GET')).toEqual(['GET', 'POST', 'POST']);
   });
 
   it('등록된 지원자 전체 명단을 조회하고 직군·검색어로 필터링한다', async () => {

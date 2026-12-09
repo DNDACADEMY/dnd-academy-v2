@@ -132,6 +132,7 @@ export async function readAdmissionsSelection(
           position: row.position,
         };
       });
+      await recordAudit(db, actor, 'applicants-view', `${selection.cohortId}:${rows.length}`);
       return { total: rows.length, counts, rows };
     }
     const rows = await db
