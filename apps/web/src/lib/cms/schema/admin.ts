@@ -78,7 +78,7 @@ export const weeklySlackNotices = pgTable(
     slackScheduledId: text('slack_scheduled_id'),
     deliveryRef: uuid('delivery_ref'),
     deliveryCheckedAt: timestamp('delivery_checked_at', { withTimezone: true, mode: 'string' }),
-    updatedAt: timestamp('updated_at', { withTimezone: true, mode: 'string' }).notNull(),
+    updatedAt: timestamp('updated_at', { withTimezone: true, mode: 'string' }).notNull().defaultNow(),
   },
   (table) => [primaryKey({ columns: [table.cohortId, table.week] })],
 );
