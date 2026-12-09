@@ -5,6 +5,7 @@ import { acceptsRequestOrigin, hasJsonBody } from '@/app/api/request-guards';
 import { mediaRequest } from '@/lib/cms/content-contract';
 import { handleMedia } from '@/lib/cms/media';
 import { previewMedia } from '@/lib/cms/media-assets';
+import { assertSubmissionMediaAccess, requireSubmissionLinkForMedia } from '@/lib/cms/submission-repository';
 import {
   submissionCookie,
   submissionError,
@@ -12,7 +13,7 @@ import {
   submissionsEnabled,
   submissionSessionCredential,
 } from '@/lib/cms/submissions';
-import { DatabaseError, rpc } from '@/lib/cms/supabase';
+import { DatabaseError } from '@/lib/cms/supabase';
 
 export const maxDuration = 60;
 type Context = { params: Promise<{ id: string }> };
@@ -32,7 +33,7 @@ export async function POST(request: Request, context: Context) {
   }
   try {
     const link = await getLink(context);
-    const grant = await rpc<{ kind: string }>('submission_require_link', link);
+    const grant = await requireSubmissionLinkForMedia(link.selected_link, link.credential);
     const parsed = mediaRequest.safeParse(await request.json().catch(() => null));
     if (
       !parsed.success ||
@@ -57,7 +58,7 @@ export async function GET(request: Request, context: Context) {
     const link = await getLink(context);
     const asset = z.uuid().safeParse(new URL(request.url).searchParams.get('asset'));
     if (!asset.success) throw new DatabaseError('MEDIA_INVALID');
-    await rpc('submission_media_access', { ...link, asset: asset.data });
+    await assertSubmissionMediaAccess(link.selected_link, link.credential, asset.data);
     const [item] = await previewMedia([asset.data]);
     if (!item) throw new DatabaseError('MEDIA_INVALID');
     const range = request.headers.get('range');

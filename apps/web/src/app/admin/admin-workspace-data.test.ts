@@ -1,5 +1,6 @@
 import { beforeEach, expect, it, vi } from 'vitest';
 
+import { readAdminCohortContext } from '@/lib/cms/admin-workspace';
 import { readCohortEvents } from '@/lib/cms/admissions';
 import { contentWorkspace, editableContent } from '@/lib/cms/content';
 import { editableHome } from '@/lib/cms/home';
@@ -9,13 +10,13 @@ import {
   submissionsEnabled,
   submissionWorkspace,
 } from '@/lib/cms/submissions';
-import { database } from '@/lib/cms/supabase';
 
 import { adminNavigation } from './admin-navigation';
 import { readAdminOverview } from './admin-overview-data';
 import { loadAdminWorkspace } from './admin-workspace-data';
 
 vi.mock('server-only', () => ({}));
+vi.mock('@/lib/cms/admin-workspace', () => ({ readAdminCohortContext: vi.fn<typeof readAdminCohortContext>() }));
 vi.mock('@/lib/cms/admissions', () => ({ readCohortEvents: vi.fn<typeof readCohortEvents>() }));
 vi.mock('@/lib/cms/content', () => ({
   contentWorkspace: vi.fn<typeof contentWorkspace>(),
@@ -28,7 +29,6 @@ vi.mock('@/lib/cms/submissions', () => ({
   submissionsEnabled: vi.fn<typeof submissionsEnabled>(),
   submissionWorkspace: vi.fn<typeof submissionWorkspace>(),
 }));
-vi.mock('@/lib/cms/supabase', () => ({ database: vi.fn<typeof database>() }));
 vi.mock('./admin-overview-data', () => ({ readAdminOverview: vi.fn<typeof readAdminOverview>() }));
 
 const active = { id: 900, ordinal: 16 };
@@ -36,26 +36,15 @@ const older = { id: 16, ordinal: 15 };
 
 beforeEach(() => {
   vi.resetAllMocks();
-  const cohorts = {
-    select: () => cohorts,
-    order: async () => ({ data: [active, older], error: null }),
-  };
-  const controls = {
-    select: () => controls,
-    eq: () => controls,
-    maybeSingle: async () => ({ data: { cohort_id: active.id }, error: null }),
-  };
-  vi.mocked(database).mockReturnValue({
-    from: (name: string) => {
-      if (name === 'cohorts') return cohorts;
-      if (name === 'recruitment_controls') return controls;
-      throw new Error('Unexpected relation: ' + name);
-    },
-  } as unknown as ReturnType<typeof database>);
+  vi.mocked(readAdminCohortContext).mockResolvedValue({
+    cohorts: [active, older],
+    activeCohortId: active.id,
+    eventCohortId: null,
+  });
   vi.mocked(submissionsEnabled).mockReturnValue(true);
 });
 
-it('normalizes legacy DB ids without changing the active cohort and drops week when switching cohorts', async () => {
+it('활성 기수를 유지한 채 레거시 DB ID를 정규화하고 기수 변경 시 주차를 초기화한다', async () => {
   vi.mocked(pendingSubmissionCount).mockResolvedValue({ total: 3, project: 1, review: 2, organizer: 0 });
 
   const workspace = await loadAdminWorkspace(
@@ -102,7 +91,7 @@ it.each([
   },
 );
 
-it('loads the approval workspace with the ordinal and uses its waiting count for navigation', async () => {
+it('승인 워크스페이스를 기수 번호로 로드하고 대기 건수를 내비게이션에 반영한다', async () => {
   vi.mocked(submissionWorkspace).mockResolvedValue({
     view: 'approvals',
     cohortId: active.id,
@@ -131,7 +120,7 @@ it('loads the approval workspace with the ordinal and uses its waiting count for
   });
 });
 
-it('scopes organizer history to the selected cohort for counts and preserves filters in the canonical URL', async () => {
+it('운영진 이력을 선택 기수로 범위 제한하고 정규 URL에 필터를 유지한다', async () => {
   const at = '2026-12-01T10:09:08.123456+00:00';
   const id = 'cc51572b-3220-45e6-a17b-8d35fd1b381e';
   vi.mocked(organizerSubmissionHistory).mockResolvedValue({

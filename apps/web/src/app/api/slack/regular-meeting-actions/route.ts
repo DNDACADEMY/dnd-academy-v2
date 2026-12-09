@@ -9,9 +9,13 @@ import {
   meetingRescheduleModal,
   slackMemberId,
 } from '@/lib/cms/regular-meeting-contract';
+import {
+  canOpenRegularMeetingReschedule,
+  decideRegularMeeting,
+  rescheduleRegularMeeting,
+} from '@/lib/cms/regular-meeting-repository';
 import { runRegularMeeting } from '@/lib/cms/regular-meeting-worker';
 import { openSlackView, SlackBotError, updateSlackMessage } from '@/lib/cms/slack-bot';
-import { database, DatabaseError, rpc } from '@/lib/cms/supabase';
 
 export const maxDuration = 60;
 
@@ -99,24 +103,6 @@ function completeConfirmationMessage(container: z.infer<typeof containerSchema>,
   });
 }
 
-async function canOpenReschedule(day: string, memberId: string, receivedAt: string) {
-  const { data: meeting, error } = await database()
-    .from('regular_meetings')
-    .select('state, confirmation_date')
-    .eq('meeting_date', day)
-    .eq('approver_id', memberId)
-    .maybeSingle();
-  if (error) throw new DatabaseError(error.code);
-  if (!meeting || !['requesting', 'awaiting'].includes(meeting.state)) return false;
-
-  const dayMs = 24 * 60 * 60 * 1000;
-  const confirmationStart = meeting.confirmation_date
-    ? Date.parse(`${meeting.confirmation_date}T00:00:00+09:00`)
-    : Date.parse(`${day}T00:00:00+09:00`) - dayMs;
-  const elapsedMs = Date.parse(receivedAt) - confirmationStart;
-  return elapsedMs >= 9 * 60 * 60 * 1000 && elapsedMs < dayMs;
-}
-
 async function handleReschedule(data: z.infer<typeof submission>, receivedAt: string) {
   const metadata = modalMetadata.safeParse(JSON.parse(data.view.private_metadata));
   if (!metadata.success) return new Response(null, { status: 422, headers });
@@ -124,10 +110,13 @@ async function handleReschedule(data: z.infer<typeof submission>, receivedAt: st
   const values = data.view.state.values;
   const newDay = values[modal.dateBlock][modal.input].selected_date;
   const newTime = values[modal.timeBlock][modal.input].selected_time;
-  const outcome = await rpc<'approved' | 'expired' | 'unavailable' | 'invalid_date' | 'invalid_time' | 'conflict'>(
-    'reschedule_regular_meeting',
-    { day: metadata.data.day, member_id: data.user.id, new_day: newDay, new_time: newTime, at_time: receivedAt },
-  );
+  const outcome = await rescheduleRegularMeeting({
+    day: metadata.data.day,
+    memberId: data.user.id,
+    newDay,
+    newTime,
+    atTime: receivedAt,
+  });
   if (outcome === 'approved') {
     approveAfterResponse(
       newDay,
@@ -200,17 +189,17 @@ export async function POST(request: Request) {
   try {
     if (decision.action_id === meetingActions.reschedule) {
       if (!parsed.data.trigger_id) return new Response(null, { status: 422, headers });
-      if (await canOpenReschedule(decision.value, user.id, receivedAt)) {
+      if (await canOpenRegularMeetingReschedule(decision.value, user.id, receivedAt)) {
         await openSlackView(parsed.data.trigger_id, rescheduleView(decision.value, container));
       }
       return new Response(null, { status: 200, headers });
     }
-    const outcome = await rpc<'approved' | 'skipped' | 'expired' | 'unchanged'>('decide_regular_meeting', {
-      day: decision.value,
-      member_id: user.id,
-      confirmed: decision.action_id === meetingActions.confirm,
-      at_time: receivedAt,
-    });
+    const outcome = await decideRegularMeeting(
+      decision.value,
+      user.id,
+      decision.action_id === meetingActions.confirm,
+      receivedAt,
+    );
     if (outcome !== 'unchanged') {
       const text = {
         approved: `${decision.value} 정기회의 진행을 확정했습니다. 회의록 생성과 채널 공지를 진행합니다.`,

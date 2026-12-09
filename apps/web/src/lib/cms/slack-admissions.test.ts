@@ -2,13 +2,17 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
 import { deliverSlackAdmissionAlert } from './slack-admissions';
 import { slackAdmissionRequest } from './slack-admissions-contract';
+import { claimSlackAdmissionsDelivery, finishSlackAdmissionsAlert } from './slack-admissions-repository';
 import { listSlackChannels } from './slack-bot';
-import { rpc } from './supabase';
 
-vi.mock('./supabase', () => ({ rpc: vi.fn<typeof rpc>() }));
+vi.mock('./slack-admissions-repository', () => ({
+  claimSlackAdmissionsDelivery: vi.fn<typeof claimSlackAdmissionsDelivery>(),
+  finishSlackAdmissionsAlert: vi.fn<typeof finishSlackAdmissionsAlert>(),
+}));
 
 const request = vi.fn<typeof fetch>();
-const db = vi.mocked(rpc);
+const claim = vi.mocked(claimSlackAdmissionsDelivery);
+const finish = vi.mocked(finishSlackAdmissionsAlert);
 const fixtureChannel = { id: 'CTEST123', name: 'slack-test', is_private: true };
 const baseDelivery = {
   id: 1,
@@ -42,7 +46,8 @@ const baseDelivery = {
 };
 
 beforeEach(() => {
-  db.mockReset();
+  claim.mockReset();
+  finish.mockReset();
   request.mockReset();
   vi.stubEnv('SLACK_BOT_TOKEN', 'in-memory-fixture');
   vi.stubEnv('VERCEL_ENV', 'preview');
@@ -56,7 +61,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-it('reads both channel pages and skips Slack Connect channels', async () => {
+it('모든 채널 페이지를 조회하고 Slack Connect 채널은 제외한다', async () => {
   request
     .mockResolvedValueOnce(
       Response.json({
@@ -77,8 +82,8 @@ it('reads both channel pages and skips Slack Connect channels', async () => {
   expect(nextPage.searchParams.get('exclude_archived')).toBe('true');
 });
 
-it('posts the saved snapshot summary through the bot and records the message timestamp', async () => {
-  db.mockResolvedValueOnce(baseDelivery).mockResolvedValue(null);
+it('저장된 스냅샷 요약을 봇으로 게시하고 메시지 타임스탬프를 기록한다', async () => {
+  claim.mockResolvedValueOnce(baseDelivery);
   request
     .mockResolvedValueOnce(Response.json({ ok: true, channels: [fixtureChannel] }))
     .mockResolvedValueOnce(Response.json({ ok: true, ts: '1234.5' }));
@@ -107,63 +112,63 @@ it('posts the saved snapshot summary through the bot and records the message tim
   expect(message.text).toContain('프론트엔드 0건 · Android 2건 · iOS 3건');
   expect(message.text).not.toContain('React Native');
   expect(message.text).toContain('https://dnd-preview.vercel.app/admin?section=admissions&tab=counts');
-  expect(db).toHaveBeenCalledWith('finish_slack_admissions_alert', {
-    delivery_id: 1,
-    selected_attempt: 'attempt',
+  expect(finish).toHaveBeenCalledWith({
+    deliveryId: 1,
+    attemptId: 'attempt',
     outcome: 'sent',
-    message_ts: '1234.5',
-    failure_code: null,
+    messageTs: '1234.5',
+    failureCode: null,
   });
 });
 
-it('does not contact Slack when a duplicate request cannot claim the delivery', async () => {
-  db.mockResolvedValueOnce(null);
+it('중복 요청이 발송을 선점하지 못하면 Slack을 호출하지 않는다', async () => {
+  claim.mockResolvedValueOnce(null);
 
   await deliverSlackAdmissionAlert(1);
 
   expect(request).not.toHaveBeenCalled();
-  expect(db).toHaveBeenCalledExactlyOnceWith('claim_slack_admissions_delivery', { target_delivery_id: 1 });
+  expect(claim).toHaveBeenCalledExactlyOnceWith(1);
+  expect(finish).not.toHaveBeenCalled();
 });
 
-it('records an uncertain send without issuing another post and defers explicit rate limits', async () => {
-  db.mockResolvedValueOnce(baseDelivery).mockResolvedValue(null);
+it('불확실한 발송은 재게시하지 않고 기록하며 명시적 레이트 리밋은 지연 재시도한다', async () => {
+  claim.mockResolvedValueOnce(baseDelivery);
   request
     .mockResolvedValueOnce(Response.json({ ok: true, channels: [fixtureChannel] }))
     .mockRejectedValueOnce(new Error('local simulated timeout'));
   await deliverSlackAdmissionAlert(1);
   expect(request).toHaveBeenCalledTimes(2);
-  expect(db).toHaveBeenCalledWith('finish_slack_admissions_alert', expect.objectContaining({ outcome: 'unknown' }));
+  expect(finish).toHaveBeenCalledWith(expect.objectContaining({ outcome: 'unknown' }));
 
-  db.mockReset().mockResolvedValueOnce(baseDelivery).mockResolvedValue(null);
+  claim.mockReset().mockResolvedValueOnce(baseDelivery);
+  finish.mockReset();
   request
     .mockReset()
     .mockResolvedValueOnce(Response.json({ ok: true, channels: [fixtureChannel] }))
     .mockResolvedValueOnce(new Response(null, { status: 429, headers: { 'Retry-After': '90' } }));
   await deliverSlackAdmissionAlert(1);
-  expect(db).toHaveBeenLastCalledWith(
-    'finish_slack_admissions_alert',
+  expect(finish).toHaveBeenLastCalledWith(
     expect.objectContaining({
       outcome: 'pending',
-      retry_seconds: 90,
+      retrySeconds: 90,
     }),
   );
 });
 
-it('checks channel membership again before sending to an already saved destination', async () => {
-  db.mockResolvedValueOnce(baseDelivery).mockResolvedValue(null);
+it('이미 저장된 채널로 발송하기 전에도 채널 멤버십을 다시 확인한다', async () => {
+  claim.mockResolvedValueOnce(baseDelivery);
   request.mockResolvedValueOnce(Response.json({ ok: true, channels: [] }));
   await deliverSlackAdmissionAlert(1);
   expect(request).toHaveBeenCalledTimes(1);
-  expect(db).toHaveBeenCalledWith(
-    'finish_slack_admissions_alert',
+  expect(finish).toHaveBeenCalledWith(
     expect.objectContaining({
       outcome: 'failed',
-      failure_code: 'channel_unavailable',
+      failureCode: 'channel_unavailable',
     }),
   );
 });
 
-it('accepts test and summary settings and rejects retired alert settings', () => {
+it('테스트 및 요약 설정은 허용하고 폐기된 알림 설정은 거부한다', () => {
   const selected = { channelId: fixtureChannel.id };
   expect(slackAdmissionRequest.parse({ ...selected, action: 'test' })).toEqual({ ...selected, action: 'test' });
   const save = { ...selected, action: 'save', enabled: true };

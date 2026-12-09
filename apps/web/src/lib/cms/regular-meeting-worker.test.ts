@@ -1,22 +1,32 @@
 import { createMeetingMinutes } from './meeting-notion';
+import {
+  claimRegularMeeting,
+  claimRegularMeetingReminder,
+  finishRegularMeeting,
+  finishRegularMeetingReminder,
+} from './regular-meeting-repository';
 import { runRegularMeeting, runRegularMeetingReminder } from './regular-meeting-worker';
 import { postSlackMessage } from './slack-bot';
 import { requireNoticeChannel } from './slack-notice-delivery';
-import { rpc } from './supabase';
 
 vi.mock('./meeting-notion', () => ({ createMeetingMinutes: vi.fn<typeof createMeetingMinutes>() }));
+vi.mock('./regular-meeting-repository', () => ({
+  claimRegularMeeting: vi.fn<typeof claimRegularMeeting>(),
+  claimRegularMeetingReminder: vi.fn<typeof claimRegularMeetingReminder>(),
+  finishRegularMeeting: vi.fn<typeof finishRegularMeeting>(),
+  finishRegularMeetingReminder: vi.fn<typeof finishRegularMeetingReminder>(),
+}));
 vi.mock('./slack-bot', () => ({ postSlackMessage: vi.fn<typeof postSlackMessage>() }));
 vi.mock('./slack-notice-delivery', () => ({ requireNoticeChannel: vi.fn<typeof requireNoticeChannel>() }));
-vi.mock('./supabase', () => ({ rpc: vi.fn<typeof rpc>() }));
 
 const meeting_date = '2026-12-09';
-const claim = { meeting_date, approver_id: 'UMEMBER', channel_id: 'CSELECTED' };
+const claim = { meeting_date, approver_id: 'UMEMBER', channel_id: 'CSELECTED', meeting_time: '21:00:00' };
 const page = 'https://www.notion.so/meeting';
 
 beforeEach(() => vi.resetAllMocks());
 
-it('sends the confirmation DM without creating a Notion page or posting the channel announcement', async () => {
-  vi.mocked(rpc).mockResolvedValueOnce({ ...claim, state: 'requesting' });
+it('확인 DM만 발송하고 Notion 페이지 생성이나 채널 공지는 하지 않는다', async () => {
+  vi.mocked(claimRegularMeeting).mockResolvedValueOnce({ ...claim, state: 'requesting' });
   vi.mocked(postSlackMessage).mockResolvedValueOnce('1796745600.000001');
 
   expect(await runRegularMeeting()).toBe('requested');
@@ -29,13 +39,13 @@ it('sends the confirmation DM without creating a Notion page or posting the chan
   );
 });
 
-it('posts the page only after approval and persists the announcement receipt', async () => {
-  vi.mocked(rpc).mockResolvedValueOnce({ ...claim, state: 'publishing' });
+it('승인 후에만 페이지를 게시하고 공지 영수증을 저장한다', async () => {
+  vi.mocked(claimRegularMeeting).mockResolvedValueOnce({ ...claim, state: 'publishing' });
   vi.mocked(createMeetingMinutes).mockResolvedValueOnce(page);
   vi.mocked(postSlackMessage).mockResolvedValueOnce('1796745600.000001');
 
   expect(await runRegularMeeting(meeting_date)).toBe('sent');
-  expect(rpc).toHaveBeenNthCalledWith(1, 'claim_regular_meeting', { selected_day: meeting_date });
+  expect(claimRegularMeeting).toHaveBeenCalledExactlyOnceWith(meeting_date);
   expect(createMeetingMinutes).toHaveBeenCalledExactlyOnceWith(meeting_date);
   expect(postSlackMessage).toHaveBeenCalledExactlyOnceWith(
     'CSELECTED',
@@ -49,46 +59,45 @@ it('posts the page only after approval and persists the announcement receipt', a
       '공유하거나 논의할 내용은 회의 전에 회의록의 *안건*에 적어 주세요.',
     ].join('\n'),
   );
-  expect(rpc).toHaveBeenLastCalledWith('finish_regular_meeting', {
+  expect(finishRegularMeeting).toHaveBeenLastCalledWith({
     day: meeting_date,
     expected: 'publishing',
     outcome: 'sent',
-    page_url: page,
-    message_ts: '1796745600.000001',
+    pageUrl: page,
+    messageTs: '1796745600.000001',
   });
 });
 
-it('leaves an uncertain announcement for review without repeating the remote write', async () => {
-  vi.mocked(rpc).mockResolvedValueOnce({ ...claim, state: 'publishing' });
+it('불확실한 공지는 원격 쓰기를 재시도하지 않고 검토 대기 상태로 남긴다', async () => {
+  vi.mocked(claimRegularMeeting).mockResolvedValueOnce({ ...claim, state: 'publishing' });
   vi.mocked(createMeetingMinutes).mockResolvedValueOnce(page);
   vi.mocked(postSlackMessage).mockRejectedValueOnce(new Error('timed out'));
 
   expect(await runRegularMeeting()).toBe('needs_review');
   expect(postSlackMessage).toHaveBeenCalledOnce();
-  expect(rpc).toHaveBeenLastCalledWith('finish_regular_meeting', expect.objectContaining({ outcome: 'needs_review' }));
+  expect(finishRegularMeeting).toHaveBeenLastCalledWith(expect.objectContaining({ outcome: 'needs_review' }));
   expect(postSlackMessage).toHaveBeenCalledExactlyOnceWith('CSELECTED', expect.stringContaining(page));
 });
 
-it('creates and records the Wednesday minutes even when Slack channel validation fails', async () => {
-  vi.mocked(rpc).mockResolvedValueOnce({ ...claim, state: 'publishing' });
+it('Slack 채널 검증이 실패해도 수요일 회의록을 생성하고 기록한다', async () => {
+  vi.mocked(claimRegularMeeting).mockResolvedValueOnce({ ...claim, state: 'publishing' });
   vi.mocked(createMeetingMinutes).mockResolvedValueOnce(page);
   vi.mocked(requireNoticeChannel).mockRejectedValueOnce(new Error('unavailable'));
 
   expect(await runRegularMeeting(meeting_date)).toBe('needs_review');
   expect(createMeetingMinutes).toHaveBeenCalledExactlyOnceWith(meeting_date);
-  expect(rpc).toHaveBeenNthCalledWith(
-    2,
-    'finish_regular_meeting',
+  expect(finishRegularMeeting).toHaveBeenNthCalledWith(
+    1,
     expect.objectContaining({
       outcome: 'publishing',
-      page_url: page,
+      pageUrl: page,
     }),
   );
   expect(postSlackMessage).not.toHaveBeenCalled();
 });
 
-it('uses the changed weekday in the confirmation DM', async () => {
-  vi.mocked(rpc).mockResolvedValueOnce({ ...claim, meeting_date: '2026-12-11', state: 'requesting' });
+it('확인 DM에 변경된 요일을 반영한다', async () => {
+  vi.mocked(claimRegularMeeting).mockResolvedValueOnce({ ...claim, meeting_date: '2026-12-11', state: 'requesting' });
   vi.mocked(postSlackMessage).mockResolvedValueOnce('1796745600.000001');
 
   expect(await runRegularMeeting()).toBe('requested');
@@ -98,8 +107,13 @@ it('uses the changed weekday in the confirmation DM', async () => {
   );
 });
 
-it('posts the claimed reminder with the existing Notion link and records its own Slack receipt', async () => {
-  vi.mocked(rpc).mockResolvedValueOnce({ ...claim, channel_id: 'CREMINDERS', meeting_time: '20:30', notion_url: page });
+it('선점한 리마인더를 기존 Notion 링크와 함께 게시하고 별도의 Slack 영수증을 기록한다', async () => {
+  vi.mocked(claimRegularMeetingReminder).mockResolvedValueOnce({
+    meeting_date,
+    channel_id: 'CREMINDERS',
+    meeting_time: '20:30',
+    notion_url: page,
+  });
   vi.mocked(postSlackMessage).mockResolvedValueOnce('1796780000.000001');
 
   expect(await runRegularMeetingReminder()).toBe('sent');
@@ -113,8 +127,5 @@ it('posts the claimed reminder with the existing Notion link and records its own
     ].join('\n'),
   );
   expect(createMeetingMinutes).not.toHaveBeenCalled();
-  expect(rpc).toHaveBeenLastCalledWith('finish_regular_meeting_reminder', {
-    day: meeting_date,
-    message_ts: '1796780000.000001',
-  });
+  expect(finishRegularMeetingReminder).toHaveBeenLastCalledWith(meeting_date, '1796780000.000001');
 });

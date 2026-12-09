@@ -1,9 +1,12 @@
 import { createHmac, timingSafeEqual } from 'node:crypto';
 import { isIP } from 'node:net';
 
+import { and, eq, sql } from 'drizzle-orm';
+
 import { identity, statuses } from './admissions-contract';
+import { cmsDb } from './db';
 import { blindIndex, decryptIdentity } from './identity';
-import { rpc } from './supabase';
+import { admissionEvents, admissionRateLimits, applicationResults, applications } from './schema';
 
 const errors = {
   C001: [422, '잘못된 입력값입니다'],
@@ -41,7 +44,17 @@ export type CurrentEvent = { id: number; name: string; resultAnnouncementDateTim
 
 export async function currentEvent(request: Request) {
   try {
-    const event = await rpc<CurrentEvent | null>('current_admission');
+    const rows = await cmsDb()
+      .select({
+        id: admissionEvents.id,
+        name: admissionEvents.name,
+        resultAnnouncementDateTime: sql<string>`to_char(${admissionEvents.startsAt} at time zone 'Asia/Seoul', 'YYYY-MM-DD"T"HH24:MI:SS') || '+09:00'`,
+        isResultAnnounced: sql<boolean>`(${admissionEvents.ready} and statement_timestamp() >= ${admissionEvents.startsAt} and (${admissionEvents.endsAt} is null or statement_timestamp() < ${admissionEvents.endsAt}))`,
+      })
+      .from(admissionEvents)
+      .where(eq(admissionEvents.isCurrent, true))
+      .limit(1);
+    const event = rows.at(0) ?? null;
     return event ? Response.json(event, { headers: headers(request) }) : error(request, 'EV001');
   } catch {
     return error(request, 'C004');
@@ -51,6 +64,63 @@ export async function currentEvent(request: Request) {
 type CheckResult =
   | { code: 'AP001' | 'AP002' | 'RATE' }
   | { eventName: string; nameCiphertext: string; status: (typeof statuses)[number] };
+
+async function checkAdmission(
+  eventId: number,
+  nameHash: string,
+  emailHash: string,
+  visitor: string,
+): Promise<CheckResult> {
+  return cmsDb().transaction(async (tx) => {
+    await tx
+      .delete(admissionRateLimits)
+      .where(sql`${admissionRateLimits.bucket} < statement_timestamp() - interval '2 hours'`);
+    const [{ hits }] = (await tx.execute(sql`
+      insert into public.admission_rate_limits as rate (bucket, visitor)
+      values (date_trunc('minute', statement_timestamp()), ${visitor})
+      on conflict on constraint admission_rate_limits_pkey
+      do update set hits = least(rate.hits + 1, 21)
+      returning hits
+    `)) as unknown as [{ hits: number }];
+    if (hits > 20) return { code: 'RATE' };
+
+    const eventRows = await tx
+      .select({
+        id: admissionEvents.id,
+        cohortId: admissionEvents.cohortId,
+        name: admissionEvents.name,
+        open: sql<boolean>`(${admissionEvents.ready} and statement_timestamp() >= ${admissionEvents.startsAt} and (${admissionEvents.endsAt} is null or statement_timestamp() < ${admissionEvents.endsAt}))`,
+      })
+      .from(admissionEvents)
+      .where(eq(admissionEvents.id, eventId))
+      .for('share');
+    const event = eventRows.at(0);
+    if (!event?.open) return { code: 'AP002' };
+
+    const matchRows = await tx
+      .select({ nameCiphertext: applications.nameCiphertext, status: applicationResults.status })
+      .from(applications)
+      .innerJoin(
+        applicationResults,
+        and(
+          eq(applicationResults.cohortId, applications.cohortId),
+          eq(applicationResults.applicationId, applications.id),
+        ),
+      )
+      .where(
+        and(
+          eq(applications.cohortId, event.cohortId),
+          eq(applicationResults.eventId, event.id),
+          eq(applications.nameHmac, nameHash),
+          eq(applications.emailHmac, emailHash),
+        ),
+      )
+      .limit(1);
+    const match = matchRows.at(0);
+    if (!match) return { code: 'AP001' };
+    return { eventName: event.name, nameCiphertext: match.nameCiphertext, status: match.status };
+  });
+}
 
 export async function checkApplicant(request: Request, rawId: string) {
   const eventId = Number(rawId);
@@ -74,12 +144,12 @@ export async function checkApplicant(request: Request, rawId: string) {
     if (!parsed.success) return error(request, 'C001');
     const { name, email } = parsed.data;
     const address = clientAddress(request);
-    const result = await rpc<CheckResult>('check_admission', {
-      event_id: eventId,
-      name_hash: blindIndex('name', name),
-      email_hash: blindIndex('email', email),
-      visitor: blindIndex('visitor', address && isIP(address) ? address : 'unknown'),
-    });
+    const result = await checkAdmission(
+      eventId,
+      blindIndex('name', name),
+      blindIndex('email', email),
+      blindIndex('visitor', address && isIP(address) ? address : 'unknown'),
+    );
     if ('code' in result) return error(request, result.code);
     return Response.json(
       { eventName: result.eventName, name: decryptIdentity('name', result.nameCiphertext), status: result.status },

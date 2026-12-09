@@ -1,10 +1,11 @@
 import { acceptsJsonMutation } from '@/app/api/request-guards';
 import { contentAssets, editableContent } from '@/lib/cms/content';
 import { contentRequest, safeContentLink } from '@/lib/cms/content-contract';
+import { softDeleteOrganizer, writeContentRecord } from '@/lib/cms/content-repository';
 import { requireAttachableMedia } from '@/lib/cms/media-assets';
 import { publishWithMedia } from '@/lib/cms/media-publication';
 import { canAdmin } from '@/lib/cms/permissions';
-import { DatabaseError, rpc } from '@/lib/cms/supabase';
+import { DatabaseError } from '@/lib/cms/supabase';
 
 export const maxDuration = 60;
 const headers = { 'Cache-Control': 'private, no-store' };
@@ -20,14 +21,14 @@ export async function POST(request: Request) {
     if (!parsed.success) return Response.json({ message: '입력값을 확인해 주세요.' }, { status: 422, headers });
     const { kind, id, action, revisionId, editNumber } = parsed.data;
     const write = (payload: unknown) =>
-      rpc('write_content', {
+      writeContentRecord({
         actor,
         kind,
-        selected_id: id,
-        expected_revision: revisionId,
-        expected_edit: editNumber,
-        operation: action,
-        input: payload,
+        selectedId: id,
+        expectedRevision: revisionId,
+        expectedEdit: editNumber,
+        operation: action as 'save' | 'publish' | 'unpublish',
+        payload,
       });
     let result: unknown;
     if (parsed.data.action === 'save') {
@@ -56,11 +57,11 @@ export async function POST(request: Request) {
       }
       result = await publishWithMedia(contentAssets(draft), write);
     } else if (action === 'delete') {
-      result = await rpc('soft_delete_organizer', {
+      result = await softDeleteOrganizer({
         actor,
-        selected_id: id,
-        expected_revision: revisionId,
-        expected_edit: editNumber,
+        selectedId: id!,
+        expectedRevision: revisionId,
+        expectedEdit: editNumber,
       });
     } else {
       result = await write({});

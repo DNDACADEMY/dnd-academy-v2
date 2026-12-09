@@ -1,31 +1,16 @@
 import 'server-only';
 import { applicationTracks, developerPositions } from './application-count-contract';
-import type { SlackAdmissionSettings } from './slack-admissions-contract';
+import {
+  claimSlackAdmissionsDelivery,
+  finishSlackAdmissionsAlert,
+  readSlackAdmissionSettingsRecord,
+  type SlackAdmissionsDeliveryClaim,
+  type SlackAdmissionsSnapshot,
+} from './slack-admissions-repository';
 import { listSlackChannels, postSlackMessage, SlackBotError, type SlackMessage } from './slack-bot';
-import { rpc } from './supabase';
 
-type Snapshot = {
-  designer_count: number | null;
-  backend_count: number | null;
-  frontend_count: number | null;
-  android_count: number | null;
-  ios_count: number | null;
-  react_native_count: number | null;
-  flutter_count: number | null;
-  unclassified_count: number | null;
-};
-
-type Delivery = {
-  id: number;
-  attemptId: string;
-  channelId: string;
-  cohort: number;
-  eventAt: string;
-  startsToday: boolean;
-  snapshotHour: string | null;
-  snapshot: Snapshot | null;
-  baseline: Snapshot | null;
-};
+type Snapshot = SlackAdmissionsSnapshot;
+type Delivery = SlackAdmissionsDeliveryClaim;
 
 const frontendPositions = {
   frontend_count: developerPositions.frontend,
@@ -143,16 +128,14 @@ function formatAlert(delivery: Delivery): SlackMessage {
 }
 
 export function readSlackAdmissionSettings(actor: string) {
-  return rpc<SlackAdmissionSettings>('read_slack_admissions_settings', { actor });
+  return readSlackAdmissionSettingsRecord(actor);
 }
 
 export async function deliverSlackAdmissionAlert(deliveryId: number) {
-  const delivery = await rpc<Delivery | null>('claim_slack_admissions_delivery', {
-    target_delivery_id: deliveryId,
-  });
+  const delivery = await claimSlackAdmissionsDelivery(deliveryId);
   if (!delivery) return;
 
-  const attempt = { delivery_id: delivery.id, selected_attempt: delivery.attemptId };
+  const attempt = { deliveryId: delivery.id, attemptId: delivery.attemptId };
   let ts: string;
   try {
     const channels = await listSlackChannels();
@@ -161,15 +144,15 @@ export async function deliverSlackAdmissionAlert(deliveryId: number) {
   } catch (reason) {
     const error = reason instanceof SlackBotError ? reason : new SlackBotError('unexpected', undefined, true);
     const rateLimited = error.code === 'rate_limited' && error.retryAfter !== undefined;
-    await rpc('finish_slack_admissions_alert', {
+    await finishSlackAdmissionsAlert({
       ...attempt,
       outcome: rateLimited ? 'pending' : error.uncertain ? 'unknown' : 'failed',
-      message_ts: null,
-      failure_code: error.code,
-      retry_seconds: rateLimited ? error.retryAfter : null,
+      messageTs: null,
+      failureCode: error.code,
+      retrySeconds: rateLimited ? error.retryAfter : null,
     });
     return;
   }
 
-  await rpc('finish_slack_admissions_alert', { ...attempt, outcome: 'sent', message_ts: ts, failure_code: null });
+  await finishSlackAdmissionsAlert({ ...attempt, outcome: 'sent', messageTs: ts, failureCode: null });
 }

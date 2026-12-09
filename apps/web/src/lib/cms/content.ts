@@ -1,13 +1,23 @@
 import 'server-only';
 import type { Organizer, OrganizerCard, OrganizerDirectory, Project } from '@dnd-academy/core';
+import { and, asc, desc, eq, inArray, isNotNull, or, sql } from 'drizzle-orm';
 
-import { type ContentKind, type ContentRecord, type ContentSummary } from './content-contract';
+import { type ContentKind } from './content-contract';
 import { organizerPresentation } from './content-presentation';
-import { publicMedia } from './media-assets';
+import { readContentWorkspace, readEditableContent } from './content-repository';
+import { cmsDb, withDbError } from './db';
+import { publicBucket, publicMedia } from './media-assets';
 import { projectReadRepository } from './project-read-repository';
 import { createProjectReader } from './project-reader';
 import { publishedContent } from './published-content-repository';
-import { database, DatabaseError, rpc } from './supabase';
+import {
+  cohorts,
+  mediaAssetsTable,
+  organizerRevisions,
+  organizerRevisionSkills,
+  projectRevisionsFull,
+  skills,
+} from './schema';
 
 export { contentAssets } from './published-content-repository';
 
@@ -19,51 +29,84 @@ export function contentEnabled() {
 }
 
 export async function contentSkills() {
-  const pageSize = 500;
-  const skills: string[] = [];
-  for (let offset = 0; ; offset += pageSize) {
-    const { data, error } = await database()
-      .from('skills')
-      .select('label')
-      .order('id')
-      .range(offset, offset + pageSize - 1);
-    if (error) throw new DatabaseError(error.code);
-    skills.push(...data.map(({ label }) => label));
-    if (data.length < pageSize) return skills.toSorted((a, b) => a.localeCompare(b, 'ko'));
-  }
+  const rows = await withDbError(() => cmsDb().select({ label: skills.label }).from(skills).orderBy(asc(skills.id)));
+  return rows.map(({ label }) => label).toSorted((a, b) => a.localeCompare(b, 'ko'));
 }
 
 export function editableContent(actor: string, kind: ContentKind, id?: number) {
-  return rpc<ContentRecord[]>('editable_content', { actor, kind, selected_id: id ?? null });
+  return readEditableContent(actor, kind, id);
 }
 
 export function contentWorkspace(actor: string, kind: ContentKind, id: number | null) {
-  return rpc<{ rows: ContentSummary[]; initial: ContentRecord | null }>('content_workspace', {
-    actor,
-    kind,
-    selected_id: id,
-  });
+  return readContentWorkspace(actor, kind, id);
 }
 
 export type ProjectCard = Pick<Project, 'id' | 'title' | 'thumbnail'>;
 
 export async function cmsProjectCards(ids?: number[]): Promise<ProjectCard[]> {
-  const rows = await rpc<{ id: number; title: string; legacy_thumbnail: string | null; object_key: string | null }[]>(
-    'published_project_cards',
-    { featured_ids: ids ?? null },
+  const rows = await withDbError(() =>
+    cmsDb()
+      .select({
+        id: projectRevisionsFull.parentId,
+        title: projectRevisionsFull.title,
+        legacyThumbnail: projectRevisionsFull.legacyThumbnail,
+        objectKey: mediaAssetsTable.objectKey,
+        ordinal: cohorts.ordinal,
+      })
+      .from(projectRevisionsFull)
+      .innerJoin(cohorts, eq(cohorts.id, projectRevisionsFull.cohortId))
+      .leftJoin(
+        mediaAssetsTable,
+        and(
+          eq(mediaAssetsTable.id, projectRevisionsFull.thumbnailId),
+          eq(mediaAssetsTable.ready, true),
+          eq(mediaAssetsTable.bucket, publicBucket),
+        ),
+      )
+      .where(
+        and(
+          eq(projectRevisionsFull.state, 'published'),
+          ids ? inArray(projectRevisionsFull.parentId, ids.length ? ids : [-1]) : undefined,
+          or(sql`nullif(${projectRevisionsFull.legacyThumbnail}, '') is not null`, isNotNull(mediaAssetsTable.id)),
+        ),
+      )
+      .orderBy(desc(cohorts.ordinal), asc(projectRevisionsFull.parentId)),
   );
-  return rows.map(({ id, title, legacy_thumbnail, object_key }) => ({
+
+  const sorted = ids
+    ? [...rows].sort((a, b) => {
+        const ai = ids.indexOf(a.id);
+        const bi = ids.indexOf(b.id);
+        if (ai !== bi) return (ai === -1 ? Number.MAX_SAFE_INTEGER : ai) - (bi === -1 ? Number.MAX_SAFE_INTEGER : bi);
+        return b.ordinal !== a.ordinal ? b.ordinal - a.ordinal : a.id - b.id;
+      })
+    : rows;
+
+  return sorted.slice(0, 20).map(({ id, title, legacyThumbnail, objectKey }) => ({
     id,
     title,
-    thumbnail: object_key ? publicMedia(object_key) : (legacy_thumbnail ?? ''),
+    thumbnail: objectKey ? publicMedia(objectKey) : (legacyThumbnail ?? ''),
   }));
 }
 
 export async function cmsProjectPdf(id: number) {
-  const row = await rpc<{ object_key: string | null; legacy_pdf: string | null } | null>('published_project_pdf', {
-    selected_id: id,
-  });
-  return row?.object_key ? publicMedia(row.object_key) : row?.legacy_pdf;
+  const rows = await withDbError(() =>
+    cmsDb()
+      .select({ objectKey: mediaAssetsTable.objectKey, legacyPdf: projectRevisionsFull.legacyPdf })
+      .from(projectRevisionsFull)
+      .leftJoin(
+        mediaAssetsTable,
+        and(
+          eq(mediaAssetsTable.id, projectRevisionsFull.pdfId),
+          eq(mediaAssetsTable.ready, true),
+          eq(mediaAssetsTable.bucket, publicBucket),
+        ),
+      )
+      .where(and(eq(projectRevisionsFull.state, 'published'), eq(projectRevisionsFull.parentId, id)))
+      .limit(1),
+  );
+  const row = rows.at(0);
+  return row?.objectKey ? publicMedia(row.objectKey) : row?.legacyPdf;
 }
 
 export async function cmsOrganizer(id: number): Promise<Organizer | undefined> {
@@ -75,20 +118,68 @@ export async function cmsOrganizer(id: number): Promise<Organizer | undefined> {
 }
 
 export async function cmsOrganizerDirectory(): Promise<OrganizerDirectory> {
-  type DirectoryCard = Omit<OrganizerCard, 'thumbnail' | 'emoji'> & {
-    legacyThumbnail: string | null;
-    objectKey: string | null;
-    emoji: string | null;
-  };
-  const { active, former } = await rpc<{ active: DirectoryCard[]; former: OrganizerDirectory['former'] }>(
-    'published_organizer_directory',
+  const db = cmsDb();
+  const [activeRows, formerRows] = await withDbError(() =>
+    Promise.all([
+      db
+        .select({
+          revisionId: organizerRevisions.id,
+          id: organizerRevisions.parentId,
+          name: organizerRevisions.name,
+          dndPosition: organizerRevisions.position,
+          oneLineIntroduction: organizerRevisions.introduction,
+          emoji: organizerRevisions.emoji,
+          legacyThumbnail: organizerRevisions.legacyThumbnail,
+          objectKey: mediaAssetsTable.objectKey,
+        })
+        .from(organizerRevisions)
+        .leftJoin(
+          mediaAssetsTable,
+          and(
+            eq(mediaAssetsTable.id, organizerRevisions.thumbnailId),
+            eq(mediaAssetsTable.bucket, publicBucket),
+            eq(mediaAssetsTable.ready, true),
+            eq(mediaAssetsTable.publicationPending, false),
+          ),
+        )
+        .where(and(eq(organizerRevisions.state, 'published'), eq(organizerRevisions.activityStatus, 'active')))
+        .orderBy(asc(organizerRevisions.parentId)),
+      db
+        .select({ id: organizerRevisions.parentId, name: organizerRevisions.name })
+        .from(organizerRevisions)
+        .where(and(eq(organizerRevisions.state, 'published'), eq(organizerRevisions.activityStatus, 'former')))
+        .orderBy(asc(organizerRevisions.parentId)),
+    ]),
   );
+
+  const activeRevIds = activeRows.map((r) => r.revisionId);
+  const skillRows = activeRevIds.length
+    ? await withDbError(() =>
+        db
+          .select({ revisionId: organizerRevisionSkills.revisionId, label: skills.label })
+          .from(organizerRevisionSkills)
+          .innerJoin(skills, eq(skills.id, organizerRevisionSkills.skillId))
+          .where(inArray(organizerRevisionSkills.revisionId, activeRevIds))
+          .orderBy(asc(organizerRevisionSkills.ordinal)),
+      )
+    : [];
+  const skillsByRev = new Map<number, string[]>();
+  for (const row of skillRows) {
+    const list = skillsByRev.get(row.revisionId) ?? [];
+    list.push(row.label);
+    skillsByRev.set(row.revisionId, list);
+  }
+
   return {
-    former,
-    active: active.map(({ objectKey, legacyThumbnail, emoji, ...card }) => ({
-      ...card,
-      thumbnail: objectKey ? publicMedia(objectKey) : (legacyThumbnail ?? undefined),
-      emoji: emoji ?? undefined,
-    })),
+    former: formerRows,
+    active: activeRows.map(
+      ({ revisionId, objectKey, legacyThumbnail, emoji, dndPosition, ...card }): OrganizerCard => ({
+        ...card,
+        dndPosition: dndPosition as OrganizerCard['dndPosition'],
+        technicalStack: skillsByRev.get(revisionId) ?? [],
+        thumbnail: objectKey ? publicMedia(objectKey) : (legacyThumbnail ?? undefined),
+        emoji: emoji ?? undefined,
+      }),
+    ),
   };
 }

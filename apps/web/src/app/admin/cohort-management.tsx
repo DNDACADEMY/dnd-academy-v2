@@ -1,9 +1,9 @@
 import Link from 'next/link';
 
+import { readCohortScheduleSummary } from '@/lib/cms/admin-workspace';
 import { readCohortEvents } from '@/lib/cms/admissions';
 import type { Permission } from '@/lib/cms/permissions';
 import { readCohortRecruitment } from '@/lib/cms/recruitment';
-import { database } from '@/lib/cms/supabase';
 
 import { adminHref, type AdminCohort, cohortScheduleTabs, type CohortScheduleTab } from './admin-route';
 import { CohortActivity } from './cohort-activity';
@@ -55,18 +55,15 @@ export default async function CohortManagement({
     );
   }
 
-  const db = database();
-  const [periods, recruitment, recruitmentDates, events] = await Promise.all([
-    db.from('cohort_week_periods').select('week,starts_on,ends_on').eq('cohort_id', cohort.id).order('week'),
+  const [schedule, recruitment, events] = await Promise.all([
+    readCohortScheduleSummary(cohort.id, !canEditAdmissions).catch(() => {
+      throw new Error('기수 일정을 불러오지 못했습니다.');
+    }),
     canEditAdmissions ? readCohortRecruitment(cohort.id) : null,
-    !canEditAdmissions
-      ? db.from('recruitment_controls').select('starts_at,ends_at').eq('cohort_id', cohort.id).maybeSingle()
-      : null,
     readCohortEvents(cohort.id),
   ]);
-  if (periods.error || recruitmentDates?.error) throw new Error('기수 일정을 불러오지 못했습니다.');
-  const start = recruitment?.startsAt ?? recruitmentDates?.data?.starts_at;
-  const end = recruitment?.endsAt ?? recruitmentDates?.data?.ends_at;
+  const start = recruitment?.startsAt ?? schedule.recruitmentDates?.starts_at;
+  const end = recruitment?.endsAt ?? schedule.recruitmentDates?.ends_at;
   const isLive = cohort.id === activeCohortId;
   const event = events.find(({ id }) => id === eventId) ?? events.find(({ is_current }) => is_current) ?? events[0];
   const eventMissing = eventId !== undefined && !events.some(({ id }) => id === eventId);
@@ -99,7 +96,7 @@ export default async function CohortManagement({
         </div>
         <div>
           <dt>활동 주차</dt>
-          <dd>{periods.data.length ? `${periods.data.length}주` : '미설정'}</dd>
+          <dd>{schedule.periods.length ? `${schedule.periods.length}주` : '미설정'}</dd>
         </div>
       </dl>
 
@@ -177,7 +174,7 @@ export default async function CohortManagement({
           key={cohort.id}
           id={cohort.id}
           ordinal={cohort.ordinal}
-          initial={periods.data}
+          initial={schedule.periods}
           editable={canEditActivity}
         />
       )}

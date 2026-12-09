@@ -4,16 +4,25 @@ import type { mediaAssets, previewMedia } from './media-assets';
 import { approveSubmissions, inspectSubmission, reviewApproval } from './submission-approval';
 import { type Submission, organizerProfileFrom } from './submission-contract';
 import { processSubmissionPublication } from './submission-publication';
-import { rpc } from './supabase';
+import {
+  advanceSubmissionPublication,
+  claimSubmissionPublication,
+  queueReviewedSubmissionPublication,
+  readAdminSubmissionReview,
+  releaseSubmissionPublication,
+} from './submission-publication-repository';
 
 vi.mock('./content', () => ({ contentAssets: vi.fn<typeof contentAssets>(() => []) }));
 vi.mock('./media-assets', () => ({
   mediaAssets: vi.fn<typeof mediaAssets>(async () => new Map()),
   previewMedia: vi.fn<typeof previewMedia>(async () => []),
 }));
-vi.mock('./supabase', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('./supabase')>()),
-  rpc: vi.fn<typeof rpc>(),
+vi.mock('./submission-publication-repository', () => ({
+  advanceSubmissionPublication: vi.fn<typeof advanceSubmissionPublication>(),
+  claimSubmissionPublication: vi.fn<typeof claimSubmissionPublication>(),
+  queueReviewedSubmissionPublication: vi.fn<typeof queueReviewedSubmissionPublication>(),
+  readAdminSubmissionReview: vi.fn<typeof readAdminSubmissionReview>(),
+  releaseSubmissionPublication: vi.fn<typeof releaseSubmissionPublication>(),
 }));
 
 const actor = 'admin';
@@ -74,14 +83,14 @@ function review(
 
 beforeEach(() => vi.clearAllMocks());
 
-it('shows only effective publication changes and keeps unrelated edits to the live profile', async () => {
+it('실제 게시 변경사항만 표시하고 라이브 프로필의 무관한 수정은 유지한다', async () => {
   const current = {
     ...base,
     revisionId: 2,
     description: '링크 발급 후 관리자가 게시한 소개',
   };
   const row = review({ name: '수정한 이름' }, current);
-  vi.mocked(rpc).mockResolvedValueOnce([row]);
+  vi.mocked(readAdminSubmissionReview).mockResolvedValueOnce([row]);
 
   const result = await inspectSubmission(actor, row.submission.id);
 
@@ -89,24 +98,28 @@ it('shows only effective publication changes and keeps unrelated edits to the li
   expect(result.draft).toMatchObject({ name: '수정한 이름', description: current.description, links: [] });
 });
 
-it('rejects a stale review even when the concurrent edit does not conflict with the submission', async () => {
+it('동시 수정이 제출 내용과 충돌하지 않아도 오래된 검토본의 승인은 거부한다', async () => {
   const row = review({ name: '새 이름' });
   const updated = { ...row, current: { ...base, revisionId: 2, description: '별도로 바뀐 소개' } };
-  vi.mocked(rpc).mockResolvedValueOnce([row]).mockResolvedValueOnce([updated]);
+  vi.mocked(readAdminSubmissionReview).mockResolvedValueOnce([row]).mockResolvedValueOnce([updated]);
 
   const original = await reviewApproval(actor, [row.submission.id]);
   expect(original.conflicts).toEqual([]);
   await expect(approveSubmissions(actor, [row.submission.id], original.fingerprint)).rejects.toMatchObject({
     code: '40001',
   });
-  expect(rpc).toHaveBeenCalledTimes(2);
+  expect(readAdminSubmissionReview).toHaveBeenCalledTimes(2);
+  expect(queueReviewedSubmissionPublication).not.toHaveBeenCalled();
 });
 
-it('requires acknowledgement for conflicts and rejects acknowledgement of an older review', async () => {
+it('충돌이 있으면 확인 동의를 요구하고 이전 검토본에 대한 동의는 거부한다', async () => {
   const current = { ...base, revisionId: 2, description: '관리자가 게시한 소개' };
   const row = review({ description: '링크에서 제출한 소개' }, current);
   const updated = { ...row, current: { ...current, revisionId: 3, description: '다시 변경한 소개' } };
-  vi.mocked(rpc).mockResolvedValueOnce([row]).mockResolvedValueOnce([row]).mockResolvedValueOnce([updated]);
+  vi.mocked(readAdminSubmissionReview)
+    .mockResolvedValueOnce([row])
+    .mockResolvedValueOnce([row])
+    .mockResolvedValueOnce([updated]);
 
   const first = await reviewApproval(actor, [row.submission.id]);
   expect(first.conflicts).toEqual([{ id: row.submission.id, field: 'description' }]);
@@ -117,22 +130,22 @@ it('requires acknowledgement for conflicts and rejects acknowledgement of an old
     code: '40001',
   });
 
-  vi.mocked(rpc).mockResolvedValueOnce([updated]).mockResolvedValueOnce([updated]).mockResolvedValueOnce('job-id');
+  vi.mocked(readAdminSubmissionReview).mockResolvedValueOnce([updated]).mockResolvedValueOnce([updated]);
+  vi.mocked(queueReviewedSubmissionPublication).mockResolvedValueOnce('job-id');
   const currentReview = await reviewApproval(actor, [row.submission.id]);
   await expect(approveSubmissions(actor, [row.submission.id], currentReview.fingerprint, true)).resolves.toEqual({
     jobId: 'job-id',
   });
-  expect(rpc).toHaveBeenCalledTimes(6);
-  expect(rpc).toHaveBeenLastCalledWith('queue_reviewed_submission_publication', {
+  expect(queueReviewedSubmissionPublication).toHaveBeenLastCalledWith({
     actor,
-    selected_team: null,
-    link_ids: [row.submission.id],
+    selectedTeam: null,
+    linkIds: [row.submission.id],
     fingerprint: currentReview.fingerprint,
-    expected_versions: { [row.submission.id]: [3, null, null] },
+    expectedVersions: { [row.submission.id]: [3, null, null] },
   });
 });
 
-it('passes the previewed values to publication and preserves independent and conflicting draft edits', async () => {
+it('미리보기 값을 게시에 전달하고 독립·충돌 초안 편집본을 복원한다', async () => {
   const editor: ContentRecord = {
     ...base,
     revisionId: 2,
@@ -146,7 +159,7 @@ it('passes the previewed values to publication and preserves independent and con
     base,
     editor,
   );
-  vi.mocked(rpc).mockResolvedValueOnce([row]).mockResolvedValueOnce([row]);
+  vi.mocked(readAdminSubmissionReview).mockResolvedValueOnce([row]).mockResolvedValueOnce([row]);
   const preview = await inspectSubmission(actor, row.submission.id);
   const { fingerprint: confirmation, conflicts } = await reviewApproval(actor, [row.submission.id]);
 
@@ -156,23 +169,20 @@ it('passes the previewed values to publication and preserves independent and con
   ]);
   expect(conflicts).toEqual([{ id: row.submission.id, field: 'role' }]);
 
-  const published = [{ id: base.id, kind: 'organizer' }];
-  vi.mocked(rpc)
-    .mockResolvedValueOnce({
-      id: 'job-id',
-      state: 'processing',
-      actor,
-      fingerprint: confirmation,
-      linkIds: [row.submission.id],
-      assets: {},
-    })
-    .mockResolvedValueOnce([row])
-    .mockResolvedValueOnce(published);
+  const published = [{ id: base.id, kind: 'organizer' as const }];
+  vi.mocked(claimSubmissionPublication).mockResolvedValueOnce({
+    id: 'job-id',
+    state: 'processing',
+    actor,
+    fingerprint: confirmation,
+    linkIds: [row.submission.id],
+    assets: {},
+  });
+  vi.mocked(readAdminSubmissionReview).mockResolvedValueOnce([row]);
+  vi.mocked(advanceSubmissionPublication).mockResolvedValueOnce(published);
 
   await expect(processSubmissionPublication('job-id')).resolves.toEqual({ state: 'published', published });
-  expect(rpc).toHaveBeenLastCalledWith('advance_submission_publication', {
-    selected_job: 'job-id',
-    worker: expect.any(String),
+  expect(advanceSubmissionPublication).toHaveBeenLastCalledWith('job-id', expect.any(String), {
     items: [
       {
         kind: 'organizer',

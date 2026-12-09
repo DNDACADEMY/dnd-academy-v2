@@ -3,15 +3,12 @@ import { expect, it, vi } from 'vitest';
 import { canAdmin } from '@/lib/cms/permissions';
 import { approveSubmissions } from '@/lib/cms/submission-approval';
 import { dispatchSubmissionPublication } from '@/lib/cms/submission-publication-dispatch';
+import { runAdminSubmissionAction } from '@/lib/cms/submission-repository';
 import { submissionsEnabled, tokenHash } from '@/lib/cms/submissions';
-import { DatabaseError, rpc } from '@/lib/cms/supabase';
+import { DatabaseError } from '@/lib/cms/supabase';
 
 import { POST } from './route';
 
-vi.mock('@/lib/cms/supabase', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/lib/cms/supabase')>()),
-  rpc: vi.fn<typeof rpc>(),
-}));
 vi.mock('@/lib/cms/permissions', () => ({ canAdmin: vi.fn<typeof canAdmin>() }));
 vi.mock('@/lib/cms/submission-approval', () => ({
   approveSubmissions: vi.fn<typeof approveSubmissions>(),
@@ -19,12 +16,15 @@ vi.mock('@/lib/cms/submission-approval', () => ({
 vi.mock('@/lib/cms/submission-publication-dispatch', () => ({
   dispatchSubmissionPublication: vi.fn<typeof dispatchSubmissionPublication>(),
 }));
+vi.mock('@/lib/cms/submission-repository', () => ({
+  runAdminSubmissionAction: vi.fn<typeof runAdminSubmissionAction>(),
+}));
 vi.mock('@/lib/cms/submissions', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/cms/submissions')>()),
   submissionsEnabled: vi.fn<typeof submissionsEnabled>(),
 }));
 
-it('returns the recorded approval job when its first queue send fails', async () => {
+it('첫 큐 전송이 실패해도 DB에 기록된 승인 작업 ID를 반환한다', async () => {
   const jobId = '00000000-0000-4000-8000-000000000001';
   const actor = 'content-admin';
   const linkIds = ['00000000-0000-4000-8000-000000000002'];
@@ -53,7 +53,7 @@ it('returns the recorded approval job when its first queue send fails', async ()
   }
 });
 
-it('issues, extends and revokes a link through the existing endpoint without sending the token to the database', async () => {
+it('원본 토큰을 DB에 보내지 않고 링크를 발급·연장·회수한다', async () => {
   const actor = 'content-admin';
   const id = '00000000-0000-4000-8000-000000000003';
   const expiresAt = '2026-12-19T00:00:00+09:00';
@@ -67,7 +67,10 @@ it('issues, extends and revokes a link through the existing endpoint without sen
   };
   vi.mocked(submissionsEnabled).mockReturnValue(true);
   vi.mocked(canAdmin).mockResolvedValue(actor);
-  vi.mocked(rpc).mockResolvedValueOnce({ id }).mockResolvedValueOnce({ changed: 1 }).mockResolvedValueOnce({ id });
+  vi.mocked(runAdminSubmissionAction)
+    .mockResolvedValueOnce({ id } as never)
+    .mockResolvedValueOnce({ changed: 1 })
+    .mockResolvedValueOnce({ changed: 1 });
   const post = (body: object) =>
     POST(new Request('https://dnd.ac/api/admin/submissions', { method: 'POST', body: JSON.stringify(body) }));
 
@@ -77,20 +80,16 @@ it('issues, extends and revokes a link through the existing endpoint without sen
   const [pathname, token] = path.split('#');
   expect(pathname).toBe('/submit-content/' + id);
   expect(token).toBeTruthy();
-  expect(rpc).toHaveBeenCalledWith('admin_submission_action', {
-    actor,
-    operation: 'issue',
-    input: { ...issue, tokenHash: tokenHash(token) },
-  });
+  expect(runAdminSubmissionAction).toHaveBeenCalledWith(actor, 'issue', { ...issue, tokenHash: tokenHash(token) });
 
   const extension = { scope: 'link', id, expiresAt };
   await expect((await post({ action: 'extend', ...extension })).json()).resolves.toEqual({ changed: 1 });
-  await expect((await post({ action: 'revoke', linkId: id })).json()).resolves.toEqual({ id });
-  expect(rpc).toHaveBeenCalledWith('admin_submission_action', { actor, operation: 'extend', input: extension });
-  expect(rpc).toHaveBeenCalledWith('admin_submission_action', { actor, operation: 'revoke', input: { linkId: id } });
+  await expect((await post({ action: 'revoke', linkId: id })).json()).resolves.toEqual({ changed: 1 });
+  expect(runAdminSubmissionAction).toHaveBeenCalledWith(actor, 'extend', extension);
+  expect(runAdminSubmissionAction).toHaveBeenCalledWith(actor, 'revoke', { linkId: id });
 });
 
-it('requires a fresh reviewed version before queue dispatch', async () => {
+it('큐 발송 전에 최신 검토본 지문을 요구한다', async () => {
   vi.mocked(approveSubmissions).mockClear().mockRejectedValueOnce(new DatabaseError('40001'));
   vi.mocked(dispatchSubmissionPublication).mockClear();
   vi.mocked(submissionsEnabled).mockReturnValue(true);
