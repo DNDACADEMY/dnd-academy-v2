@@ -97,10 +97,24 @@
       }
     }
 
+    .detailBody {
+      display: flex;
+      flex-direction: column;
+      gap: 24px;
+    }
+
     .description {
       white-space: pre-line;
+      max-width: 72ch;
 
       @include text('body1/Regular', 'gray08');
+
+      line-height: 1.7;
+    }
+
+    .galleryImage {
+      border-radius: 8px;
+      border: 1px solid color('gray02');
     }
   }
 

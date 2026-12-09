@@ -7,9 +7,42 @@
     align-items: center;
     gap: 24px;
 
+    .slideLink {
+      position: relative;
+      display: block;
+      border-radius: 8px;
+      overflow: hidden;
+
+      &:hover .slideCaption,
+      &:focus-visible .slideCaption {
+        opacity: 1;
+      }
+
+      &:hover .thumbnail,
+      &:focus-visible .thumbnail {
+        transform: scale(1.03);
+      }
+    }
+
     .thumbnail {
+      display: block;
       object-fit: cover;
       border-radius: 8px;
+      transition: transform 0.25s ease;
+    }
+
+    .slideCaption {
+      position: absolute;
+      inset: auto 0 0;
+      padding: 20px 12px 10px;
+      background: linear-gradient(180deg, transparent 0%, rgb(19 22 28 / 90%) 100%);
+      opacity: 0;
+      transition: opacity 0.2s ease;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+
+      @include text('body2/Bold', 'white');
     }
   }
 }

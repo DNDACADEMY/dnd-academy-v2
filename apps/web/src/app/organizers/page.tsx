@@ -25,7 +25,7 @@ async function Page({ searchParams }: { searchParams?: Promise<SearchParams> }) 
 
   return (
     <>
-      <PageTitle title="운영진" subTitle="DND활동을 실현하게 한 멤버들을 소개합니다." />
+      <PageTitle title="운영진" subTitle="DND 활동을 실현하게 한 멤버들을 소개합니다." />
       <OrganizersPage organizers={organizers} former={former} organizerCount={getOrganizerCount(active)} />
       <ShareAlarmSection />
     </>

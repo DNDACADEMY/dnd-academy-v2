@@ -39,10 +39,12 @@
       display: flex;
       flex-direction: column;
       border-radius: 8px;
-      box-shadow: 1px 1px 0 0 color('gray07') inset;
+      border: 1px solid color('gray07');
+      background-color: rgb(255 255 255 / 2%);
 
       @include sm {
-        box-shadow: none;
+        border: none;
+        background-color: transparent;
         gap: 24px;
       }
 
@@ -121,10 +123,12 @@
       padding: 24px;
       flex-direction: column;
       border-radius: 8px;
-      box-shadow: 1px 1px 0 0 color('gray07') inset;
+      border: 1px solid color('gray07');
+      background-color: rgb(255 255 255 / 2%);
 
       @include sm {
-        box-shadow: none;
+        border: none;
+        background-color: transparent;
         padding: 0;
       }
 

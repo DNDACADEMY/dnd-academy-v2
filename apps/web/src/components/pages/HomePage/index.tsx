@@ -39,9 +39,11 @@ function HomePage({ tab, applicantTotalCount, eventStatus, faqItems, content, re
       <section className={styles.homeSection}>
         <div className={styles.contentsWrapper}>
           <div className={styles.description}>
-            <ClientOnly>
-              <EventStatus eventStatus={eventStatus} />
-            </ClientOnly>
+            <div className={styles.eventStatusSlot}>
+              <ClientOnly>
+                <EventStatus eventStatus={eventStatus} />
+              </ClientOnly>
+            </div>
             <h1 className={styles.title}>
               {`프로젝트에 즐거움을
                 모두에게 기회를`}

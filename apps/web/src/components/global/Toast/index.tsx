@@ -4,7 +4,7 @@ import clsx from 'clsx';
 import { AnimationDefinition, motion } from 'motion/react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
-import { ErrorCircleIcon, InfoCircleIcon, SuccessCircleIcon, WarningIcon } from '@/lib/assets/icons';
+import { CloseIcon, ErrorCircleIcon, InfoCircleIcon, SuccessCircleIcon, WarningIcon } from '@/lib/assets/icons';
 import useToastStore from '@/stores/toast';
 import { upToBottomVariants } from '@/styles/framerVariants';
 
@@ -65,6 +65,8 @@ function Toast() {
     return null;
   }
 
+  const isAlert = type === 'error' || type === 'warn';
+
   return (
     <motion.div
       animate={isOpenToast ? 'visible' : 'hidden'}
@@ -74,12 +76,28 @@ function Toast() {
       onAnimationComplete={handleAnimationComplete}
     >
       <div
+        role={isAlert ? 'alert' : 'status'}
+        aria-live={isAlert ? 'assertive' : 'polite'}
         className={clsx(styles.toastBox, {
           [styles[type]]: type,
         })}
       >
         {icon}
         <div className={styles.toastMessage}>{message}</div>
+        <button
+          type="button"
+          aria-label="알림 닫기"
+          className={styles.closeButton}
+          onClick={() => {
+            if (timer.current) {
+              clearTimeout(timer.current);
+              timer.current = null;
+            }
+            setIsHidden(true);
+          }}
+        >
+          <CloseIcon width={14} height={14} />
+        </button>
       </div>
     </motion.div>
   );

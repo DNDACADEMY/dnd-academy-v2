@@ -32,7 +32,12 @@ export default function OrganizerProfileFields({
             maxLength={10000}
             value={profile[kind].join('\n')}
             placeholder="이력 한 건마다 줄을 바꿔 입력하세요"
-            onChange={(event) => onChange({ ...profile, [kind]: event.target.value.split('\n') })}
+            onChange={(event) =>
+              onChange({
+                ...profile,
+                [kind]: event.target.value === '' ? [] : event.target.value.split('\n'),
+              })
+            }
           />
         </label>
       ))}
