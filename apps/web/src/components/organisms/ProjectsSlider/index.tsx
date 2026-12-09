@@ -13,12 +13,11 @@ async function ProjectsSlider({ projects }: { projects?: ProjectCard[] }) {
 
   return (
     <div className={styles.projectsSlider}>
-      <Marquee pauseOnHover speed={100} className={styles.marquee}>
+      <Marquee pauseOnHover speed={48} className={styles.marquee}>
         <div className={styles.projectSliderWrapper}>
           {items.map(({ id, thumbnail, title }) => (
-            <Link key={id} href={`/projects/${id}`} prefetch={false}>
+            <Link key={id} href={`/projects/${id}`} prefetch={false} className={styles.slideLink}>
               <Image
-                key={id}
                 src={thumbnail}
                 alt={title}
                 width={271}
@@ -27,6 +26,7 @@ async function ProjectsSlider({ projects }: { projects?: ProjectCard[] }) {
                 blurDataURL={blurDataUrl.projectSlider}
                 className={styles.thumbnail}
               />
+              <span className={styles.slideCaption}>{title}</span>
             </Link>
           ))}
         </div>

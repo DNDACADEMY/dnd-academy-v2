@@ -13,15 +13,31 @@
   .projectCardWrapper {
     display: flex;
     flex-direction: column;
-    gap: 8px;
+    gap: 10px;
     width: 100%;
+    transition: transform 0.2s ease;
+
+    &:hover,
+    &:focus-visible {
+      transform: translateY(-3px);
+
+      .name {
+        color: color('primary');
+      }
+
+      .thumbnail {
+        border-color: color('gray06');
+      }
+    }
 
     .thumbnail {
       border-radius: 8px;
+      border: 1px solid color('gray08');
       object-fit: cover;
       width: 100%;
       height: 100%;
       aspect-ratio: 16 / 9;
+      transition: border-color 0.2s ease;
     }
 
     .contents {

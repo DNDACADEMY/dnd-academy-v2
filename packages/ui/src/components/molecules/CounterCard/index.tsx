@@ -22,15 +22,24 @@ export function Counter({ count }: { count: number }) {
       return;
     }
 
+    if (typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) {
+      counterRef.current.textContent = count.toLocaleString('ko-KR');
+      return;
+    }
+
     new CountUp(counterRef.current, count, {
       startVal: 0,
-      duration: 5,
+      duration: 1.8,
       enableScrollSpy: true,
       scrollSpyOnce: true,
     });
   }, [count]);
 
-  return <strong data-testid="counter" ref={counterRef} />;
+  return (
+    <strong data-testid="counter" ref={counterRef}>
+      {count.toLocaleString('ko-KR')}
+    </strong>
+  );
 }
 
 function CounterCard({ count, title, suffix = '명', color = 'gray', highlight = false }: Props) {

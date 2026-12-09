@@ -1,9 +1,9 @@
 .space {
   display: flex;
-  height: 70px;
+  height: 56px;
   width: 100%;
 
   @include sm {
-    height: 60px;
+    height: 48px;
   }
 }
