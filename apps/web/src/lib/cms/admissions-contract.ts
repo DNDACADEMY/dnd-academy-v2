@@ -53,9 +53,21 @@ export const admissionsSelection = z.discriminatedUnion('scope', [
   z.object({ scope: z.literal('cohorts') }),
   z.object({ scope: z.literal('event'), eventId: key }),
   z.object({ scope: z.literal('result'), eventId: key, applicantId: key }),
+  z.object({ scope: z.literal('applicants'), cohortId: key }),
 ]);
 
 export type AdmissionsSelection = z.infer<typeof admissionsSelection>;
+export type AdmissionsApplicantItem = {
+  id: number;
+  name: string;
+  email: string;
+  position: (typeof positions)[number];
+};
+export type AdmissionsApplicantList = {
+  total: number;
+  counts: Partial<Record<(typeof positions)[number], number>>;
+  rows: AdmissionsApplicantItem[];
+};
 export type AdmissionsEventSelection = {
   event: AdmissionsState['events'][number];
   currentEventId: number | null;

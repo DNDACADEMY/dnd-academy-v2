@@ -106,6 +106,7 @@ describe('admissions save and refresh', () => {
 
   it('keeps input on a rejected save and reports duplicate registration without a refresh', async () => {
     const request = mockRequests()
+      .mockResolvedValueOnce(Response.json({ total: 0, counts: {}, rows: [] }))
       .mockResolvedValueOnce(Response.json({ message: '대상 기수를 확인해 주세요.' }, { status: 422 }))
       .mockResolvedValueOnce(Response.json({ outcome: 'duplicate' }));
     render(<AdmissionsPanel events={initial.events} cohort={initial.cohorts[0]} initialTab="applicants" />);
@@ -119,7 +120,34 @@ describe('admissions save and refresh', () => {
 
     fireEvent.click(save);
     expect(await screen.findByText('이미 등록되어 있습니다.')).toBeInTheDocument();
-    expect(request.mock.calls.map(([, options]) => options?.method)).toEqual(['POST', 'POST']);
+    expect(request.mock.calls.map(([, options]) => options?.method ?? 'GET')).toEqual(['GET', 'POST', 'POST']);
+  });
+
+  it('등록된 지원자 전체 명단을 조회하고 직군·검색어로 필터링한다', async () => {
+    mockRequests().mockResolvedValueOnce(
+      Response.json({
+        total: 2,
+        counts: { BACKEND: 1, DESIGNER: 1 },
+        rows: [
+          { id: 2, name: '김백엔드', email: 'be@example.test', position: 'BACKEND' },
+          { id: 1, name: '이디자인', email: 'design@example.test', position: 'DESIGNER' },
+        ],
+      }),
+    );
+    render(<AdmissionsPanel events={initial.events} cohort={initial.cohorts[0]} initialTab="applicants" />);
+
+    expect(await screen.findByText('김백엔드')).toBeInTheDocument();
+    expect(screen.getByText('이디자인')).toBeInTheDocument();
+    expect(screen.getByText('2명')).toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText('직군 필터'), { target: { value: 'DESIGNER' } });
+    expect(screen.queryByText('김백엔드')).toBeNull();
+    expect(screen.getByText('이디자인')).toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText('직군 필터'), { target: { value: 'ALL' } });
+    fireEvent.change(screen.getByLabelText('지원자 검색'), { target: { value: 'be@example' } });
+    expect(screen.getByText('김백엔드')).toBeInTheDocument();
+    expect(screen.queryByText('이디자인')).toBeNull();
   });
 
   it('refreshes only the edited event and writes dates at the KST boundary', async () => {

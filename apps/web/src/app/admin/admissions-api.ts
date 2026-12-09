@@ -1,4 +1,5 @@
 import type {
+  AdmissionsApplicantList,
   AdmissionsEventSelection,
   AdmissionsMutation,
   AdmissionsRequest,
@@ -20,8 +21,12 @@ export function saveAdmissionChanges(request: AdmissionsMutation) {
   return adminRequest<AdmissionsWriteResult>('admissions', request);
 }
 
-async function readSelection<T>(parameters: Record<string, string>): Promise<T> {
-  const response = await fetch(`/api/admin/admissions?${new URLSearchParams(parameters)}`, { cache: 'no-store' });
+async function readSelection<T>(parameters: Record<string, string>, signal?: AbortSignal): Promise<T> {
+  const response = await fetch(`/api/admin/admissions?${new URLSearchParams(parameters)}`, {
+    cache: 'no-store',
+    signal,
+  });
+  if (response.status === 403) throw new Error('모집 담당 권한이 필요합니다.');
   if (!response.ok) throw new Error('목록 갱신 실패');
   return response.json();
 }
@@ -40,4 +45,8 @@ export function readAdmissionEvent(eventId: number) {
 
 export function readAdmissionCohorts() {
   return readSelection<AdmissionsState['cohorts']>({ scope: 'cohorts' });
+}
+
+export function readAdmissionApplicants(cohortId: number, signal?: AbortSignal) {
+  return readSelection<AdmissionsApplicantList>({ scope: 'applicants', cohortId: String(cohortId) }, signal);
 }
