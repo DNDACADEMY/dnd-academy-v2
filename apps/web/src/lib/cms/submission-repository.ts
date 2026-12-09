@@ -402,12 +402,11 @@ export async function readPendingSubmissionCount(
   actor: string,
   cohortId: number | null,
 ): Promise<SubmissionWaitingSummary> {
-  return withDbError(() =>
-    cmsDb().transaction(async (tx) => {
-      await requireAdmin(tx, actor, 'content');
-      return summarizeWaiting(await listPendingStatus(tx, cohortId));
-    }),
-  );
+  return withDbError(async () => {
+    const db = cmsDb();
+    await requireAdmin(db, actor, 'content');
+    return summarizeWaiting(await listPendingStatus(db, cohortId));
+  });
 }
 
 export async function readOrganizerSubmissionHistory(
