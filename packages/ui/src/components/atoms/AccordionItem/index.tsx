@@ -2,7 +2,7 @@
 
 import clsx from 'clsx';
 import { AnimatePresence, motion } from 'motion/react';
-import { memo, PropsWithChildren } from 'react';
+import { memo, PropsWithChildren, useId } from 'react';
 
 import { AccordionPolygon } from '../../../lib/assets/icons';
 
@@ -17,11 +17,17 @@ type Props = {
 
 function AccordionItem({ title, onClick, activeIndex, currentIndex, children }: PropsWithChildren<Props>) {
   const isActive = activeIndex === currentIndex;
+  const baseId = useId();
+  const headerId = `${baseId}-header`;
+  const panelId = `${baseId}-panel`;
 
   return (
     <div className={styles.accordionItem}>
       <motion.button
+        id={headerId}
         type="button"
+        aria-expanded={isActive}
+        aria-controls={panelId}
         className={clsx(styles.accordionHeader, isActive && styles.active)}
         onClick={() => onClick(isActive ? undefined : currentIndex)}
       >
@@ -31,6 +37,9 @@ function AccordionItem({ title, onClick, activeIndex, currentIndex, children }: 
       <AnimatePresence initial={false}>
         {isActive && (
           <motion.div
+            id={panelId}
+            role="region"
+            aria-labelledby={headerId}
             initial={{ height: 0 }}
             animate={{ height: 'auto' }}
             exit={{ height: 0 }}

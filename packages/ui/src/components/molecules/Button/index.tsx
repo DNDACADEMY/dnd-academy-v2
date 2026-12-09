@@ -81,7 +81,7 @@ function Button({
     icon ||
     (suffixIcon || prefixIcon ? (
       <>
-        {!suffixIcon && prefixIcon}
+        {prefixIcon || null}
         <span>{children}</span>
         {suffixIcon || null}
       </>

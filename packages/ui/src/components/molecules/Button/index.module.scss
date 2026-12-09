@@ -18,12 +18,17 @@
   border-radius: 4px;
   gap: 8px;
 
+  &:focus-visible {
+    outline: 2px solid color('primary');
+    outline-offset: 2px;
+  }
+
   &.rounded {
     border-radius: 120px;
   }
 
   &:not(.hasWidth),
-  :not(.fullWidth) {
+  &:not(.fullWidth) {
     width: fit-content;
   }
 
@@ -160,6 +165,11 @@
       &:not(:disabled, .disabled, .secondary):hover::after {
         background-color: black;
         opacity: 0.04;
+      }
+
+      &.dark.clear:not(:disabled, .disabled):hover {
+        background-color: rgb(255 255 255 / 8%);
+        border-color: color('white');
       }
 
       &.secondary:hover::after {
