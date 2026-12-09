@@ -35,45 +35,44 @@ export async function readAdmissions(
   identity?: { name: string; email: string },
 ): Promise<AdmissionsState> {
   const indexed = identity && hashes(identity);
-  return withDbError(() =>
-    cmsDb().transaction(async (tx) => {
-      await requireAdmin(tx, actor, 'admissions');
-      const [cohortRows, eventRows, matchRows] = await Promise.all([
-        tx.select({ id: cohorts.id, ordinal: cohorts.ordinal }).from(cohorts).orderBy(desc(cohorts.ordinal)),
-        tx.select(eventSelection).from(admissionEvents).orderBy(desc(admissionEvents.id)),
-        eventId !== undefined && indexed
-          ? tx
-              .select({
-                id: applications.id,
-                position: applications.position,
-                status: applicationResults.status,
-              })
-              .from(admissionEvents)
-              .innerJoin(applications, eq(applications.cohortId, admissionEvents.cohortId))
-              .leftJoin(
-                applicationResults,
-                and(
-                  eq(applicationResults.eventId, admissionEvents.id),
-                  eq(applicationResults.applicationId, applications.id),
-                ),
-              )
-              .where(
-                and(
-                  eq(admissionEvents.id, eventId),
-                  eq(applications.nameHmac, indexed.nameHash),
-                  eq(applications.emailHmac, indexed.emailHash),
-                ),
-              )
-              .limit(1)
-          : [],
-      ]);
-      return {
-        cohorts: cohortRows,
-        events: eventRows,
-        match: (matchRows.at(0) as AdmissionsState['match']) ?? null,
-      };
-    }),
-  );
+  return withDbError(async () => {
+    const db = cmsDb();
+    await requireAdmin(db, actor, 'admissions');
+    const [cohortRows, eventRows, matchRows] = await Promise.all([
+      db.select({ id: cohorts.id, ordinal: cohorts.ordinal }).from(cohorts).orderBy(desc(cohorts.ordinal)),
+      db.select(eventSelection).from(admissionEvents).orderBy(desc(admissionEvents.id)),
+      eventId !== undefined && indexed
+        ? db
+            .select({
+              id: applications.id,
+              position: applications.position,
+              status: applicationResults.status,
+            })
+            .from(admissionEvents)
+            .innerJoin(applications, eq(applications.cohortId, admissionEvents.cohortId))
+            .leftJoin(
+              applicationResults,
+              and(
+                eq(applicationResults.eventId, admissionEvents.id),
+                eq(applicationResults.applicationId, applications.id),
+              ),
+            )
+            .where(
+              and(
+                eq(admissionEvents.id, eventId),
+                eq(applications.nameHmac, indexed.nameHash),
+                eq(applications.emailHmac, indexed.emailHash),
+              ),
+            )
+            .limit(1)
+        : [],
+    ]);
+    return {
+      cohorts: cohortRows,
+      events: eventRows,
+      match: (matchRows.at(0) as AdmissionsState['match']) ?? null,
+    };
+  });
 }
 
 export async function readCohortEvents(cohortId: number): Promise<AdmissionsState['events']> {
