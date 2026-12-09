@@ -3,6 +3,7 @@ import type { Project } from '@dnd-academy/core';
 import projectsData from '@/lib/assets/data/projects.json';
 import { listPublishedProjectIds, listPublishedProjects } from '@/lib/cms/catalog-read-repository';
 import { cmsProject, cmsProjectCards, cmsProjectPdf, cmsProjectRelated, contentEnabled } from '@/lib/cms/content';
+import { isPublicContentId } from '@/lib/public-content-id';
 import { sortFlagsDescending } from '@/utils';
 
 import { getLegacyProjectReviews } from './review';
@@ -33,17 +34,13 @@ export async function getProjectIds() {
   return getSortedLegacyProjects().map(({ id }) => id);
 }
 
-function validProjectId(id: number) {
-  return Number.isInteger(id) && id >= 0 && id <= 2147483647;
-}
-
 export async function getProject({ id }: { id: number }) {
-  if (!validProjectId(id)) return;
+  if (!isPublicContentId(id)) return;
   return contentEnabled() ? cmsProject(id) : legacyProjects.find((project) => project.id === id);
 }
 
 export async function getProjectPdf({ id }: { id: number }) {
-  if (!validProjectId(id)) return;
+  if (!isPublicContentId(id)) return;
   return contentEnabled() ? cmsProjectPdf(id) : legacyProjects.find((project) => project.id === id)?.pdf;
 }
 
