@@ -139,6 +139,78 @@ export async function writeAdmissions(
 ): Promise<AdmissionsState | AdmissionsWriteResult> {
   if (request.action === 'search') return readAdmissions(actor, request.eventId, request.identity);
 
+  if (request.action === 'applicants') {
+    const rows = request.rows.map((row) => ({
+      name: row.name,
+      email: row.email,
+      position: row.position,
+      ...hashes(row),
+    }));
+    if (new Set(rows.map((row) => row.nameHash + row.emailHash)).size !== rows.length) {
+      return { outcome: 'conflict' };
+    }
+    return withDbError(() =>
+      cmsDb().transaction(async (tx) => {
+        await requireAdmin(tx, actor, 'admissions');
+        const cohortRows = await tx
+          .select({ id: cohorts.id })
+          .from(cohorts)
+          .where(eq(cohorts.id, request.cohortId))
+          .for('update')
+          .limit(1);
+        const cohort = cohortRows.at(0);
+        if (!cohort) throw new DatabaseError('P0002');
+
+        const existingRows = await tx
+          .select({
+            nameHmac: applications.nameHmac,
+            emailHmac: applications.emailHmac,
+            position: applications.position,
+          })
+          .from(applications)
+          .where(eq(applications.cohortId, cohort.id));
+        const existingPosition = new Map(existingRows.map((row) => [row.nameHmac + row.emailHmac, row.position]));
+
+        const toInsert: {
+          cohortId: number;
+          position: (typeof rows)[number]['position'];
+          nameCiphertext: string;
+          emailCiphertext: string;
+          nameHmac: string;
+          emailHmac: string;
+        }[] = [];
+
+        for (const item of rows) {
+          const prior = existingPosition.get(item.nameHash + item.emailHash);
+          if (prior !== undefined) {
+            if (prior !== item.position) return { outcome: 'conflict' };
+            continue;
+          }
+          toInsert.push({
+            cohortId: cohort.id,
+            position: item.position,
+            nameCiphertext: encryptIdentity('name', item.name),
+            emailCiphertext: encryptIdentity('email', item.email),
+            nameHmac: item.nameHash,
+            emailHmac: item.emailHash,
+          });
+        }
+
+        if (!toInsert.length) return { outcome: 'saved', changed: 0 };
+
+        const inserted = await tx
+          .insert(applications)
+          .values(toInsert)
+          .onConflictDoNothing()
+          .returning({ id: applications.id });
+        if (inserted.length) {
+          await recordAudit(tx, actor, 'applicants', `${cohort.id}:${inserted.length}`);
+        }
+        return { outcome: 'saved', changed: inserted.length };
+      }),
+    );
+  }
+
   if (request.action === 'results') {
     const rows = request.rows.map((row) => ({ ...hashes(row), status: row.status }));
     if (new Set(rows.map((row) => row.nameHash + row.emailHash)).size !== rows.length) {
