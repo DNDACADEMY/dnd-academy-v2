@@ -1,4 +1,5 @@
 import type {
+  AdmissionsApplicantList,
   AdmissionsEventSelection,
   AdmissionsMutation,
   AdmissionsRequest,
@@ -40,4 +41,8 @@ export function readAdmissionEvent(eventId: number) {
 
 export function readAdmissionCohorts() {
   return readSelection<AdmissionsState['cohorts']>({ scope: 'cohorts' });
+}
+
+export function readAdmissionApplicants(cohortId: number) {
+  return readSelection<AdmissionsApplicantList>({ scope: 'applicants', cohortId: String(cohortId) });
 }
