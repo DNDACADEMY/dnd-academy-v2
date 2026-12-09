@@ -143,14 +143,16 @@ export async function readAdmissionsSelection(
               .where(eq(applications.cohortId, selection.cohortId))
               .orderBy(desc(applications.id));
       const counts: AdmissionsApplicantList['counts'] = {};
-      const rows = applicantRows.map((row) => {
+      const rows: AdmissionsApplicantList['rows'] = applicantRows.map((row) => {
         counts[row.position] = (counts[row.position] ?? 0) + 1;
         return {
           id: row.id,
           name: decryptIdentity('name', row.nameCiphertext),
           email: decryptIdentity('email', row.emailCiphertext),
           position: row.position,
-          ...('status' in row ? { status: row.status ?? null } : {}),
+          ...('status' in row
+            ? { status: (row.status as AdmissionsApplicantList['rows'][number]['status']) ?? null }
+            : {}),
         };
       });
       await recordAudit(db, actor, 'applicants-view', `${selection.cohortId}:${rows.length}`);
