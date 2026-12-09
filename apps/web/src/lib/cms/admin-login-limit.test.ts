@@ -44,7 +44,7 @@ beforeEach(() => {
 });
 afterEach(() => vi.unstubAllEnvs());
 
-it('groups IPv6 addresses by network and account aliases by case without sending plaintext', async () => {
+it('평문을 전송하지 않고 IPv6는 네트워크 단위로, 계정 별칭은 대소문자 무관하게 그룹화한다', async () => {
   await reserveAdminLogin('Admin@example.com', request('2001:db8:abcd:1::1'));
   await reserveAdminLogin('admin@example.com', request('2001:0db8:abcd:0001:abcd::999'));
   await reserveAdminLogin('admin@example.com', request('2001:db8:abcd:2::1'));
@@ -58,13 +58,13 @@ it('groups IPv6 addresses by network and account aliases by case without sending
   expect(otherNetwork?.account_digest).toEqual(first?.account_digest);
 });
 
-it('treats IPv4-mapped IPv6 as the same client network as IPv4', async () => {
+it('IPv4 매핑 IPv6 주소를 IPv4와 동일한 클라이언트 네트워크로 취급한다', async () => {
   await reserveAdminLogin('admin@example.com', request('198.51.100.1'));
   await reserveAdminLogin('admin@example.com', request('::ffff:198.51.100.1'));
   expect(calls[0]).toEqual(calls[1]);
 });
 
-it('uses only the account limiter when no trusted single address is available', async () => {
+it('신뢰할 수 있는 단일 IP가 없으면 계정 단위 리미터만 사용한다', async () => {
   await reserveAdminLogin('admin@example.com', request('198.51.100.1, 198.51.100.2'));
   vi.stubEnv('VERCEL', '');
   await reserveAdminLogin('admin@example.com', request('198.51.100.1'));

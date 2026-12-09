@@ -51,7 +51,7 @@ beforeEach(() => {
   vi.mocked(readAdminOverviewHomeState).mockResolvedValue({ draft_id: 2, published_id: 1 });
 });
 
-it('loads the selected cohort admissions data for admissions-only users and skips all content lookups', async () => {
+it('모집 권한만 있는 사용자에게는 선택 기수의 모집 데이터만 로드하고 콘텐츠 조회를 건너뛴다', async () => {
   const data = await readAdminOverview({
     cohort,
     activeCohort: cohort,
@@ -70,7 +70,7 @@ it('loads the selected cohort admissions data for admissions-only users and skip
   expect(readAdminOverviewHomeState).not.toHaveBeenCalled();
 });
 
-it('resolves the content-only notice using the KST day and skips admissions lookups', async () => {
+it('콘텐츠 권한만 있는 사용자에게는 KST 기준 주간 공지를 조회하고 모집 조회를 건너뛴다', async () => {
   const data = await readAdminOverview({ cohort, activeCohort: cohort, hasContent: true, now });
   expect(data.admissions).toBeNull();
   expect(readApplicationCounts).not.toHaveBeenCalled();

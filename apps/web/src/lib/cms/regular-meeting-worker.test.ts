@@ -25,7 +25,7 @@ const page = 'https://www.notion.so/meeting';
 
 beforeEach(() => vi.resetAllMocks());
 
-it('sends the confirmation DM without creating a Notion page or posting the channel announcement', async () => {
+it('확인 DM만 발송하고 Notion 페이지 생성이나 채널 공지는 하지 않는다', async () => {
   vi.mocked(claimRegularMeeting).mockResolvedValueOnce({ ...claim, state: 'requesting' });
   vi.mocked(postSlackMessage).mockResolvedValueOnce('1796745600.000001');
 
@@ -39,7 +39,7 @@ it('sends the confirmation DM without creating a Notion page or posting the chan
   );
 });
 
-it('posts the page only after approval and persists the announcement receipt', async () => {
+it('승인 후에만 페이지를 게시하고 공지 영수증을 저장한다', async () => {
   vi.mocked(claimRegularMeeting).mockResolvedValueOnce({ ...claim, state: 'publishing' });
   vi.mocked(createMeetingMinutes).mockResolvedValueOnce(page);
   vi.mocked(postSlackMessage).mockResolvedValueOnce('1796745600.000001');
@@ -68,7 +68,7 @@ it('posts the page only after approval and persists the announcement receipt', a
   });
 });
 
-it('leaves an uncertain announcement for review without repeating the remote write', async () => {
+it('불확실한 공지는 원격 쓰기를 재시도하지 않고 검토 대기 상태로 남긴다', async () => {
   vi.mocked(claimRegularMeeting).mockResolvedValueOnce({ ...claim, state: 'publishing' });
   vi.mocked(createMeetingMinutes).mockResolvedValueOnce(page);
   vi.mocked(postSlackMessage).mockRejectedValueOnce(new Error('timed out'));
@@ -79,7 +79,7 @@ it('leaves an uncertain announcement for review without repeating the remote wri
   expect(postSlackMessage).toHaveBeenCalledExactlyOnceWith('CSELECTED', expect.stringContaining(page));
 });
 
-it('creates and records the Wednesday minutes even when Slack channel validation fails', async () => {
+it('Slack 채널 검증이 실패해도 수요일 회의록을 생성하고 기록한다', async () => {
   vi.mocked(claimRegularMeeting).mockResolvedValueOnce({ ...claim, state: 'publishing' });
   vi.mocked(createMeetingMinutes).mockResolvedValueOnce(page);
   vi.mocked(requireNoticeChannel).mockRejectedValueOnce(new Error('unavailable'));
@@ -96,7 +96,7 @@ it('creates and records the Wednesday minutes even when Slack channel validation
   expect(postSlackMessage).not.toHaveBeenCalled();
 });
 
-it('uses the changed weekday in the confirmation DM', async () => {
+it('확인 DM에 변경된 요일을 반영한다', async () => {
   vi.mocked(claimRegularMeeting).mockResolvedValueOnce({ ...claim, meeting_date: '2026-12-11', state: 'requesting' });
   vi.mocked(postSlackMessage).mockResolvedValueOnce('1796745600.000001');
 
@@ -107,7 +107,7 @@ it('uses the changed weekday in the confirmation DM', async () => {
   );
 });
 
-it('posts the claimed reminder with the existing Notion link and records its own Slack receipt', async () => {
+it('선점한 리마인더를 기존 Notion 링크와 함께 게시하고 별도의 Slack 영수증을 기록한다', async () => {
   vi.mocked(claimRegularMeetingReminder).mockResolvedValueOnce({
     meeting_date,
     channel_id: 'CREMINDERS',

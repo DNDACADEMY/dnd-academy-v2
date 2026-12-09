@@ -27,7 +27,7 @@ beforeEach(() => {
   vi.clearAllMocks();
 });
 
-it('loads cohorts, active cohort, and optional event cohort in parallel', async () => {
+it('기수 목록, 활성 기수, 선택적 이벤트 기수를 병렬로 조회한다', async () => {
   const { select } = mockSelectSequence([
     [
       { id: 42, ordinal: 16 },
@@ -49,7 +49,7 @@ it('loads cohorts, active cohort, and optional event cohort in parallel', async 
   });
 });
 
-it('returns weekly period with null notice when no notice exists yet in the left join', async () => {
+it('왼쪽 조인에 공지가 아직 없으면 주간 기간과 null 공지를 반환한다', async () => {
   mockSelectSequence([
     [
       {
@@ -68,7 +68,7 @@ it('returns weekly period with null notice when no notice exists yet in the left
   expect(result).toEqual({ week: 4, notice: null });
 });
 
-it('returns weekly period with joined notice when notice exists', async () => {
+it('공지가 존재하면 주간 기간과 조인된 공지를 반환한다', async () => {
   mockSelectSequence([
     [
       {
@@ -97,7 +97,7 @@ it('returns weekly period with joined notice when notice exists', async () => {
   });
 });
 
-it('skips recruitment dates query when includeRecruitmentDates is false', async () => {
+it('includeRecruitmentDates가 false이면 모집 일정 조회를 건너뛴다', async () => {
   const { select } = mockSelectSequence([[{ week: 1, starts_on: '2026-12-01', ends_on: '2026-12-07' }]]);
 
   const summary = await readCohortScheduleSummary(42, false);

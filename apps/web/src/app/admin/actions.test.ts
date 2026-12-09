@@ -37,7 +37,7 @@ beforeEach(() => {
   signInWithPassword.mockResolvedValue({ data: { user: { id: 'fixture-user' } }, error: null });
 });
 
-it('only authenticates after a reservation and grants a session to an authorized admin', async () => {
+it('예약 성공 후에만 인증을 수행하고 권한이 있는 관리자에게 세션을 부여한다', async () => {
   vi.mocked(readAdminPermissions).mockResolvedValue(['content']);
   await signIn(form());
   expect(reserveAdminLogin).toHaveBeenCalledBefore(signInWithPassword);
@@ -46,35 +46,35 @@ it('only authenticates after a reservation and grants a session to an authorized
   expect(redirect).toHaveBeenCalledWith('/admin');
 });
 
-it('does not contact Auth when the shared quota is exhausted', async () => {
+it('공유 할당량이 소진되면 Auth를 호출하지 않는다', async () => {
   vi.mocked(reserveAdminLogin).mockResolvedValue(false);
   await signIn(form());
   expect(auth).not.toHaveBeenCalled();
   expect(redirect).toHaveBeenCalledWith('/admin?login=limited');
 });
 
-it('fails closed when the counter is unavailable', async () => {
+it('카운터를 사용할 수 없으면 보수적으로 차단한다', async () => {
   vi.mocked(reserveAdminLogin).mockRejectedValue(new Error('database offline'));
   await signIn(form());
   expect(auth).not.toHaveBeenCalled();
   expect(redirect).toHaveBeenCalledWith('/admin?login=unavailable');
 });
 
-it('keeps upstream throttling separate from invalid credentials', async () => {
+it('상위 스로틀링과 잘못된 자격 증명을 구분한다', async () => {
   signInWithPassword.mockResolvedValue({ data: { user: null }, error: { status: 429 } });
   await signIn(form());
   expect(readAdminPermissions).not.toHaveBeenCalled();
   expect(redirect).toHaveBeenCalledWith('/admin?login=limited');
 });
 
-it('clears a session for an account without admin permissions', async () => {
+it('관리자 권한이 없는 계정의 세션을 제거한다', async () => {
   vi.mocked(readAdminPermissions).mockResolvedValue([]);
   await signIn(form());
   expect(signOut).toHaveBeenCalledWith({ scope: 'local' });
   expect(redirect).toHaveBeenCalledWith('/admin?login=failed');
 });
 
-it('returns to the original admin bookmark after signing in', async () => {
+it('로그인 후 원래 요청했던 관리자 북마크 경로로 복귀한다', async () => {
   vi.mocked(readAdminPermissions).mockResolvedValue(['admissions']);
   const credentials = form();
   const bookmark = '/admin?section=cohorts&cohort=42&event=901#announcements';

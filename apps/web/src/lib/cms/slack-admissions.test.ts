@@ -61,7 +61,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-it('reads both channel pages and skips Slack Connect channels', async () => {
+it('모든 채널 페이지를 조회하고 Slack Connect 채널은 제외한다', async () => {
   request
     .mockResolvedValueOnce(
       Response.json({
@@ -82,7 +82,7 @@ it('reads both channel pages and skips Slack Connect channels', async () => {
   expect(nextPage.searchParams.get('exclude_archived')).toBe('true');
 });
 
-it('posts the saved snapshot summary through the bot and records the message timestamp', async () => {
+it('저장된 스냅샷 요약을 봇으로 게시하고 메시지 타임스탬프를 기록한다', async () => {
   claim.mockResolvedValueOnce(baseDelivery);
   request
     .mockResolvedValueOnce(Response.json({ ok: true, channels: [fixtureChannel] }))
@@ -121,7 +121,7 @@ it('posts the saved snapshot summary through the bot and records the message tim
   });
 });
 
-it('does not contact Slack when a duplicate request cannot claim the delivery', async () => {
+it('중복 요청이 발송을 선점하지 못하면 Slack을 호출하지 않는다', async () => {
   claim.mockResolvedValueOnce(null);
 
   await deliverSlackAdmissionAlert(1);
@@ -131,7 +131,7 @@ it('does not contact Slack when a duplicate request cannot claim the delivery', 
   expect(finish).not.toHaveBeenCalled();
 });
 
-it('records an uncertain send without issuing another post and defers explicit rate limits', async () => {
+it('불확실한 발송은 재게시하지 않고 기록하며 명시적 레이트 리밋은 지연 재시도한다', async () => {
   claim.mockResolvedValueOnce(baseDelivery);
   request
     .mockResolvedValueOnce(Response.json({ ok: true, channels: [fixtureChannel] }))
@@ -155,7 +155,7 @@ it('records an uncertain send without issuing another post and defers explicit r
   );
 });
 
-it('checks channel membership again before sending to an already saved destination', async () => {
+it('이미 저장된 채널로 발송하기 전에도 채널 멤버십을 다시 확인한다', async () => {
   claim.mockResolvedValueOnce(baseDelivery);
   request.mockResolvedValueOnce(Response.json({ ok: true, channels: [] }));
   await deliverSlackAdmissionAlert(1);
@@ -168,7 +168,7 @@ it('checks channel membership again before sending to an already saved destinati
   );
 });
 
-it('accepts test and summary settings and rejects retired alert settings', () => {
+it('테스트 및 요약 설정은 허용하고 폐기된 알림 설정은 거부한다', () => {
   const selected = { channelId: fixtureChannel.id };
   expect(slackAdmissionRequest.parse({ ...selected, action: 'test' })).toEqual({ ...selected, action: 'test' });
   const save = { ...selected, action: 'save', enabled: true };

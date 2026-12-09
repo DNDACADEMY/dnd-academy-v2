@@ -75,7 +75,7 @@ function request(key = secret, skew = 0, payload: object = approval) {
   });
 }
 
-it('opens the meeting date and Korean time picker when the DM change button is clicked', async () => {
+it('DM 변경 버튼 클릭 시 회의 날짜와 한국 시각 선택 모달을 연다', async () => {
   vi.setSystemTime(new Date('2026-12-08T00:00:00.000Z'));
   vi.mocked(canOpenRegularMeetingReschedule).mockResolvedValue(true);
   const response = await POST(request(secret, 0, changeSchedule));
@@ -100,13 +100,13 @@ it('opens the meeting date and Korean time picker when the DM change button is c
   expect(decideRegularMeeting).not.toHaveBeenCalled();
 });
 
-it('does not reopen a closed or expired meeting from a stale button', async () => {
+it('오래된 버튼으로 이미 종료되었거나 만료된 회의를 다시 열지 않는다', async () => {
   vi.mocked(canOpenRegularMeetingReschedule).mockResolvedValue(false);
   expect((await POST(request(secret, 0, changeSchedule))).status).toBe(200);
   expect(openSlackView).not.toHaveBeenCalled();
 });
 
-it('approves the changed date and time on modal submission and publishes for that date', async () => {
+it('모달 제출 시 변경된 날짜와 시각을 승인하고 해당 날짜로 게시한다', async () => {
   vi.mocked(rescheduleRegularMeeting).mockResolvedValueOnce('approved');
   const response = await POST(
     request(secret, 0, {
@@ -142,13 +142,13 @@ it('approves the changed date and time on modal submission and publishes for tha
   );
 });
 
-it('rejects invalid signatures and old requests before consulting the database', async () => {
+it('DB 조회 전에 잘못된 서명과 오래된 요청을 거부한다', async () => {
   expect((await POST(request('wrong-secret'))).status).toBe(403);
   expect((await POST(request(secret, -301))).status).toBe(403);
   expect(decideRegularMeeting).not.toHaveBeenCalled();
 });
 
-it('uses the designated member and the server receipt time at the midnight boundary', async () => {
+it('자정 경계에서 지정된 담당자와 서버 수신 시각을 기준으로 처리한다', async () => {
   vi.mocked(decideRegularMeeting).mockResolvedValue('expired');
   expect((await POST(request())).status).toBe(200);
   expect(decideRegularMeeting).toHaveBeenCalledExactlyOnceWith('2026-12-09', 'UMEMBER01', true, now);
@@ -156,7 +156,7 @@ it('uses the designated member and the server receipt time at the midnight bound
   expect(runRegularMeeting).not.toHaveBeenCalled();
 });
 
-it('starts creating the Wednesday minutes immediately after acknowledging the approval', async () => {
+it('승인 응답 직후 수요일 회의록 생성을 즉시 시작한다', async () => {
   vi.setSystemTime(new Date('2026-12-08T00:15:00.000Z'));
   vi.mocked(decideRegularMeeting).mockResolvedValueOnce('approved').mockResolvedValueOnce('unchanged');
 

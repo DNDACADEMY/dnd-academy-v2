@@ -156,13 +156,15 @@ export async function readOrganizerApplications(actor: string, page: number): Pr
           );
           const [totalRows, positions, rows] = await Promise.all([
             tx.select({ total: count() }).from(organizerApplicationSnapshot).where(visible),
-            tx.execute(sql`
-              select position, count(*)::int as count
-              from public.organizer_application_snapshot
-              where source_key = ${source.key} and submitted_at > ${sync.visibleAfter}::timestamptz
-              group by position
-              order by count desc, position asc nulls last
-            `),
+            tx
+              .select({
+                position: organizerApplicationSnapshot.position,
+                count: sql<number>`count(*)::int`,
+              })
+              .from(organizerApplicationSnapshot)
+              .where(visible)
+              .groupBy(organizerApplicationSnapshot.position)
+              .orderBy(sql`count(*) desc`, sql`${organizerApplicationSnapshot.position} asc nulls last`),
             tx
               .select({
                 row: organizerApplicationSnapshot.sourceRow,

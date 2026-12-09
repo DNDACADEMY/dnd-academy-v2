@@ -1,11 +1,11 @@
 import 'server-only';
-import { desc, eq, sql } from 'drizzle-orm';
+import { and, desc, eq, sql } from 'drizzle-orm';
 
 import type { ApplicationCountHistoryRow, ApplicationCounts, CountResult } from './application-count-contract';
 import type { collectApplicationCounts } from './application-counts';
 import { cmsDb, withDbError } from './db';
 import { requireAdmin } from './db-helpers';
-import { admissionApplicationCountSnapshots, cohorts } from './schema';
+import { admissionApplicationCountSnapshots, cohorts, recruitmentControls } from './schema';
 
 type Snapshot = {
   hourAt: string;
@@ -63,13 +63,19 @@ export async function saveApplicationCountSnapshot(input: {
 }): Promise<boolean> {
   return withDbError(() =>
     cmsDb().transaction(async (tx) => {
-      const valid = await tx.execute(sql`
-        select 1 from public.recruitment_controls r
-        where r.singleton and r.cohort_id = ${input.selectedCohort} and r.version = ${input.expectedVersion}
-          and ${input.selectedHour}::timestamptz between r.starts_at and r.ends_at
-          and ${input.selectedHour}::timestamptz = date_trunc('hour', statement_timestamp(), 'UTC')
-        for share
-      `);
+      const valid = await tx
+        .select({ singleton: recruitmentControls.singleton })
+        .from(recruitmentControls)
+        .where(
+          and(
+            eq(recruitmentControls.singleton, true),
+            eq(recruitmentControls.cohortId, input.selectedCohort),
+            eq(recruitmentControls.version, input.expectedVersion),
+            sql`${input.selectedHour}::timestamptz between ${recruitmentControls.startsAt} and ${recruitmentControls.endsAt}`,
+            sql`${input.selectedHour}::timestamptz = date_trunc('hour', statement_timestamp(), 'UTC')`,
+          ),
+        )
+        .for('share');
       if (!valid.length) return false;
 
       const inserted = await tx
@@ -173,28 +179,36 @@ export async function readApplicationCountHistory(
   return withDbError(() =>
     cmsDb().transaction(async (tx) => {
       await requireAdmin(tx, actor, 'admissions');
-      const rows = (await tx.execute(sql`
-        select
-          s.hour_at as "hourAt",
-          s.origin,
-          s.designer_count as designer,
-          jsonb_strip_nulls(jsonb_build_object(
-            'backend', s.backend_count,
-            'frontend', s.frontend_count,
-            'android', s.android_count,
-            'ios', s.ios_count,
-            'reactNative', s.react_native_count,
-            'flutter', s.flutter_count
-          )) as positions,
-          s.unclassified_count as unclassified
-        from public.cohorts c
-        join public.admission_application_count_snapshots s on s.cohort_id = c.id
-        where c.ordinal = ${ordinal}
-          and s.hour_at >= (${day}::date::timestamp at time zone 'Asia/Seoul')
-          and s.hour_at < ((${day}::date + 1)::timestamp at time zone 'Asia/Seoul')
-        order by s.hour_at desc
-      `)) as unknown as ApplicationCountHistoryRow[];
-      return rows;
+      const rows = await tx
+        .select({
+          hourAt: admissionApplicationCountSnapshots.hourAt,
+          origin: admissionApplicationCountSnapshots.origin,
+          designerCount: admissionApplicationCountSnapshots.designerCount,
+          backendCount: admissionApplicationCountSnapshots.backendCount,
+          frontendCount: admissionApplicationCountSnapshots.frontendCount,
+          androidCount: admissionApplicationCountSnapshots.androidCount,
+          iosCount: admissionApplicationCountSnapshots.iosCount,
+          reactNativeCount: admissionApplicationCountSnapshots.reactNativeCount,
+          flutterCount: admissionApplicationCountSnapshots.flutterCount,
+          unclassifiedCount: admissionApplicationCountSnapshots.unclassifiedCount,
+        })
+        .from(cohorts)
+        .innerJoin(admissionApplicationCountSnapshots, eq(admissionApplicationCountSnapshots.cohortId, cohorts.id))
+        .where(
+          and(
+            eq(cohorts.ordinal, ordinal),
+            sql`${admissionApplicationCountSnapshots.hourAt} >= (${day}::date::timestamp at time zone 'Asia/Seoul')`,
+            sql`${admissionApplicationCountSnapshots.hourAt} < ((${day}::date + 1)::timestamp at time zone 'Asia/Seoul')`,
+          ),
+        )
+        .orderBy(desc(admissionApplicationCountSnapshots.hourAt));
+      return rows.map((row) => ({
+        hourAt: row.hourAt,
+        origin: row.origin as ApplicationCountHistoryRow['origin'],
+        designer: row.designerCount,
+        positions: buildPositions(row),
+        unclassified: row.unclassifiedCount,
+      }));
     }),
   );
 }

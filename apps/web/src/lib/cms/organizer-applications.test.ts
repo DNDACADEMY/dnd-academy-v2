@@ -27,7 +27,7 @@ afterEach(() => {
 const hourAt = '2026-12-02T04:00:00.000Z';
 const serial = (Date.UTC(2026, 11, 2, 12, 34, 56) - Date.UTC(1899, 11, 30)) / 86_400_000;
 
-it('keeps blank row positions aligned and converts source times to absolute times', () => {
+it('빈 행 위치를 유지하고 원본 시각을 절대 시각으로 변환한다', () => {
   const rows = parseOrganizerApplicationRows(
     [
       [[serial], [], [serial]],
@@ -45,7 +45,7 @@ it('keeps blank row positions aligned and converts source times to absolute time
   );
 });
 
-it('persists only the selected cells and encrypts the name; fetch errors never save an empty result', async () => {
+it('선택한 셀만 암호화해 저장하고 조회 실패 시 빈 결과를 저장하지 않는다', async () => {
   vi.stubEnv(
     'DND_ORGANIZER_APPLICATION_SOURCE',
     JSON.stringify({

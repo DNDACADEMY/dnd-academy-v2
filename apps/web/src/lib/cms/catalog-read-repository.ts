@@ -1,164 +1,240 @@
 import 'server-only';
 import type { ProjectListCard, ReviewListCard } from '@dnd-academy/core';
-import { sql } from 'drizzle-orm';
+import { and, asc, count, desc, eq, inArray, ne, sql } from 'drizzle-orm';
 
 import { cmsDb, withDbError } from './db';
-import { publicMedia } from './media-assets';
-
-type ProjectRow = Omit<ProjectListCard, 'thumbnail'> & {
-  legacyThumbnail: string | null;
-  objectKey: string | null;
-};
-type ReviewRow = Omit<ReviewListCard, 'links'> & {
-  links: { kind: string; url: string }[];
-};
+import { publicBucket, publicMedia } from './media-assets';
+import {
+  adminAudit,
+  cohorts,
+  homeState,
+  mediaAssetsTable,
+  organizerRevisions,
+  projectRevisionsFull,
+  projectRevisionSkills,
+  reviewRevisionLinks,
+  reviewRevisions,
+  skills,
+} from './schema';
 
 export async function listPublishedProjects(flag: string | null) {
-  const [{ payload }] = (await withDbError(() =>
-    cmsDb().execute(sql`
-      with cards as (
-        select project.parent_id, project.name, project.title, project.legacy_thumbnail, project.thumbnail_id,
-          cohort.ordinal,
-          coalesce(jsonb_agg(skill.label order by entry.ordinal) filter (where skill.id is not null), '[]'::jsonb) as skills
-        from public.cohorts cohort
-        join public.project_revisions project on project.cohort_id = cohort.id and project.state = 'published'
-        left join public.project_revision_skills entry on entry.revision_id = project.id
-        left join public.skills skill on skill.id = entry.skill_id
-        where ${flag}::text is null or cohort.ordinal::text || '기' = ${flag}::text
-        group by project.id, cohort.ordinal
+  const db = cmsDb();
+  const flagOrdinal = flag && /^\d+기$/.test(flag) ? Number(flag.slice(0, -1)) : flag ? -1 : null;
+
+  const [countRows, cardRows] = await withDbError(() =>
+    Promise.all([
+      db
+        .select({ ordinal: cohorts.ordinal, total: count() })
+        .from(projectRevisionsFull)
+        .innerJoin(cohorts, eq(cohorts.id, projectRevisionsFull.cohortId))
+        .where(eq(projectRevisionsFull.state, 'published'))
+        .groupBy(cohorts.ordinal),
+      db
+        .select({
+          revisionId: projectRevisionsFull.id,
+          id: projectRevisionsFull.parentId,
+          ordinal: cohorts.ordinal,
+          name: projectRevisionsFull.name,
+          title: projectRevisionsFull.title,
+          legacyThumbnail: projectRevisionsFull.legacyThumbnail,
+          objectKey: mediaAssetsTable.objectKey,
+        })
+        .from(projectRevisionsFull)
+        .innerJoin(cohorts, eq(cohorts.id, projectRevisionsFull.cohortId))
+        .leftJoin(
+          mediaAssetsTable,
+          and(
+            eq(mediaAssetsTable.id, projectRevisionsFull.thumbnailId),
+            eq(mediaAssetsTable.bucket, publicBucket),
+            eq(mediaAssetsTable.ready, true),
+          ),
+        )
+        .where(
+          flagOrdinal !== null
+            ? and(eq(projectRevisionsFull.state, 'published'), eq(cohorts.ordinal, flagOrdinal))
+            : eq(projectRevisionsFull.state, 'published'),
+        )
+        .orderBy(desc(cohorts.ordinal), asc(projectRevisionsFull.parentId)),
+    ]),
+  );
+
+  const revIds = cardRows.map((r) => r.revisionId);
+  const skillRows = revIds.length
+    ? await withDbError(() =>
+        db
+          .select({ revisionId: projectRevisionSkills.revisionId, label: skills.label })
+          .from(projectRevisionSkills)
+          .innerJoin(skills, eq(skills.id, projectRevisionSkills.skillId))
+          .where(inArray(projectRevisionSkills.revisionId, revIds))
+          .orderBy(asc(projectRevisionSkills.ordinal)),
       )
-      select jsonb_build_object(
-        'counts', coalesce((
-          select jsonb_object_agg(cohort.ordinal::text || '기', totals.total)
-          from (
-            select cohort_id, count(*) as total from public.project_revisions
-            where state = 'published' group by cohort_id
-          ) totals join public.cohorts cohort on cohort.id = totals.cohort_id
-        ), '{}'::jsonb),
-        'cards', coalesce((
-          select jsonb_agg(jsonb_build_object(
-            'id', project.parent_id, 'flag', project.ordinal::text || '기',
-            'name', project.name, 'title', project.title, 'legacyThumbnail', project.legacy_thumbnail,
-            'objectKey', thumbnail.object_key, 'skill', project.skills
-          ) order by project.ordinal desc, project.parent_id)
-          from cards project
-          left join public.media_assets thumbnail
-            on thumbnail.id = project.thumbnail_id and thumbnail.bucket = 'cms-public' and thumbnail.ready
-        ), '[]'::jsonb)
-      ) as payload
-    `),
-  )) as unknown as [{ payload: { cards: ProjectRow[]; counts: Record<string, number> } }];
+    : [];
+  const skillsByRev = new Map<number, string[]>();
+  for (const row of skillRows) {
+    const list = skillsByRev.get(row.revisionId) ?? [];
+    list.push(row.label);
+    skillsByRev.set(row.revisionId, list);
+  }
 
   return {
-    projects: payload.cards.map(({ legacyThumbnail, objectKey, ...card }) => ({
+    projects: cardRows.map(({ revisionId, ordinal, legacyThumbnail, objectKey, ...card }): ProjectListCard => ({
       ...card,
+      flag: `${ordinal}기`,
       thumbnail: (objectKey && publicMedia(objectKey)) || legacyThumbnail || '',
+      skill: skillsByRev.get(revisionId) ?? [],
     })),
-    counts: payload.counts,
+    counts: Object.fromEntries(countRows.map(({ ordinal, total }) => [`${ordinal}기`, Number(total)])),
   };
 }
 
 export async function listPublishedReviews(position: string | null) {
-  const [{ payload }] = (await withDbError(() =>
-    cmsDb().execute(sql`
-      with cards as (
-        select review.parent_id, review.name, review.position, review.body, review.cohort_id, review.project_id,
-          coalesce(jsonb_agg(jsonb_build_object('kind', link.kind, 'url', link.url) order by link.ordinal)
-            filter (where link.revision_id is not null), '[]'::jsonb) as links
-        from public.review_revisions review
-        left join public.review_revision_links link on link.revision_id = review.id and lower(link.kind) <> 'email'
-        where review.state = 'published' and (${position}::text is null or review.position = ${position}::text)
-        group by review.id
+  const db = cmsDb();
+  const [countRows, cardRows] = await withDbError(() =>
+    Promise.all([
+      db
+        .select({ position: reviewRevisions.position, total: count() })
+        .from(reviewRevisions)
+        .where(eq(reviewRevisions.state, 'published'))
+        .groupBy(reviewRevisions.position),
+      db
+        .select({
+          revisionId: reviewRevisions.id,
+          id: reviewRevisions.parentId,
+          name: reviewRevisions.name,
+          position: reviewRevisions.position,
+          review: reviewRevisions.body,
+          projectId: projectRevisionsFull.parentId,
+          ordinal: cohorts.ordinal,
+        })
+        .from(reviewRevisions)
+        .leftJoin(cohorts, eq(cohorts.id, reviewRevisions.cohortId))
+        .leftJoin(
+          projectRevisionsFull,
+          and(
+            eq(projectRevisionsFull.parentId, reviewRevisions.projectId),
+            eq(projectRevisionsFull.state, 'published'),
+          ),
+        )
+        .where(
+          position !== null
+            ? and(eq(reviewRevisions.state, 'published'), eq(reviewRevisions.position, position))
+            : eq(reviewRevisions.state, 'published'),
+        )
+        .orderBy(sql`${cohorts.ordinal} desc nulls last`, asc(reviewRevisions.parentId)),
+    ]),
+  );
+
+  const revIds = cardRows.map((r) => r.revisionId);
+  const linkRows = revIds.length
+    ? await withDbError(() =>
+        db
+          .select({
+            revisionId: reviewRevisionLinks.revisionId,
+            kind: reviewRevisionLinks.kind,
+            url: reviewRevisionLinks.url,
+          })
+          .from(reviewRevisionLinks)
+          .where(
+            and(inArray(reviewRevisionLinks.revisionId, revIds), ne(sql`lower(${reviewRevisionLinks.kind})`, 'email')),
+          )
+          .orderBy(asc(reviewRevisionLinks.ordinal)),
       )
-      select jsonb_build_object(
-        'counts', coalesce((
-          select jsonb_object_agg(position, total)
-          from (select position, count(*) as total from public.review_revisions where state = 'published' group by position) totals
-        ), '{}'::jsonb),
-        'cards', coalesce((
-          select jsonb_agg(jsonb_build_object(
-            'id', review.parent_id, 'name', review.name, 'position', review.position, 'review', review.body,
-            'projectId', project.parent_id, 'links', review.links
-          ) order by cohort.ordinal desc nulls last, review.parent_id)
-          from cards review
-          left join public.cohorts cohort on cohort.id = review.cohort_id
-          left join public.project_revisions project on project.parent_id = review.project_id and project.state = 'published'
-        ), '[]'::jsonb)
-      ) as payload
-    `),
-  )) as unknown as [{ payload: { cards: ReviewRow[]; counts: Record<string, number> } }];
+    : [];
+  const linksByRev = new Map<number, Record<string, string>>();
+  for (const row of linkRows) {
+    const map = linksByRev.get(row.revisionId) ?? {};
+    map[row.kind] = row.url;
+    linksByRev.set(row.revisionId, map);
+  }
 
   return {
-    reviews: payload.cards.map(({ links, ...card }) => ({
+    reviews: cardRows.map(({ revisionId, ordinal: _ordinal, position: cardPosition, ...card }): ReviewListCard => ({
       ...card,
-      links: Object.fromEntries(links.map(({ kind, url }) => [kind, url])),
+      position: cardPosition as ReviewListCard['position'],
+      links: linksByRev.get(revisionId) ?? {},
     })),
-    counts: payload.counts,
+    counts: Object.fromEntries(countRows.map(({ position: pos, total }) => [pos, Number(total)])),
   };
 }
 
 export async function listPublishedProjectIds(): Promise<number[]> {
-  const rows = (await withDbError(() =>
-    cmsDb().execute(sql`
-      select project.parent_id::int as id
-      from public.project_revisions project
-      join public.cohorts cohort on cohort.id = project.cohort_id
-      where project.state = 'published'
-      order by cohort.ordinal desc, project.parent_id
-    `),
-  )) as unknown as { id: number }[];
+  const rows = await withDbError(() =>
+    cmsDb()
+      .select({ id: projectRevisionsFull.parentId })
+      .from(projectRevisionsFull)
+      .innerJoin(cohorts, eq(cohorts.id, projectRevisionsFull.cohortId))
+      .where(eq(projectRevisionsFull.state, 'published'))
+      .orderBy(desc(cohorts.ordinal), asc(projectRevisionsFull.parentId)),
+  );
   return rows.map(({ id }) => id);
 }
 
 type SitemapItem = { id: number; lastModified: string | null };
 
 export async function readPublishedSitemapEntries() {
-  const [{ payload }] = (await withDbError(() =>
-    cmsDb().execute(sql`
-      with changes as (
-        select target,
-          max(occurred_at) filter (where operation = 'publish') as published_at,
-          max(occurred_at) as changed_at
-        from public.admin_audit
-        where operation in ('publish', 'unpublish', 'organizer.delete')
-          and target ~ '^(project|organizer|review)/[0-9]+$'
-        group by target
-      )
-      select jsonb_build_object(
-        'home', (
-          select max(a.occurred_at)
-          from public.home_state h
-          join public.admin_audit a on a.target like 'home/%->' || h.published_id::text
-          where a.operation = 'home.publish'
-        ),
-        'projectList', (select max(changed_at) from changes where target like 'project/%'),
-        'organizerList', (select max(changed_at) from changes where target like 'organizer/%'),
-        'reviewList', (select max(changed_at) from changes where target like 'review/%'),
-        'projects', coalesce((
-          select jsonb_agg(jsonb_build_object('id', p.parent_id, 'lastModified', a.published_at) order by p.parent_id)
-          from public.project_revisions p
-          left join changes a on a.target = 'project/' || p.parent_id
-          where p.state = 'published'
-        ), '[]'::jsonb),
-        'organizers', coalesce((
-          select jsonb_agg(jsonb_build_object('id', o.parent_id, 'lastModified', a.published_at) order by o.parent_id)
-          from public.organizer_revisions o
-          left join changes a on a.target = 'organizer/' || o.parent_id
-          where o.state = 'published'
-        ), '[]'::jsonb)
-      ) as payload
-    `),
-  )) as unknown as [
-    {
-      payload: {
-        home: string | null;
-        projectList: string | null;
-        organizerList: string | null;
-        reviewList: string | null;
-        projects: SitemapItem[];
-        organizers: SitemapItem[];
-      };
-    },
-  ];
-  return payload;
+  const db = cmsDb();
+  const [auditRows, homeStateRows, projectRows, organizerRows] = await withDbError(() =>
+    Promise.all([
+      db
+        .select({
+          operation: adminAudit.operation,
+          target: adminAudit.target,
+          occurredAt: adminAudit.occurredAt,
+        })
+        .from(adminAudit)
+        .where(inArray(adminAudit.operation, ['publish', 'unpublish', 'organizer.delete', 'home.publish'])),
+      db.select({ publishedId: homeState.publishedId }).from(homeState).where(eq(homeState.singleton, true)).limit(1),
+      db
+        .select({ id: projectRevisionsFull.parentId })
+        .from(projectRevisionsFull)
+        .where(eq(projectRevisionsFull.state, 'published'))
+        .orderBy(asc(projectRevisionsFull.parentId)),
+      db
+        .select({ id: organizerRevisions.parentId })
+        .from(organizerRevisions)
+        .where(eq(organizerRevisions.state, 'published'))
+        .orderBy(asc(organizerRevisions.parentId)),
+    ]),
+  );
+
+  const publishedHomeSuffix = homeStateRows.at(0) ? `->${homeStateRows[0].publishedId}` : null;
+  let home: string | null = null;
+  let projectList: string | null = null;
+  let organizerList: string | null = null;
+  let reviewList: string | null = null;
+  const publishedAtByTarget = new Map<string, string>();
+
+  const maxIso = (current: string | null, candidate: string) =>
+    current === null || candidate > current ? candidate : current;
+
+  for (const row of auditRows) {
+    if (row.operation === 'home.publish') {
+      if (publishedHomeSuffix && row.target.startsWith('home/') && row.target.endsWith(publishedHomeSuffix)) {
+        home = maxIso(home, row.occurredAt);
+      }
+      continue;
+    }
+    if (!/^(project|organizer|review)\/[0-9]+$/.test(row.target)) continue;
+    if (row.target.startsWith('project/')) projectList = maxIso(projectList, row.occurredAt);
+    if (row.target.startsWith('organizer/')) organizerList = maxIso(organizerList, row.occurredAt);
+    if (row.target.startsWith('review/')) reviewList = maxIso(reviewList, row.occurredAt);
+    if (row.operation === 'publish') {
+      publishedAtByTarget.set(row.target, maxIso(publishedAtByTarget.get(row.target) ?? null, row.occurredAt)!);
+    }
+  }
+
+  return {
+    home,
+    projectList,
+    organizerList,
+    reviewList,
+    projects: projectRows.map(({ id }): SitemapItem => ({
+      id,
+      lastModified: publishedAtByTarget.get(`project/${id}`) ?? null,
+    })),
+    organizers: organizerRows.map(({ id }): SitemapItem => ({
+      id,
+      lastModified: publishedAtByTarget.get(`organizer/${id}`) ?? null,
+    })),
+  };
 }

@@ -69,7 +69,7 @@ beforeEach(() => {
   vi.mocked(listSlackChannels).mockResolvedValue([channel]);
 });
 
-it('checks content permissions before reading data or contacting Slack', async () => {
+it('데이터 조회나 Slack 호출 전에 콘텐츠 권한을 먼저 확인한다', async () => {
   vi.mocked(canAdmin).mockResolvedValue(null);
 
   expect((await GET(new Request(url))).status).toBe(403);
@@ -80,7 +80,7 @@ it('checks content permissions before reading data or contacting Slack', async (
   expect(listSlackChannels).not.toHaveBeenCalled();
 });
 
-it('checks the Slack channel before saving a standalone draft', async () => {
+it('단독 공지 초안을 저장하기 전에 Slack 채널을 검증한다', async () => {
   vi.mocked(listSlackChannels).mockResolvedValue([]);
 
   const response = await POST(request({ action: 'save', title: draft.title, body: draft.body, channelId: channel.id }));
@@ -88,7 +88,7 @@ it('checks the Slack channel before saving a standalone draft', async () => {
   expect(saveNoticeDraft).not.toHaveBeenCalled();
 });
 
-it('reserves the claimed standalone revision and stores the Slack reservation id', async () => {
+it('선점한 단독 공지 리비전을 예약하고 Slack 예약 ID를 저장한다', async () => {
   vi.mocked(readNoticeForDelivery).mockResolvedValue({ notice: draft, ordinal: 16, period: undefined });
   const future = Date.now() + 3_600_000;
   const local = new Date(future + 9 * 3_600_000).toISOString().slice(0, 16);

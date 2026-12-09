@@ -1,16 +1,20 @@
 import 'server-only';
-import { sql } from 'drizzle-orm';
+import { and, asc, eq, inArray, ne, sql } from 'drizzle-orm';
 
 import type { ContentRecord } from './content-contract';
 import { cmsDb, withDbError } from './db';
-import { publicMedia } from './media-assets';
-import type { ProjectReadRepository, RelatedProjectRecord } from './project-reader';
+import { publicBucket, publicMedia } from './media-assets';
+import type { ProjectReadRepository } from './project-reader';
 import { publishedContent } from './published-content-repository';
-
-type RelatedProjectRow = Omit<RelatedProjectRecord, 'thumbnail'> & {
-  legacyThumbnail: string | null;
-  objectKey: string | null;
-};
+import {
+  cohorts,
+  mediaAssetsTable,
+  projectRevisionsFull,
+  projectRevisionSkills,
+  reviewRevisionLinks,
+  reviewRevisions,
+  skills,
+} from './schema';
 
 export const projectReadRepository = {
   async findPublishedProject(id) {
@@ -21,66 +25,119 @@ export const projectReadRepository = {
     return record ? { record, media } : undefined;
   },
   async findRelatedContent(id) {
-    const rows = (await withDbError(() =>
-      cmsDb().execute(sql`
-        with selected as (
-          select project.parent_id, project.cohort_id, cohort.ordinal
-          from public.project_revisions project
-          join public.cohorts cohort on cohort.id = project.cohort_id
-          where project.parent_id = ${id} and project.state = 'published'
-        ), related_projects as (
-          select project.parent_id, project.name, project.title, project.legacy_thumbnail, project.thumbnail_id,
-            coalesce(jsonb_agg(skill.label order by entry.ordinal)
-              filter (where skill.id is not null), '[]'::jsonb) as skills
-          from selected
-          join public.project_revisions project on project.cohort_id = selected.cohort_id
-            and project.state = 'published' and project.parent_id <> selected.parent_id
-          left join public.project_revision_skills entry on entry.revision_id = project.id
-          left join public.skills skill on skill.id = entry.skill_id
-          group by project.id
-        ), related_reviews as (
-          select review.id, review.parent_id, review.edit_number, review.name, review.position, review.body,
-            review.cohort_id, review.project_id, review.original_project_name,
-            coalesce(jsonb_agg(jsonb_build_object('kind', link.kind, 'url', link.url) order by link.ordinal)
-              filter (where link.revision_id is not null), '[]'::jsonb) as links
-          from selected
-          join public.review_revisions review on review.project_id = selected.parent_id and review.state = 'published'
-          left join public.review_revision_links link on link.revision_id = review.id
-          group by review.id
-        )
-        select jsonb_build_object(
-          'projects', coalesce((
-            select jsonb_agg(jsonb_build_object(
-              'id', project.parent_id, 'cohort', selected.ordinal, 'name', project.name, 'title', project.title,
-              'legacyThumbnail', project.legacy_thumbnail, 'objectKey', thumbnail.object_key,
-              'skill', project.skills
-            ) order by project.parent_id)
-            from related_projects project
-            left join public.media_assets thumbnail
-              on thumbnail.id = project.thumbnail_id and thumbnail.bucket = 'cms-public' and thumbnail.ready
-          ), '[]'::jsonb),
-          'reviews', coalesce((
-            select jsonb_agg(jsonb_build_object(
-              'id', review.parent_id, 'editNumber', review.edit_number, 'revisionId', review.id,
-              'name', review.name, 'position', review.position, 'description', review.body, 'cohort', cohort.ordinal,
-              'projectId', review.project_id, 'originalProjectName', review.original_project_name, 'links', review.links
-            ) order by cohort.ordinal desc nulls last, review.parent_id)
-            from related_reviews review
-            left join public.cohorts cohort on cohort.id = review.cohort_id
-          ), '[]'::jsonb)
-        ) as payload
-        from selected
-      `),
-    )) as unknown as { payload: { projects: RelatedProjectRow[]; reviews: ContentRecord[] } }[];
-    const related = rows.at(0)?.payload;
-    if (!related) return null;
+    const db = cmsDb();
+    const selectedRows = await withDbError(() =>
+      db
+        .select({
+          parentId: projectRevisionsFull.parentId,
+          cohortId: projectRevisionsFull.cohortId,
+          ordinal: cohorts.ordinal,
+        })
+        .from(projectRevisionsFull)
+        .innerJoin(cohorts, eq(cohorts.id, projectRevisionsFull.cohortId))
+        .where(and(eq(projectRevisionsFull.parentId, id), eq(projectRevisionsFull.state, 'published')))
+        .limit(1),
+    );
+    const selected = selectedRows.at(0);
+    if (!selected) return null;
+
+    const [projectRows, reviewRows] = await withDbError(() =>
+      Promise.all([
+        db
+          .select({
+            revisionId: projectRevisionsFull.id,
+            id: projectRevisionsFull.parentId,
+            name: projectRevisionsFull.name,
+            title: projectRevisionsFull.title,
+            legacyThumbnail: projectRevisionsFull.legacyThumbnail,
+            objectKey: mediaAssetsTable.objectKey,
+          })
+          .from(projectRevisionsFull)
+          .leftJoin(
+            mediaAssetsTable,
+            and(
+              eq(mediaAssetsTable.id, projectRevisionsFull.thumbnailId),
+              eq(mediaAssetsTable.bucket, publicBucket),
+              eq(mediaAssetsTable.ready, true),
+            ),
+          )
+          .where(
+            and(
+              eq(projectRevisionsFull.cohortId, selected.cohortId),
+              eq(projectRevisionsFull.state, 'published'),
+              ne(projectRevisionsFull.parentId, selected.parentId),
+            ),
+          )
+          .orderBy(asc(projectRevisionsFull.parentId)),
+        db
+          .select({
+            revisionId: reviewRevisions.id,
+            id: reviewRevisions.parentId,
+            editNumber: reviewRevisions.editNumber,
+            name: reviewRevisions.name,
+            position: reviewRevisions.position,
+            description: reviewRevisions.body,
+            cohort: cohorts.ordinal,
+            projectId: reviewRevisions.projectId,
+            originalProjectName: reviewRevisions.originalProjectName,
+          })
+          .from(reviewRevisions)
+          .leftJoin(cohorts, eq(cohorts.id, reviewRevisions.cohortId))
+          .where(and(eq(reviewRevisions.projectId, selected.parentId), eq(reviewRevisions.state, 'published')))
+          .orderBy(sql`${cohorts.ordinal} desc nulls last`, asc(reviewRevisions.parentId)),
+      ]),
+    );
+
+    const projectRevIds = projectRows.map((p) => p.revisionId);
+    const reviewRevIds = reviewRows.map((r) => r.revisionId);
+    const [skillRows, linkRows] = await withDbError(() =>
+      Promise.all([
+        projectRevIds.length
+          ? db
+              .select({ revisionId: projectRevisionSkills.revisionId, label: skills.label })
+              .from(projectRevisionSkills)
+              .innerJoin(skills, eq(skills.id, projectRevisionSkills.skillId))
+              .where(inArray(projectRevisionSkills.revisionId, projectRevIds))
+              .orderBy(asc(projectRevisionSkills.ordinal))
+          : Promise.resolve([]),
+        reviewRevIds.length
+          ? db
+              .select({
+                revisionId: reviewRevisionLinks.revisionId,
+                kind: reviewRevisionLinks.kind,
+                url: reviewRevisionLinks.url,
+              })
+              .from(reviewRevisionLinks)
+              .where(inArray(reviewRevisionLinks.revisionId, reviewRevIds))
+              .orderBy(asc(reviewRevisionLinks.ordinal))
+          : Promise.resolve([]),
+      ]),
+    );
+
+    const skillsByRev = new Map<number, string[]>();
+    for (const row of skillRows) {
+      const list = skillsByRev.get(row.revisionId) ?? [];
+      list.push(row.label);
+      skillsByRev.set(row.revisionId, list);
+    }
+    const linksByRev = new Map<number, ContentRecord['links']>();
+    for (const row of linkRows) {
+      const list = linksByRev.get(row.revisionId) ?? [];
+      list.push({ kind: row.kind as ContentRecord['links'][number]['kind'], url: row.url });
+      linksByRev.set(row.revisionId, list);
+    }
 
     return {
-      projects: related.projects.map(({ legacyThumbnail, objectKey, ...card }) => ({
+      projects: projectRows.map(({ revisionId, legacyThumbnail, objectKey, ...card }) => ({
         ...card,
+        cohort: selected.ordinal,
         thumbnail: (objectKey && publicMedia(objectKey)) || legacyThumbnail || '',
+        skill: skillsByRev.get(revisionId) ?? [],
       })),
-      reviews: related.reviews,
+      reviews: reviewRows.map((review): ContentRecord => ({
+        ...review,
+        links: linksByRev.get(review.revisionId) ?? [],
+      })),
     };
   },
 } satisfies ProjectReadRepository;

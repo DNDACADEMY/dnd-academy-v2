@@ -1,29 +1,49 @@
 import 'server-only';
-import { sql } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, isNull, max, sql } from 'drizzle-orm';
+import { alias } from 'drizzle-orm/pg-core';
 
 import type { ContentKind, ContentRecord, ContentSummary } from './content-contract';
 import { cmsDb, type CmsExecutor, withDbError } from './db';
 import { recordAudit, requireAdmin } from './db-helpers';
+import {
+  cohorts,
+  mediaAssetsTable,
+  organizerRevisionDetails,
+  organizerRevisionLinks,
+  organizerRevisionSkills,
+  organizerRevisions,
+  organizers,
+  projectRevisionImages,
+  projectRevisionLinks,
+  projectRevisionSkills,
+  projectRevisionsFull,
+  projects,
+  reviewRevisionLinks,
+  reviewRevisions,
+  reviews,
+  skills,
+} from './schema';
 import { DatabaseError } from './supabase';
 
-function revisionTable(kind: ContentKind) {
-  return kind === 'project' ? 'project_revisions' : kind === 'organizer' ? 'organizer_revisions' : 'review_revisions';
-}
+type RevisionRowMeta = {
+  id: number;
+  editNumber: number;
+  state: 'draft' | 'published' | 'archived';
+};
 
-function parentTable(kind: ContentKind) {
-  return kind === 'project' ? 'projects' : kind === 'organizer' ? 'organizers' : 'reviews';
-}
-
-function linksTable(kind: ContentKind) {
-  return kind === 'project'
-    ? 'project_revision_links'
-    : kind === 'organizer'
-      ? 'organizer_revision_links'
-      : 'review_revision_links';
-}
-
-function skillsTable(kind: Exclude<ContentKind, 'review'>) {
-  return kind === 'project' ? 'project_revision_skills' : 'organizer_revision_skills';
+async function loadLinks(
+  executor: CmsExecutor,
+  kind: ContentKind,
+  revisionId: number,
+): Promise<ContentRecord['links']> {
+  const table =
+    kind === 'project' ? projectRevisionLinks : kind === 'organizer' ? organizerRevisionLinks : reviewRevisionLinks;
+  const rows = await executor
+    .select({ kind: table.kind, url: table.url })
+    .from(table)
+    .where(eq(table.revisionId, revisionId))
+    .orderBy(asc(table.ordinal));
+  return rows as ContentRecord['links'];
 }
 
 export async function loadContentData(
@@ -31,72 +51,119 @@ export async function loadContentData(
   kind: ContentKind,
   revisionId: number,
 ): Promise<ContentRecord> {
-  const linkSql = sql.raw(`public.${linksTable(kind)}`);
-  const linkRows = (await executor.execute(sql`
-    select coalesce(jsonb_agg(jsonb_build_object('kind', kind, 'url', url) order by ordinal), '[]'::jsonb) as links
-    from ${linkSql}
-    where revision_id = ${revisionId}
-  `)) as unknown as [{ links: ContentRecord['links'] }];
-  const links = linkRows[0].links;
-
   if (kind === 'project') {
-    const rows = (await executor.execute(sql`
-      select jsonb_build_object(
-        'id', p.parent_id, 'editNumber', p.edit_number, 'revisionId', p.id,
-        'name', p.name, 'title', p.title, 'description', p.description, 'cohort', c.ordinal,
-        'thumbnailId', p.thumbnail_id, 'pdfId', p.pdf_id,
-        'legacyThumbnail', p.legacy_thumbnail, 'legacyPdf', p.legacy_pdf,
-        'images', coalesce((
-          select jsonb_agg(jsonb_build_object('mediaId', media_id, 'legacyUrl', legacy_url) order by ordinal)
-          from public.project_revision_images where revision_id = p.id
-        ), '[]'::jsonb),
-        'skills', coalesce((
-          select jsonb_agg(s.label order by x.ordinal)
-          from public.project_revision_skills x join public.skills s on s.id = x.skill_id
-          where x.revision_id = p.id
-        ), '[]'::jsonb)
-      ) as record
-      from public.project_revisions p
-      join public.cohorts c on c.id = p.cohort_id
-      where p.id = ${revisionId}
-    `)) as unknown as { record: ContentRecord }[];
-    return { ...rows[0].record, links };
+    const [baseRows, images, skillRows, links] = await Promise.all([
+      executor
+        .select({
+          id: projectRevisionsFull.parentId,
+          editNumber: projectRevisionsFull.editNumber,
+          revisionId: projectRevisionsFull.id,
+          name: projectRevisionsFull.name,
+          title: projectRevisionsFull.title,
+          description: projectRevisionsFull.description,
+          cohort: cohorts.ordinal,
+          thumbnailId: projectRevisionsFull.thumbnailId,
+          pdfId: projectRevisionsFull.pdfId,
+          legacyThumbnail: projectRevisionsFull.legacyThumbnail,
+          legacyPdf: projectRevisionsFull.legacyPdf,
+        })
+        .from(projectRevisionsFull)
+        .innerJoin(cohorts, eq(cohorts.id, projectRevisionsFull.cohortId))
+        .where(eq(projectRevisionsFull.id, revisionId))
+        .limit(1),
+      executor
+        .select({
+          mediaId: projectRevisionImages.mediaId,
+          legacyUrl: projectRevisionImages.legacyUrl,
+        })
+        .from(projectRevisionImages)
+        .where(eq(projectRevisionImages.revisionId, revisionId))
+        .orderBy(asc(projectRevisionImages.ordinal)),
+      executor
+        .select({ label: skills.label })
+        .from(projectRevisionSkills)
+        .innerJoin(skills, eq(skills.id, projectRevisionSkills.skillId))
+        .where(eq(projectRevisionSkills.revisionId, revisionId))
+        .orderBy(asc(projectRevisionSkills.ordinal)),
+      loadLinks(executor, kind, revisionId),
+    ]);
+    return {
+      ...baseRows[0],
+      images,
+      skills: skillRows.map((row) => row.label),
+      links,
+    };
   }
 
   if (kind === 'organizer') {
-    const rows = (await executor.execute(sql`
-      select jsonb_build_object(
-        'id', o.parent_id, 'editNumber', o.edit_number, 'revisionId', o.id,
-        'name', o.name, 'author', o.author, 'position', o.position,
-        'description', o.introduction, 'mbti', o.mbti, 'emoji', o.emoji,
-        'isArchived', o.is_archived, 'thumbnailId', o.thumbnail_id, 'legacyThumbnail', o.legacy_thumbnail,
-        'details', coalesce((
-          select jsonb_agg(jsonb_build_object('kind', d.kind, 'body', d.body) order by d.kind, d.ordinal)
-          from public.organizer_revision_details d where d.revision_id = o.id
-        ), '[]'::jsonb),
-        'skills', coalesce((
-          select jsonb_agg(s.label order by x.ordinal)
-          from public.organizer_revision_skills x join public.skills s on s.id = x.skill_id
-          where x.revision_id = o.id
-        ), '[]'::jsonb)
-      ) as record
-      from public.organizer_revisions o
-      where o.id = ${revisionId}
-    `)) as unknown as { record: ContentRecord }[];
-    return { ...rows[0].record, links };
+    const [baseRows, detailRows, skillRows, links] = await Promise.all([
+      executor
+        .select({
+          id: organizerRevisions.parentId,
+          editNumber: organizerRevisions.editNumber,
+          revisionId: organizerRevisions.id,
+          name: organizerRevisions.name,
+          author: organizerRevisions.author,
+          position: organizerRevisions.position,
+          description: organizerRevisions.introduction,
+          mbti: organizerRevisions.mbti,
+          emoji: organizerRevisions.emoji,
+          isArchived: organizerRevisions.isArchived,
+          thumbnailId: organizerRevisions.thumbnailId,
+          legacyThumbnail: organizerRevisions.legacyThumbnail,
+        })
+        .from(organizerRevisions)
+        .where(eq(organizerRevisions.id, revisionId))
+        .limit(1),
+      executor
+        .select({
+          kind: organizerRevisionDetails.kind,
+          body: organizerRevisionDetails.body,
+        })
+        .from(organizerRevisionDetails)
+        .where(eq(organizerRevisionDetails.revisionId, revisionId))
+        .orderBy(asc(organizerRevisionDetails.kind), asc(organizerRevisionDetails.ordinal)),
+      executor
+        .select({ label: skills.label })
+        .from(organizerRevisionSkills)
+        .innerJoin(skills, eq(skills.id, organizerRevisionSkills.skillId))
+        .where(eq(organizerRevisionSkills.revisionId, revisionId))
+        .orderBy(asc(organizerRevisionSkills.ordinal)),
+      loadLinks(executor, kind, revisionId),
+    ]);
+    const base = baseRows[0];
+    return {
+      ...base,
+      mbti: base.mbti ?? undefined,
+      details: detailRows as ContentRecord['details'],
+      skills: skillRows.map((row) => row.label),
+      links,
+    };
   }
 
-  const rows = (await executor.execute(sql`
-    select jsonb_build_object(
-      'id', r.parent_id, 'editNumber', r.edit_number, 'revisionId', r.id,
-      'name', r.name, 'position', r.position, 'description', r.body, 'cohort', c.ordinal,
-      'projectId', r.project_id, 'originalProjectName', r.original_project_name
-    ) as record
-    from public.review_revisions r
-    left join public.cohorts c on c.id = r.cohort_id
-    where r.id = ${revisionId}
-  `)) as unknown as { record: ContentRecord }[];
-  return { ...rows[0].record, links };
+  const [baseRows, links] = await Promise.all([
+    executor
+      .select({
+        id: reviewRevisions.parentId,
+        editNumber: reviewRevisions.editNumber,
+        revisionId: reviewRevisions.id,
+        name: reviewRevisions.name,
+        position: reviewRevisions.position,
+        description: reviewRevisions.body,
+        cohort: cohorts.ordinal,
+        projectId: reviewRevisions.projectId,
+        originalProjectName: reviewRevisions.originalProjectName,
+      })
+      .from(reviewRevisions)
+      .leftJoin(cohorts, eq(cohorts.id, reviewRevisions.cohortId))
+      .where(eq(reviewRevisions.id, revisionId))
+      .limit(1),
+    loadLinks(executor, kind, revisionId),
+  ]);
+  return {
+    ...baseRows[0],
+    links,
+  };
 }
 
 export async function readPublishedContentInTx(
@@ -104,14 +171,17 @@ export async function readPublishedContentInTx(
   kind: ContentKind,
   selectedId?: number,
 ): Promise<ContentRecord[]> {
-  const table = sql.raw(`public.${revisionTable(kind)}`);
-  const rows = (await executor.execute(sql`
-    select id::bigint as id
-    from ${table}
-    where state = 'published' and (${selectedId ?? null}::int is null or parent_id = ${selectedId ?? null}::int)
-    order by parent_id
-  `)) as unknown as { id: string | number }[];
-  return Promise.all(rows.map(({ id }) => loadContentData(executor, kind, Number(id))));
+  const table = kind === 'project' ? projectRevisionsFull : kind === 'organizer' ? organizerRevisions : reviewRevisions;
+  const rows = await executor
+    .select({ id: table.id })
+    .from(table)
+    .where(
+      selectedId !== undefined
+        ? and(eq(table.state, 'published'), eq(table.parentId, selectedId))
+        : eq(table.state, 'published'),
+    )
+    .orderBy(asc(table.parentId));
+  return Promise.all(rows.map(({ id }) => loadContentData(executor, kind, id)));
 }
 
 export async function readPublishedContentRows(kind: ContentKind, selectedId?: number): Promise<ContentRecord[]> {
@@ -119,13 +189,13 @@ export async function readPublishedContentRows(kind: ContentKind, selectedId?: n
 }
 
 export async function readPublishedProjectName(projectId: number): Promise<string | null> {
-  const rows = (await withDbError(() =>
-    cmsDb().execute(sql`
-      select name from public.project_revisions
-      where state = 'published' and parent_id = ${projectId}
-      limit 1
-    `),
-  )) as unknown as { name: string }[];
+  const rows = await withDbError(() =>
+    cmsDb()
+      .select({ name: projectRevisionsFull.name })
+      .from(projectRevisionsFull)
+      .where(and(eq(projectRevisionsFull.state, 'published'), eq(projectRevisionsFull.parentId, projectId)))
+      .limit(1),
+  );
   return rows.at(0)?.name ?? null;
 }
 
@@ -134,38 +204,66 @@ export async function readEditableContentInTx(
   kind: ContentKind,
   selectedId?: number,
 ): Promise<ContentRecord[]> {
-  const table = sql.raw(`public.${revisionTable(kind)}`);
-  const organizerFilter =
-    kind === 'organizer'
-      ? sql.raw('and exists (select 1 from public.organizers o where o.id = r.parent_id and o.deleted_at is null)')
-      : sql.raw('');
-  const revisions = (await executor.execute(sql`
-    select
-      revisions.id::bigint as id,
-      revisions.state::text as state,
-      (select p.id::bigint from ${table} p where p.parent_id = revisions.parent_id and p.state = 'published') as live_revision_id,
-      (select p.edit_number::int from ${table} p where p.parent_id = revisions.parent_id and p.state = 'published') as live_edit_number
-    from (
-      select distinct on (parent_id) id, state, parent_id
-      from ${table} r
-      where (${selectedId ?? null}::int is null or parent_id = ${selectedId ?? null}::int)
-        ${organizerFilter}
-      order by parent_id, state, version desc
-    ) revisions
-    order by parent_id
-  `)) as unknown as {
-    id: string | number;
+  type EditableMeta = {
+    id: number;
+    parentId: number;
     state: ContentRecord['state'];
-    live_revision_id: string | number | null;
-    live_edit_number: number | null;
-  }[];
+    liveRevisionId: number | null;
+    liveEditNumber: number | null;
+  };
+
+  let revisions: EditableMeta[];
+  if (kind === 'project') {
+    const pub = alias(projectRevisionsFull, 'pub');
+    revisions = await executor
+      .selectDistinctOn([projectRevisionsFull.parentId], {
+        id: projectRevisionsFull.id,
+        parentId: projectRevisionsFull.parentId,
+        state: projectRevisionsFull.state,
+        liveRevisionId: pub.id,
+        liveEditNumber: pub.editNumber,
+      })
+      .from(projectRevisionsFull)
+      .leftJoin(pub, and(eq(pub.parentId, projectRevisionsFull.parentId), eq(pub.state, 'published')))
+      .where(selectedId !== undefined ? eq(projectRevisionsFull.parentId, selectedId) : undefined)
+      .orderBy(asc(projectRevisionsFull.parentId), asc(projectRevisionsFull.state), desc(projectRevisionsFull.version));
+  } else if (kind === 'organizer') {
+    const pub = alias(organizerRevisions, 'pub');
+    revisions = await executor
+      .selectDistinctOn([organizerRevisions.parentId], {
+        id: organizerRevisions.id,
+        parentId: organizerRevisions.parentId,
+        state: organizerRevisions.state,
+        liveRevisionId: pub.id,
+        liveEditNumber: pub.editNumber,
+      })
+      .from(organizerRevisions)
+      .innerJoin(organizers, and(eq(organizers.id, organizerRevisions.parentId), isNull(organizers.deletedAt)))
+      .leftJoin(pub, and(eq(pub.parentId, organizerRevisions.parentId), eq(pub.state, 'published')))
+      .where(selectedId !== undefined ? eq(organizerRevisions.parentId, selectedId) : undefined)
+      .orderBy(asc(organizerRevisions.parentId), asc(organizerRevisions.state), desc(organizerRevisions.version));
+  } else {
+    const pub = alias(reviewRevisions, 'pub');
+    revisions = await executor
+      .selectDistinctOn([reviewRevisions.parentId], {
+        id: reviewRevisions.id,
+        parentId: reviewRevisions.parentId,
+        state: reviewRevisions.state,
+        liveRevisionId: pub.id,
+        liveEditNumber: pub.editNumber,
+      })
+      .from(reviewRevisions)
+      .leftJoin(pub, and(eq(pub.parentId, reviewRevisions.parentId), eq(pub.state, 'published')))
+      .where(selectedId !== undefined ? eq(reviewRevisions.parentId, selectedId) : undefined)
+      .orderBy(asc(reviewRevisions.parentId), asc(reviewRevisions.state), desc(reviewRevisions.version));
+  }
 
   return Promise.all(
     revisions.map(async (rev) => ({
-      ...(await loadContentData(executor, kind, Number(rev.id))),
+      ...(await loadContentData(executor, kind, rev.id)),
       state: rev.state,
-      liveRevisionId: rev.live_revision_id !== null ? Number(rev.live_revision_id) : null,
-      liveEditNumber: rev.live_edit_number,
+      liveRevisionId: rev.liveRevisionId,
+      liveEditNumber: rev.liveEditNumber,
     })),
   );
 }
@@ -179,6 +277,88 @@ export async function readEditableContent(actor: string, kind: ContentKind, id?:
   );
 }
 
+async function readWorkspaceSummaries(tx: CmsExecutor, kind: ContentKind): Promise<ContentSummary[]> {
+  if (kind === 'project') {
+    const pub = alias(projectRevisionsFull, 'pub');
+    const rows = await tx
+      .selectDistinctOn([projectRevisionsFull.parentId], {
+        id: projectRevisionsFull.parentId,
+        name: projectRevisionsFull.name,
+        state: projectRevisionsFull.state,
+        liveRevisionId: pub.id,
+        cohort: cohorts.ordinal,
+      })
+      .from(projectRevisionsFull)
+      .leftJoin(pub, and(eq(pub.parentId, projectRevisionsFull.parentId), eq(pub.state, 'published')))
+      .leftJoin(cohorts, eq(cohorts.id, projectRevisionsFull.cohortId))
+      .orderBy(asc(projectRevisionsFull.parentId), asc(projectRevisionsFull.state), desc(projectRevisionsFull.version));
+    return rows.map((row) => ({
+      id: row.id,
+      name: row.name,
+      state: row.state,
+      liveRevisionId: row.liveRevisionId,
+      author: undefined,
+      position: undefined,
+      cohort: row.cohort,
+      isArchived: null,
+    }));
+  }
+
+  if (kind === 'organizer') {
+    const pub = alias(organizerRevisions, 'pub');
+    const rows = await tx
+      .selectDistinctOn([organizerRevisions.parentId], {
+        id: organizerRevisions.parentId,
+        name: organizerRevisions.name,
+        state: organizerRevisions.state,
+        liveRevisionId: pub.id,
+        author: organizerRevisions.author,
+        position: organizerRevisions.position,
+        pubIsArchived: pub.isArchived,
+        isArchived: organizerRevisions.isArchived,
+      })
+      .from(organizerRevisions)
+      .innerJoin(organizers, and(eq(organizers.id, organizerRevisions.parentId), isNull(organizers.deletedAt)))
+      .leftJoin(pub, and(eq(pub.parentId, organizerRevisions.parentId), eq(pub.state, 'published')))
+      .orderBy(asc(organizerRevisions.parentId), asc(organizerRevisions.state), desc(organizerRevisions.version));
+    return rows.map((row) => ({
+      id: row.id,
+      name: row.name,
+      state: row.state,
+      liveRevisionId: row.liveRevisionId,
+      author: row.author,
+      position: row.position,
+      cohort: null,
+      isArchived: row.pubIsArchived ?? row.isArchived,
+    }));
+  }
+
+  const pub = alias(reviewRevisions, 'pub');
+  const rows = await tx
+    .selectDistinctOn([reviewRevisions.parentId], {
+      id: reviewRevisions.parentId,
+      name: reviewRevisions.name,
+      state: reviewRevisions.state,
+      liveRevisionId: pub.id,
+      position: reviewRevisions.position,
+      cohort: cohorts.ordinal,
+    })
+    .from(reviewRevisions)
+    .leftJoin(pub, and(eq(pub.parentId, reviewRevisions.parentId), eq(pub.state, 'published')))
+    .leftJoin(cohorts, eq(cohorts.id, reviewRevisions.cohortId))
+    .orderBy(asc(reviewRevisions.parentId), asc(reviewRevisions.state), desc(reviewRevisions.version));
+  return rows.map((row) => ({
+    id: row.id,
+    name: row.name,
+    state: row.state,
+    liveRevisionId: row.liveRevisionId,
+    author: undefined,
+    position: row.position,
+    cohort: row.cohort,
+    isArchived: null,
+  }));
+}
+
 export async function readContentWorkspace(
   actor: string,
   kind: ContentKind,
@@ -187,40 +367,152 @@ export async function readContentWorkspace(
   return withDbError(() =>
     cmsDb().transaction(async (tx) => {
       await requireAdmin(tx, actor, 'content');
-      const table = sql.raw(`public.${revisionTable(kind)}`);
-      const authorColumn = sql.raw(kind === 'organizer' ? 'r.author' : 'null::text');
-      const positionColumn = sql.raw(kind !== 'project' ? 'r.position' : 'null::text');
-      const cohortColumn = sql.raw(kind === 'organizer' ? 'null::integer' : 'c.ordinal');
-      const activityColumn = sql.raw(kind === 'organizer' ? 'coalesce(p.is_archived, r.is_archived)' : 'null::boolean');
-      const organizerJoin = sql.raw(
-        kind === 'organizer' ? 'join public.organizers o on o.id = r.parent_id and o.deleted_at is null' : '',
-      );
-      const cohortJoin = sql.raw(kind === 'organizer' ? '' : 'left join public.cohorts c on c.id = r.cohort_id');
-
-      const [summaryResult, initialRows] = await Promise.all([
-        tx.execute(sql`
-          select coalesce(jsonb_agg(to_jsonb(summary) order by summary.id), '[]'::jsonb) as rows
-          from (
-            select distinct on (r.parent_id)
-              r.parent_id as id, r.name, r.state,
-              p.id as "liveRevisionId", ${authorColumn} as author,
-              ${positionColumn} as position, ${cohortColumn} as cohort,
-              ${activityColumn} as "isArchived"
-            from ${table} r
-            left join ${table} p on p.parent_id = r.parent_id and p.state = 'published'
-            ${organizerJoin}
-            ${cohortJoin}
-            order by r.parent_id, r.state, r.version desc
-          ) summary
-        `) as unknown as Promise<[{ rows: ContentSummary[] }]>,
+      const [rows, initialRows] = await Promise.all([
+        readWorkspaceSummaries(tx, kind),
         selectedId !== null ? readEditableContentInTx(tx, kind, selectedId) : Promise.resolve([]),
       ]);
       return {
-        rows: summaryResult[0].rows,
+        rows,
         initial: initialRows[0] ?? null,
       };
     }),
   );
+}
+
+async function createAndLockParent(tx: CmsExecutor, kind: ContentKind, selectedId: number | null): Promise<number> {
+  const table = kind === 'project' ? projects : kind === 'organizer' ? organizers : reviews;
+  let parent = selectedId;
+  if (parent === null) {
+    const [created] = await tx.insert(table).values({}).returning({ id: table.id });
+    parent = created.id;
+  }
+  const locked = await tx.select({ id: table.id }).from(table).where(eq(table.id, parent)).for('update');
+  if (!locked.length) throw new DatabaseError('P0002');
+  return parent;
+}
+
+async function findCurrentRevision(
+  tx: CmsExecutor,
+  kind: ContentKind,
+  parent: number,
+  operation: 'save' | 'publish' | 'unpublish',
+): Promise<RevisionRowMeta | undefined> {
+  const table = kind === 'project' ? projectRevisionsFull : kind === 'organizer' ? organizerRevisions : reviewRevisions;
+  if (operation === 'unpublish') {
+    const [row] = await tx
+      .select({ id: table.id, editNumber: table.editNumber, state: table.state })
+      .from(table)
+      .where(and(eq(table.parentId, parent), eq(table.state, 'published')));
+    return row;
+  }
+  const [row] = await tx
+    .select({ id: table.id, editNumber: table.editNumber, state: table.state })
+    .from(table)
+    .where(eq(table.parentId, parent))
+    .orderBy(asc(table.state), desc(table.version))
+    .limit(1);
+  return row;
+}
+
+async function allocateVersionAndEdit(
+  tx: CmsExecutor,
+  kind: ContentKind,
+  parent: number,
+  state: RevisionRowMeta['state'] | null,
+  revision: number | null,
+): Promise<{ version: number; edit: number }> {
+  const table = kind === 'project' ? projectRevisionsFull : kind === 'organizer' ? organizerRevisions : reviewRevisions;
+  if (state !== 'draft') {
+    const [row] = await tx
+      .select({ maxVersion: max(table.version) })
+      .from(table)
+      .where(eq(table.parentId, parent));
+    return { version: (row?.maxVersion ?? 0) + 1, edit: 1 };
+  }
+  const [deleted] = await tx
+    .delete(table)
+    .where(eq(table.id, revision!))
+    .returning({ version: table.version, editNumber: table.editNumber });
+  return { version: deleted.version, edit: deleted.editNumber + 1 };
+}
+
+async function insertRevisionLinks(
+  tx: CmsExecutor,
+  kind: ContentKind,
+  revisionId: number,
+  links: { kind: string; url: string }[],
+) {
+  if (!links.length) return;
+  const table =
+    kind === 'project' ? projectRevisionLinks : kind === 'organizer' ? organizerRevisionLinks : reviewRevisionLinks;
+  await tx
+    .insert(table)
+    .values(links.map((link, ordinal) => ({ revisionId, ordinal, kind: link.kind, url: link.url })));
+}
+
+async function insertRevisionSkills(
+  tx: CmsExecutor,
+  kind: Exclude<ContentKind, 'review'>,
+  revisionId: number,
+  skillLabels: string[],
+) {
+  if (!skillLabels.length) return;
+  const uniqueSkills = [...new Set(skillLabels)].sort();
+  await tx
+    .insert(skills)
+    .values(uniqueSkills.map((label) => ({ label })))
+    .onConflictDoNothing({ target: skills.label });
+  const skillRows = await tx
+    .select({ id: skills.id, label: skills.label })
+    .from(skills)
+    .where(inArray(skills.label, uniqueSkills));
+  const idByLabel = new Map(skillRows.map((row) => [row.label, row.id]));
+
+  const seenSkillIds = new Set<number>();
+  const rowsToInsert: { revisionId: number; skillId: number; ordinal: number }[] = [];
+  for (let ordinal = 0; ordinal < skillLabels.length; ordinal++) {
+    const skillId = idByLabel.get(skillLabels[ordinal]);
+    if (skillId === undefined || seenSkillIds.has(skillId)) continue;
+    seenSkillIds.add(skillId);
+    rowsToInsert.push({ revisionId, skillId, ordinal });
+  }
+  if (!rowsToInsert.length) return;
+  const table = kind === 'project' ? projectRevisionSkills : organizerRevisionSkills;
+  await tx.insert(table).values(rowsToInsert);
+}
+
+async function collectRevisionAssets(tx: CmsExecutor, kind: ContentKind, revisionId: number): Promise<string[]> {
+  const assetSet = new Set<string>();
+  if (kind === 'project') {
+    const [revRows, imageRows] = await Promise.all([
+      tx
+        .select({
+          thumbnailId: projectRevisionsFull.thumbnailId,
+          pdfId: projectRevisionsFull.pdfId,
+        })
+        .from(projectRevisionsFull)
+        .where(eq(projectRevisionsFull.id, revisionId))
+        .limit(1),
+      tx
+        .select({ mediaId: projectRevisionImages.mediaId })
+        .from(projectRevisionImages)
+        .where(eq(projectRevisionImages.revisionId, revisionId)),
+    ]);
+    const rev = revRows.at(0);
+    if (rev?.thumbnailId) assetSet.add(rev.thumbnailId);
+    if (rev?.pdfId) assetSet.add(rev.pdfId);
+    for (const image of imageRows) {
+      if (image.mediaId) assetSet.add(image.mediaId);
+    }
+  } else if (kind === 'organizer') {
+    const [rev] = await tx
+      .select({ thumbnailId: organizerRevisions.thumbnailId })
+      .from(organizerRevisions)
+      .where(eq(organizerRevisions.id, revisionId))
+      .limit(1);
+    if (rev?.thumbnailId) assetSet.add(rev.thumbnailId);
+  }
+  return [...assetSet];
 }
 
 export async function writeContentRecordInTx(
@@ -236,41 +528,18 @@ export async function writeContentRecordInTx(
   },
 ): Promise<{ id: number; revisionId: number; editNumber: number }> {
   const { actor, kind, selectedId, expectedRevision, expectedEdit, operation, payload } = input;
-  const pTable = sql.raw(`public.${parentTable(kind)}`);
-  const rTable = sql.raw(`public.${revisionTable(kind)}`);
-  const lTable = sql.raw(`public.${linksTable(kind)}`);
   await requireAdmin(tx, actor, 'content');
-  let parent = selectedId;
-  if (parent === null) {
-    if (operation !== 'save') throw new DatabaseError('22023');
-    const created = (await tx.execute(
-      sql`insert into ${pTable} default values returning id::int as id`,
-    )) as unknown as [{ id: number }];
-    parent = created[0].id;
-  }
-  const locked = (await tx.execute(
-    sql`select id::int as id from ${pTable} where id = ${parent} for update`,
-  )) as unknown as {
-    id: number;
-  }[];
-  if (!locked.length) throw new DatabaseError('P0002');
+  if (selectedId === null && operation !== 'save') throw new DatabaseError('22023');
 
-  const latestRows =
-    operation === 'unpublish'
-      ? ((await tx.execute(sql`
-              select id::bigint as id, edit_number::int as edit_number, state::text as state
-              from ${rTable} where parent_id = ${parent} and state = 'published'
-            `)) as unknown as { id: string | number; edit_number: number; state: string }[])
-      : ((await tx.execute(sql`
-              select id::bigint as id, edit_number::int as edit_number, state::text as state
-              from ${rTable} where parent_id = ${parent} order by state, version desc limit 1
-            `)) as unknown as { id: string | number; edit_number: number; state: string }[]);
-
-  const current = latestRows.at(0);
-  let revision = current ? Number(current.id) : null;
-  let edit = current ? current.edit_number : null;
+  const parent = await createAndLockParent(tx, kind, selectedId);
+  const current = await findCurrentRevision(tx, kind, parent, operation);
+  let revision = current ? current.id : null;
+  let edit = current ? current.editNumber : null;
   const state = current?.state ?? null;
   if (expectedRevision !== revision || expectedEdit !== edit) throw new DatabaseError('40001');
+
+  const revTable =
+    kind === 'project' ? projectRevisionsFull : kind === 'organizer' ? organizerRevisions : reviewRevisions;
 
   if (operation === 'save') {
     const data = payload as Record<string, unknown>;
@@ -278,147 +547,168 @@ export async function writeContentRecordInTx(
     const pdf = (data.pdfId as string | null | undefined) ?? null;
     let cohortId: number | null = null;
     if (data.cohort != null) {
-      const cRows = (await tx.execute(sql`
-            select id::bigint as id from public.cohorts where ordinal = ${Number(data.cohort)}
-          `)) as unknown as { id: string | number }[];
-      if (!cRows.length) throw new DatabaseError('P0002');
-      cohortId = Number(cRows[0].id);
+      const [cohortRow] = await tx
+        .select({ id: cohorts.id })
+        .from(cohorts)
+        .where(eq(cohorts.ordinal, Number(data.cohort)))
+        .limit(1);
+      if (!cohortRow) throw new DatabaseError('P0002');
+      cohortId = cohortRow.id;
     }
 
-    let versionNumber: number;
-    if (state !== 'draft') {
-      const [{ next_version }] = (await tx.execute(sql`
-            select coalesce(max(version), 0) + 1 as next_version from ${rTable} where parent_id = ${parent}
-          `)) as unknown as [{ next_version: number }];
-      versionNumber = Number(next_version);
-      edit = 1;
-    } else {
-      const deleted = (await tx.execute(sql`
-            delete from ${rTable} where id = ${revision} returning version::int as version, (edit_number + 1)::int as next_edit
-          `)) as unknown as [{ version: number; next_edit: number }];
-      versionNumber = deleted[0].version;
-      edit = deleted[0].next_edit;
-    }
+    const allocated = await allocateVersionAndEdit(tx, kind, parent, state, revision);
+    const versionNumber = allocated.version;
+    edit = allocated.edit;
 
     if (kind === 'project') {
-      const inserted = (await tx.execute(sql`
-            insert into public.project_revisions (
-              parent_id, version, edit_number, editor, state, name, title, description, cohort_id,
-              thumbnail_id, pdf_id, legacy_thumbnail, legacy_pdf
-            ) values (
-              ${parent}, ${versionNumber}, ${edit}, ${actor}::uuid, 'draft',
-              ${data.name as string}, ${data.title as string}, ${data.description as string}, ${cohortId},
-              ${thumbnail}::uuid, ${pdf}::uuid, ${(data.legacyThumbnail as string | null) ?? null}, ${(data.legacyPdf as string | null) ?? null}
-            ) returning id::bigint as id
-          `)) as unknown as [{ id: string | number }];
-      revision = Number(inserted[0].id);
+      const [inserted] = await tx
+        .insert(projectRevisionsFull)
+        .values({
+          parentId: parent,
+          version: versionNumber,
+          editNumber: edit,
+          editor: actor,
+          state: 'draft',
+          name: data.name as string,
+          title: data.title as string,
+          description: data.description as string,
+          cohortId: cohortId!,
+          thumbnailId: thumbnail,
+          pdfId: pdf,
+          legacyThumbnail: (data.legacyThumbnail as string | null) ?? null,
+          legacyPdf: (data.legacyPdf as string | null) ?? null,
+        })
+        .returning({ id: projectRevisionsFull.id });
+      revision = inserted.id;
+
       const images = (data.images as { mediaId: string | null; legacyUrl: string | null }[] | undefined) ?? [];
-      for (let i = 0; i < images.length; i++) {
-        await tx.execute(sql`
-              insert into public.project_revision_images (revision_id, ordinal, media_id, legacy_url)
-              values (${revision}, ${i}, ${images[i].mediaId}::uuid, ${images[i].legacyUrl})
-            `);
+      if (images.length) {
+        await tx.insert(projectRevisionImages).values(
+          images.map((image, ordinal) => ({
+            revisionId: revision!,
+            ordinal,
+            mediaId: image.mediaId,
+            legacyUrl: image.legacyUrl,
+          })),
+        );
       }
     } else if (kind === 'organizer') {
-      const inserted = (await tx.execute(sql`
-            insert into public.organizer_revisions (
-              parent_id, version, edit_number, editor, state, name, author, position, introduction,
-              mbti, emoji, is_archived, thumbnail_id, legacy_thumbnail
-            ) values (
-              ${parent}, ${versionNumber}, ${edit}, ${actor}::uuid, 'draft',
-              ${data.name as string}, ${data.author as string}, ${data.position as string}, ${data.description as string},
-              ${(data.mbti as string | null) ?? null}, ${(data.emoji as string | null) ?? null}, ${Boolean(data.isArchived)},
-              ${thumbnail}::uuid, ${(data.legacyThumbnail as string | null) ?? null}
-            ) returning id::bigint as id
-          `)) as unknown as [{ id: string | number }];
-      revision = Number(inserted[0].id);
+      const [inserted] = await tx
+        .insert(organizerRevisions)
+        .values({
+          parentId: parent,
+          version: versionNumber,
+          editNumber: edit,
+          editor: actor,
+          state: 'draft',
+          name: data.name as string,
+          author: data.author as string,
+          position: data.position as string,
+          introduction: data.description as string,
+          mbti: (data.mbti as string | null) ?? null,
+          emoji: (data.emoji as string | null) ?? null,
+          isArchived: Boolean(data.isArchived),
+          thumbnailId: thumbnail,
+          legacyThumbnail: (data.legacyThumbnail as string | null) ?? null,
+        })
+        .returning({ id: organizerRevisions.id });
+      revision = inserted.id;
+
       const details = (data.details as { kind: string; body: string }[] | undefined) ?? [];
-      for (let i = 0; i < details.length; i++) {
-        await tx.execute(sql`
-              insert into public.organizer_revision_details (revision_id, kind, ordinal, body)
-              values (${revision}, ${details[i].kind}, ${i}, ${details[i].body})
-            `);
+      if (details.length) {
+        await tx.insert(organizerRevisionDetails).values(
+          details.map((detail, ordinal) => ({
+            revisionId: revision!,
+            kind: detail.kind,
+            ordinal,
+            body: detail.body,
+          })),
+        );
       }
     } else {
-      const inserted = (await tx.execute(sql`
-            insert into public.review_revisions (
-              parent_id, version, edit_number, editor, state, name, position, body, cohort_id, project_id, original_project_name
-            ) values (
-              ${parent}, ${versionNumber}, ${edit}, ${actor}::uuid, 'draft',
-              ${data.name as string}, ${data.position as string}, ${data.description as string},
-              ${cohortId}, ${(data.projectId as number | null) ?? null}, ${(data.originalProjectName as string | null) ?? ''}
-            ) returning id::bigint as id
-          `)) as unknown as [{ id: string | number }];
-      revision = Number(inserted[0].id);
+      const [inserted] = await tx
+        .insert(reviewRevisions)
+        .values({
+          parentId: parent,
+          version: versionNumber,
+          editNumber: edit,
+          editor: actor,
+          state: 'draft',
+          name: data.name as string,
+          position: data.position as string,
+          body: data.description as string,
+          cohortId,
+          projectId: (data.projectId as number | null) ?? null,
+          originalProjectName: (data.originalProjectName as string | null) ?? '',
+        })
+        .returning({ id: reviewRevisions.id });
+      revision = inserted.id;
     }
 
     const links = (data.links as { kind: string; url: string }[] | undefined) ?? [];
-    for (let i = 0; i < links.length; i++) {
-      await tx.execute(sql`
-            insert into ${lTable} (revision_id, ordinal, kind, url)
-            values (${revision}, ${i}, ${links[i].kind}, ${links[i].url})
-          `);
-    }
+    await insertRevisionLinks(tx, kind, revision, links);
 
     if (kind !== 'review') {
-      const skills = (data.skills as string[] | undefined) ?? [];
-      if (skills.length) {
-        const uniqueSkills = [...new Set(skills)].sort();
-        for (const label of uniqueSkills) {
-          await tx.execute(sql`insert into public.skills(label) values (${label}) on conflict (label) do nothing`);
-        }
-        const sTable = sql.raw(`public.${skillsTable(kind)}`);
-        const skillsJson = JSON.stringify(skills);
-        await tx.execute(sql`
-              insert into ${sTable} (revision_id, skill_id, ordinal)
-              select ${revision}, s.id, min(ordinal) - 1
-              from jsonb_array_elements_text(${skillsJson}::jsonb) with ordinality as items(value, ordinal)
-              join public.skills s on s.label = value
-              group by s.id
-            `);
-      }
+      const skillLabels = (data.skills as string[] | undefined) ?? [];
+      await insertRevisionSkills(tx, kind, revision, skillLabels);
     }
   } else if (operation === 'publish' && state === 'draft' && revision !== null) {
     const replacements = (payload as Record<string, string>) ?? {};
-    const assets = (await tx.execute(sql`
-          select thumbnail_id::text as asset from public.project_revisions where ${kind} = 'project' and id = ${revision} and thumbnail_id is not null
-          union select pdf_id::text from public.project_revisions where ${kind} = 'project' and id = ${revision} and pdf_id is not null
-          union select media_id::text from public.project_revision_images where ${kind} = 'project' and revision_id = ${revision} and media_id is not null
-          union select thumbnail_id::text from public.organizer_revisions where ${kind} = 'organizer' and id = ${revision} and thumbnail_id is not null
-        `)) as unknown as { asset: string }[];
+    const assets = await collectRevisionAssets(tx, kind, revision);
+    const publicAsset = alias(mediaAssetsTable, 'public_asset');
 
-    for (const { asset } of assets) {
+    for (const asset of assets) {
       const targetId = replacements[asset] ?? asset;
-      const matched = (await tx.execute(sql`
-            select p.id::text as id
-            from public.media_assets d
-            join public.media_assets p on p.sha256 = d.sha256 and p.mime = d.mime and p.bytes = d.bytes
-            where d.id = ${asset}::uuid and d.ready and p.ready and p.bucket = 'cms-public' and p.id = ${targetId}::uuid
-          `)) as unknown as { id: string }[];
+      const matched = await tx
+        .select({ id: publicAsset.id })
+        .from(mediaAssetsTable)
+        .innerJoin(
+          publicAsset,
+          and(
+            eq(publicAsset.sha256, mediaAssetsTable.sha256),
+            eq(publicAsset.mime, mediaAssetsTable.mime),
+            eq(publicAsset.bytes, mediaAssetsTable.bytes),
+          ),
+        )
+        .where(
+          and(
+            eq(mediaAssetsTable.id, asset),
+            eq(mediaAssetsTable.ready, true),
+            eq(publicAsset.ready, true),
+            eq(publicAsset.bucket, 'cms-public'),
+            eq(publicAsset.id, targetId),
+          ),
+        )
+        .limit(1);
       if (!matched.length) throw new DatabaseError('P0002');
-      const publicAsset = matched[0].id;
+      const publicAssetId = matched[0].id;
       if (kind === 'project') {
-        await tx.execute(sql`
-              update public.project_revisions set
-                thumbnail_id = case when thumbnail_id = ${asset}::uuid then ${publicAsset}::uuid else thumbnail_id end,
-                pdf_id = case when pdf_id = ${asset}::uuid then ${publicAsset}::uuid else pdf_id end
-              where id = ${revision}
-            `);
-        await tx.execute(sql`
-              update public.project_revision_images set media_id = ${publicAsset}::uuid
-              where revision_id = ${revision} and media_id = ${asset}::uuid
-            `);
+        await tx
+          .update(projectRevisionsFull)
+          .set({
+            thumbnailId: sql`case when ${projectRevisionsFull.thumbnailId} = ${asset}::uuid then ${publicAssetId}::uuid else ${projectRevisionsFull.thumbnailId} end`,
+            pdfId: sql`case when ${projectRevisionsFull.pdfId} = ${asset}::uuid then ${publicAssetId}::uuid else ${projectRevisionsFull.pdfId} end`,
+          })
+          .where(eq(projectRevisionsFull.id, revision));
+        await tx
+          .update(projectRevisionImages)
+          .set({ mediaId: publicAssetId })
+          .where(and(eq(projectRevisionImages.revisionId, revision), eq(projectRevisionImages.mediaId, asset)));
       } else {
-        await tx.execute(sql`
-              update public.organizer_revisions set thumbnail_id = ${publicAsset}::uuid
-              where id = ${revision} and thumbnail_id = ${asset}::uuid
-            `);
+        await tx
+          .update(organizerRevisions)
+          .set({ thumbnailId: publicAssetId })
+          .where(and(eq(organizerRevisions.id, revision), eq(organizerRevisions.thumbnailId, asset)));
       }
     }
-    await tx.execute(sql`update ${rTable} set state = 'archived' where parent_id = ${parent} and state = 'published'`);
-    await tx.execute(sql`update ${rTable} set state = 'published' where id = ${revision}`);
+
+    await tx
+      .update(revTable)
+      .set({ state: 'archived' })
+      .where(and(eq(revTable.parentId, parent), eq(revTable.state, 'published')));
+    await tx.update(revTable).set({ state: 'published' }).where(eq(revTable.id, revision));
   } else if (operation === 'unpublish' && revision !== null) {
-    await tx.execute(sql`update ${rTable} set state = 'archived' where id = ${revision}`);
+    await tx.update(revTable).set({ state: 'archived' }).where(eq(revTable.id, revision));
   } else {
     throw new DatabaseError('22023');
   }
@@ -448,28 +738,31 @@ export async function softDeleteOrganizer(input: {
   return withDbError(() =>
     cmsDb().transaction(async (tx) => {
       await requireAdmin(tx, input.actor, 'content');
-      const locked = await tx.execute(sql`
-        select 1 from public.organizers where id = ${input.selectedId} and deleted_at is null for update
-      `);
+      const locked = await tx
+        .select({ id: organizers.id })
+        .from(organizers)
+        .where(and(eq(organizers.id, input.selectedId), isNull(organizers.deletedAt)))
+        .for('update');
       if (!locked.length) throw new DatabaseError('40001');
 
-      const latest = (await tx.execute(sql`
-        select id::bigint as id, edit_number::int as edit_number
-        from public.organizer_revisions
-        where parent_id = ${input.selectedId}
-        order by state, version desc
-        limit 1
-      `)) as unknown as { id: string | number; edit_number: number }[];
-      const row = latest.at(0);
-      if (!row || Number(row.id) !== input.expectedRevision || row.edit_number !== input.expectedEdit) {
+      const [latest] = await tx
+        .select({ id: organizerRevisions.id, editNumber: organizerRevisions.editNumber })
+        .from(organizerRevisions)
+        .where(eq(organizerRevisions.parentId, input.selectedId))
+        .orderBy(asc(organizerRevisions.state), desc(organizerRevisions.version))
+        .limit(1);
+      if (!latest || latest.id !== input.expectedRevision || latest.editNumber !== input.expectedEdit) {
         throw new DatabaseError('40001');
       }
 
-      await tx.execute(sql`
-        update public.organizer_revisions set state = 'archived'
-        where parent_id = ${input.selectedId} and state = 'published'
-      `);
-      await tx.execute(sql`update public.organizers set deleted_at = clock_timestamp() where id = ${input.selectedId}`);
+      await tx
+        .update(organizerRevisions)
+        .set({ state: 'archived' })
+        .where(and(eq(organizerRevisions.parentId, input.selectedId), eq(organizerRevisions.state, 'published')));
+      await tx
+        .update(organizers)
+        .set({ deletedAt: sql`clock_timestamp()` })
+        .where(eq(organizers.id, input.selectedId));
       await recordAudit(tx, input.actor, 'organizer.delete', `organizer/${input.selectedId}`);
       return { id: input.selectedId };
     }),

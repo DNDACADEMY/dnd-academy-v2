@@ -6,7 +6,7 @@ import { and, eq, sql } from 'drizzle-orm';
 import { identity, statuses } from './admissions-contract';
 import { cmsDb } from './db';
 import { blindIndex, decryptIdentity } from './identity';
-import { applicationResults, applications } from './schema';
+import { admissionEvents, admissionRateLimits, applicationResults, applications } from './schema';
 
 const errors = {
   C001: [422, '잘못된 입력값입니다'],
@@ -44,16 +44,16 @@ export type CurrentEvent = { id: number; name: string; resultAnnouncementDateTim
 
 export async function currentEvent(request: Request) {
   try {
-    const rows = (await cmsDb().execute(sql`
-      select
-        e.id::int as id,
-        e.name,
-        to_char(e.starts_at at time zone 'Asia/Seoul', 'YYYY-MM-DD"T"HH24:MI:SS') || '+09:00' as "resultAnnouncementDateTime",
-        (e.ready and statement_timestamp() >= e.starts_at and (e.ends_at is null or statement_timestamp() < e.ends_at)) as "isResultAnnounced"
-      from public.admission_events e
-      where e.is_current
-      limit 1
-    `)) as unknown as CurrentEvent[];
+    const rows = await cmsDb()
+      .select({
+        id: admissionEvents.id,
+        name: admissionEvents.name,
+        resultAnnouncementDateTime: sql<string>`to_char(${admissionEvents.startsAt} at time zone 'Asia/Seoul', 'YYYY-MM-DD"T"HH24:MI:SS') || '+09:00'`,
+        isResultAnnounced: sql<boolean>`(${admissionEvents.ready} and statement_timestamp() >= ${admissionEvents.startsAt} and (${admissionEvents.endsAt} is null or statement_timestamp() < ${admissionEvents.endsAt}))`,
+      })
+      .from(admissionEvents)
+      .where(eq(admissionEvents.isCurrent, true))
+      .limit(1);
     const event = rows.at(0) ?? null;
     return event ? Response.json(event, { headers: headers(request) }) : error(request, 'EV001');
   } catch {
@@ -72,9 +72,9 @@ async function checkAdmission(
   visitor: string,
 ): Promise<CheckResult> {
   return cmsDb().transaction(async (tx) => {
-    await tx.execute(
-      sql`delete from public.admission_rate_limits where bucket < statement_timestamp() - interval '2 hours'`,
-    );
+    await tx
+      .delete(admissionRateLimits)
+      .where(sql`${admissionRateLimits.bucket} < statement_timestamp() - interval '2 hours'`);
     const [{ hits }] = (await tx.execute(sql`
       insert into public.admission_rate_limits as rate (bucket, visitor)
       values (date_trunc('minute', statement_timestamp()), ${visitor})
@@ -84,16 +84,16 @@ async function checkAdmission(
     `)) as unknown as [{ hits: number }];
     if (hits > 20) return { code: 'RATE' };
 
-    const eventRows = (await tx.execute(sql`
-      select
-        id::int as id,
-        cohort_id::int as cohort_id,
-        name,
-        (ready and statement_timestamp() >= starts_at and (ends_at is null or statement_timestamp() < ends_at)) as open
-      from public.admission_events
-      where id = ${eventId}
-      for share
-    `)) as unknown as { id: number; cohort_id: number; name: string; open: boolean }[];
+    const eventRows = await tx
+      .select({
+        id: admissionEvents.id,
+        cohortId: admissionEvents.cohortId,
+        name: admissionEvents.name,
+        open: sql<boolean>`(${admissionEvents.ready} and statement_timestamp() >= ${admissionEvents.startsAt} and (${admissionEvents.endsAt} is null or statement_timestamp() < ${admissionEvents.endsAt}))`,
+      })
+      .from(admissionEvents)
+      .where(eq(admissionEvents.id, eventId))
+      .for('share');
     const event = eventRows.at(0);
     if (!event?.open) return { code: 'AP002' };
 
@@ -109,7 +109,7 @@ async function checkAdmission(
       )
       .where(
         and(
-          eq(applications.cohortId, event.cohort_id),
+          eq(applications.cohortId, event.cohortId),
           eq(applicationResults.eventId, event.id),
           eq(applications.nameHmac, nameHash),
           eq(applications.emailHmac, emailHash),

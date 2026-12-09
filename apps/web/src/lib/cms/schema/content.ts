@@ -1,3 +1,4 @@
+import { sql } from 'drizzle-orm';
 import { bigint, boolean, integer, pgEnum, pgTable, primaryKey, text, timestamp, uuid } from 'drizzle-orm/pg-core';
 
 import { cohorts, revisionStateEnum } from './admin';
@@ -61,7 +62,11 @@ export const organizerRevisions = pgTable('organizer_revisions', {
   mbti: text('mbti'),
   emoji: text('emoji'),
   isArchived: boolean('is_archived').notNull().default(false),
-  activityStatus: organizerActivityStatusEnum('activity_status').notNull(),
+  activityStatus: organizerActivityStatusEnum('activity_status')
+    .notNull()
+    .generatedAlwaysAs(
+      sql`case when is_archived then 'former'::public.organizer_activity_status else 'active'::public.organizer_activity_status end`,
+    ),
   thumbnailId: uuid('thumbnail_id').references(() => mediaAssetsTable.id),
   legacyThumbnail: text('legacy_thumbnail'),
 });

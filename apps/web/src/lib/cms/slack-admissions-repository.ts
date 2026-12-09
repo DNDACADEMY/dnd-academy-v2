@@ -1,5 +1,5 @@
 import 'server-only';
-import { asc, desc, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, sql } from 'drizzle-orm';
 
 import { cmsDb, withDbError } from './db';
 import { recordAudit, requireAdmin } from './db-helpers';
@@ -132,11 +132,15 @@ export async function saveSlackAdmissionsSetting(input: {
 export async function claimSlackAdmissionsDelivery(deliveryId: number): Promise<SlackAdmissionsDeliveryClaim | null> {
   return withDbError(() =>
     cmsDb().transaction(async (tx) => {
-      await tx.execute(sql`
-        update public.slack_admissions_deliveries
-        set state = 'unknown', error_code = 'send_interrupted'
-        where state = 'sending' and available_at <= statement_timestamp()
-      `);
+      await tx
+        .update(slackAdmissionsDeliveries)
+        .set({ state: 'unknown', errorCode: 'send_interrupted' })
+        .where(
+          and(
+            eq(slackAdmissionsDeliveries.state, 'sending'),
+            sql`${slackAdmissionsDeliveries.availableAt} <= statement_timestamp()`,
+          ),
+        );
       const rows = (await tx.execute(sql`
         with candidate as (
           select id from public.slack_admissions_deliveries
@@ -214,7 +218,10 @@ export async function finishSlackAdmissionsAlert(input: {
       const delivery = rows.at(0);
       if (!delivery || delivery.state !== 'pending') return;
       if (delivery.too_far) {
-        await tx.execute(sql`update public.slack_admissions_deliveries set state = 'failed' where id = ${delivery.id}`);
+        await tx
+          .update(slackAdmissionsDeliveries)
+          .set({ state: 'failed' })
+          .where(eq(slackAdmissionsDeliveries.id, delivery.id));
         return;
       }
       await tx.execute(sql`

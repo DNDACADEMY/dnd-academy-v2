@@ -53,12 +53,12 @@ beforeEach(() => {
 });
 afterEach(() => vi.unstubAllEnvs());
 
-it('does not read due notices without worker authorization', async () => {
+it('워커 인증 없이는 대기 중인 공지를 조회하지 않는다', async () => {
   expect((await trigger('wrong')).status).toBe(403);
   expect(listDueNoticeReceipts).not.toHaveBeenCalled();
 });
 
-it('confirms weekly and standalone messages only when Slack returns a matching receipt', async () => {
+it('Slack에서 일치하는 영수증을 반환한 경우에만 주간·단독 공지를 확정한다', async () => {
   vi.mocked(listDueNoticeReceipts).mockResolvedValueOnce(due);
   vi.mocked(claimNoticeReceiptCheck).mockResolvedValueOnce(claim).mockResolvedValueOnce(claim);
   vi.mocked(recordNoticeReceipt).mockResolvedValueOnce({ ...claim, state: 'sent' });
@@ -78,7 +78,7 @@ it('confirms weekly and standalone messages only when Slack returns a matching r
   expect(claimNoticeReceiptCheck).toHaveBeenNthCalledWith(2, { cohortId: 42, noticeId: standalone });
 });
 
-it('leaves the reservation unchanged and stops the current batch on Slack rate limiting', async () => {
+it('Slack 레이트 리밋 시 예약을 유지하고 현재 배치를 중단한다', async () => {
   vi.mocked(listDueNoticeReceipts).mockResolvedValueOnce(due);
   vi.mocked(claimNoticeReceiptCheck).mockResolvedValueOnce(claim);
   vi.mocked(findScheduledSlackReceipt).mockRejectedValueOnce(new SlackBotError('rate_limited', 90));

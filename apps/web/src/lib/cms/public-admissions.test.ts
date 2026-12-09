@@ -30,18 +30,19 @@ function post(body: object) {
 }
 
 function mockCheckTx(options: { hits?: number; open?: boolean; match?: { nameCiphertext: string; status: string } }) {
-  const execute = vi
+  const execute = vi.fn<() => Promise<unknown[]>>().mockResolvedValueOnce([{ hits: options.hits ?? 1 }]);
+  const forLock = vi
     .fn<() => Promise<unknown[]>>()
-    .mockResolvedValueOnce([])
-    .mockResolvedValueOnce([{ hits: options.hits ?? 1 }])
-    .mockResolvedValueOnce(
-      options.open === undefined ? [] : [{ id: 7, cohort_id: 42, name: '가상 발표', open: options.open }],
+    .mockResolvedValue(
+      options.open === undefined ? [] : [{ id: 7, cohortId: 42, name: '가상 발표', open: options.open }],
     );
   const limit = vi.fn<() => Promise<unknown[]>>().mockResolvedValue(options.match ? [options.match] : []);
   const tx = {
+    delete: () => ({ where: async () => undefined }),
     execute,
     select: () => ({
       from: () => ({
+        where: () => ({ for: forLock }),
         innerJoin: () => ({
           where: () => ({ limit }),
         }),
@@ -53,12 +54,14 @@ function mockCheckTx(options: { hits?: number; open?: boolean; match?: { nameCip
   return { execute, transaction };
 }
 
-it('keeps missing schedules separate from backend outages', async () => {
-  const execute = vi
+it('일정이 없는 경우와 백엔드 장애를 구분해 응답한다', async () => {
+  const limit = vi
     .fn<() => Promise<unknown[]>>()
     .mockResolvedValueOnce([])
     .mockRejectedValueOnce(new Error('backend unavailable'));
-  vi.mocked(cmsDb).mockReturnValue({ execute } as unknown as ReturnType<typeof cmsDb>);
+  vi.mocked(cmsDb).mockReturnValue({
+    select: () => ({ from: () => ({ where: () => ({ limit }) }) }),
+  } as unknown as ReturnType<typeof cmsDb>);
   const request = new Request('https://web.example.com/events/current');
   const missing = await currentEvent(request);
   expect(missing.status).toBe(404);
@@ -66,7 +69,7 @@ it('keeps missing schedules separate from backend outages', async () => {
   expect((await currentEvent(request)).status).toBe(503);
 });
 
-it('returns the Spring-shaped errors without echoing identity', async () => {
+it('조회 기간이 아닐 때 개인정보를 되돌려주지 않고 Spring 형식 오류를 반환한다', async () => {
   mockCheckTx({ open: false });
   const response = await checkApplicant(post(validIdentity), '7');
   expect(response.status).toBe(422);
@@ -80,7 +83,7 @@ it('returns the Spring-shaped errors without echoing identity', async () => {
   expect(response.headers.get('access-control-allow-origin')).toBe(origin);
 });
 
-it.each(['NONE', 'PASSED', 'FAILED', 'WAITLISTED'])('returns only public contract fields for %s', async (status) => {
+it.each(['NONE', 'PASSED', 'FAILED', 'WAITLISTED'])('%s 상태에 대해 공개 계약 필드만 반환한다', async (status) => {
   mockCheckTx({
     open: true,
     match: { nameCiphertext: encryptIdentity('name', validIdentity.name), status },
@@ -89,7 +92,7 @@ it.each(['NONE', 'PASSED', 'FAILED', 'WAITLISTED'])('returns only public contrac
   expect(await response.json()).toEqual({ eventName: '가상 발표', name: validIdentity.name, status });
 });
 
-it('rejects malformed input before querying the database and only permits configured CORS origins', async () => {
+it('잘못된 입력은 DB 조회 전에 거부하고 허용된 CORS 오리진만 통과시킨다', async () => {
   expect((await checkApplicant(post({ ...validIdentity, email: 'bad-email' }), '7')).status).toBe(422);
   expect(cmsDb).not.toHaveBeenCalled();
   expect(options(post(validIdentity)).status).toBe(204);

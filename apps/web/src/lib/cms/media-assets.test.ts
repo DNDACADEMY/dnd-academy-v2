@@ -25,7 +25,7 @@ afterEach(() => {
   vi.unstubAllEnvs();
 });
 
-it('resolves public media from either storage provider and escapes each legacy object key segment', () => {
+it('양쪽 스토리지 제공자에서 공개 미디어 URL을 해석하고 레거시 키 세그먼트를 이스케이프한다', () => {
   vi.stubEnv('DND_SUPABASE_URL', 'https://db.example.test');
   expect(publicMedia('program one/scoped #image.webp')).toBe(
     'https://db.example.test/storage/v1/object/public/cms-public/program%20one/scoped%20%23image.webp',
@@ -33,7 +33,7 @@ it('resolves public media from either storage provider and escapes each legacy o
   expect(publicMedia('s3/cms/published/sample.webp')).toBe('https://cdn.example.test/cms/published/sample.webp');
 });
 
-it('signs ready private assets in their own storage provider and omits unavailable drafts', async () => {
+it('준비된 비공개 에셋을 각 스토리지 제공자에서 서명하고 사용할 수 없는 초안은 제외한다', async () => {
   vi.stubEnv('DND_SUPABASE_URL', 'https://db.example.test');
   vi.mocked(s3SignedRead).mockResolvedValue('https://signed.example.test/s3-test');
   const signedUrls = vi

@@ -33,7 +33,7 @@ beforeEach(() => {
   vi.mocked(canAdmin).mockResolvedValue('actor');
 });
 
-it('returns the database settings and their new revision after a successful save', async () => {
+it('저장 성공 후 DB 설정과 새 리비전을 반환한다', async () => {
   const saved = { ...settings, revision: 8, channel_id: 'CNEWCHANNEL' };
   vi.mocked(readRegularMeetings).mockResolvedValueOnce({ settings, meetings: [] });
   vi.mocked(saveRegularMeetingSettingsIfCurrent).mockResolvedValueOnce(saved);
@@ -45,13 +45,13 @@ it('returns the database settings and their new revision after a successful save
   );
 });
 
-it('returns a conflict before writing when the browser started from older settings', async () => {
+it('브라우저가 이전 설정에서 시작한 경우 쓰기 전에 충돌을 반환한다', async () => {
   vi.mocked(readRegularMeetings).mockResolvedValueOnce({ settings, meetings: [] });
   expect((await save({ ...settings, revision: 6 })).status).toBe(409);
   expect(saveRegularMeetingSettingsIfCurrent).not.toHaveBeenCalled();
 });
 
-it('returns the latest settings if another save won the race after the read', async () => {
+it('조회 이후 다른 저장이 먼저 반영된 경우 최신 설정을 반환한다', async () => {
   const latest = { ...settings, revision: 8, channel_id: 'CNEWCHANNEL' };
   vi.mocked(readRegularMeetings)
     .mockResolvedValueOnce({ settings, meetings: [] })
