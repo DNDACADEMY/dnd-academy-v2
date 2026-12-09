@@ -5,6 +5,7 @@ import { useEffect, useState } from 'react';
 import { type AdmissionsApplicantList, positions } from '@/lib/cms/admissions-contract';
 
 import type { AdminCohort } from './admin-route';
+import { readAdmissionApplicants } from './admissions-api';
 import { positionLabels } from './admissions-fields';
 
 import countStyles from './application-count-panel.module.scss';
@@ -35,22 +36,16 @@ export function AdmissionsApplicantListCard({
     async function load() {
       setBusy(true);
       try {
-        const response = await fetch(`/api/admin/admissions?scope=applicants&cohortId=${cohortId}`, {
-          cache: 'no-store',
-          signal: controller.signal,
-        });
-        if (controller.signal.aborted) return;
-        if (response.status === 403) {
-          setState({ cohortId, data: undefined, error: '모집 담당 권한이 필요합니다.' });
-          return;
-        }
-        if (!response.ok) throw new Error();
-        const result: AdmissionsApplicantList = await response.json();
+        const result = await readAdmissionApplicants(cohortId!, controller.signal);
         if (controller.signal.aborted) return;
         setState({ cohortId, data: result, error: '' });
-      } catch {
+      } catch (caught) {
         if (!controller.signal.aborted) {
-          setState({ cohortId, data: undefined, error: '지원자 명단을 불러오지 못했습니다. 다시 조회해 주세요.' });
+          const message =
+            caught instanceof Error && caught.message === '모집 담당 권한이 필요합니다.'
+              ? caught.message
+              : '지원자 명단을 불러오지 못했습니다. 다시 조회해 주세요.';
+          setState({ cohortId, data: undefined, error: message });
         }
       } finally {
         if (!controller.signal.aborted) setBusy(false);
