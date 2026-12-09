@@ -31,6 +31,12 @@
         align-items: center;
       }
 
+      .eventStatusSlot {
+        display: flex;
+        align-items: center;
+        min-height: 29px;
+      }
+
       .title {
         white-space: pre-line;
 

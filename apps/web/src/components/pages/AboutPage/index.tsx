@@ -52,7 +52,7 @@ function AboutPage() {
                 <div className={styles.primary}>#협업 #네트워크</div>
                 <div className={styles.title}>{'모두와 커뮤니케이션 하며,\n협업하는 과정을 즐깁니다.'}</div>
                 <div className={styles.description}>
-                  DND만의 팀빌딩 방법으로 개발자와 디자이너간의 소통이 어렵지 않게 도와드립니다. 또한, 개발자와 개발자,
+                  DND만의 팀빌딩 방법으로 개발자와 디자이너 간의 소통이 어렵지 않게 도와드립니다. 또한, 개발자와 개발자,
                   디자이너와 디자이너의 네트워킹 시간으로 다양한 시각을 넓힐 수 있어요!
                 </div>
               </div>
@@ -69,7 +69,7 @@ function AboutPage() {
                 <div className={styles.secondary}>#커리큘럼 #멘토링 #서비스제작</div>
                 <div className={styles.title}>{'실무와 동일한 프로젝트\n제작 경험을 할 수 있습니다.'}</div>
                 <div className={styles.description}>
-                  매주 운영진의 모니터링 및 가이드라인을 제공합니다. 가이드라인에따라 퀄리티있는 프로젝트를 완성할 수
+                  매주 운영진의 모니터링 및 가이드라인을 제공합니다. 가이드라인에 따라 퀄리티 있는 프로젝트를 완성할 수
                   있습니다.
                 </div>
               </div>

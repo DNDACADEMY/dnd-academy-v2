@@ -54,7 +54,7 @@ export default function ProjectDetails({
           ))}
         </div>
       </div>
-      <div>
+      <div className={styles.detailBody}>
         <div className={styles.description}>{project.desc}</div>
         {project.images?.map((image, index) => (
           <Image
@@ -62,6 +62,7 @@ export default function ProjectDetails({
             src={image}
             width={768}
             height={480}
+            className={styles.galleryImage}
             style={{ maxWidth: '100%', height: 'auto' }}
             alt={`${project.name} 이미지 ${index + 1}`}
           />
