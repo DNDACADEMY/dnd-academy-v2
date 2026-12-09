@@ -1,10 +1,13 @@
 import { canAdmin } from '@/lib/cms/permissions';
-import { rpc } from '@/lib/cms/supabase';
+import { readRegularMeetings, saveRegularMeetingSettingsIfCurrent } from '@/lib/cms/regular-meeting-repository';
 
 import { POST } from './route';
 
 vi.mock('@/lib/cms/permissions');
-vi.mock('@/lib/cms/supabase');
+vi.mock('@/lib/cms/regular-meeting-repository', () => ({
+  readRegularMeetings: vi.fn<typeof readRegularMeetings>(),
+  saveRegularMeetingSettingsIfCurrent: vi.fn<typeof saveRegularMeetingSettingsIfCurrent>(),
+}));
 
 const settings = {
   revision: 7,
@@ -32,28 +35,28 @@ beforeEach(() => {
 
 it('returns the database settings and their new revision after a successful save', async () => {
   const saved = { ...settings, revision: 8, channel_id: 'CNEWCHANNEL' };
-  vi.mocked(rpc).mockResolvedValueOnce({ settings }).mockResolvedValueOnce(saved);
+  vi.mocked(readRegularMeetings).mockResolvedValueOnce({ settings, meetings: [] });
+  vi.mocked(saveRegularMeetingSettingsIfCurrent).mockResolvedValueOnce(saved);
   const response = await save({ ...settings, channel_id: saved.channel_id });
   expect(response.status).toBe(200);
   expect(await response.json()).toEqual({ settings: saved });
-  expect(rpc).toHaveBeenLastCalledWith(
-    'save_regular_meeting_settings_if_current',
-    expect.objectContaining({ expected_revision: 7 }),
+  expect(saveRegularMeetingSettingsIfCurrent).toHaveBeenLastCalledWith(
+    expect.objectContaining({ expectedRevision: 7 }),
   );
 });
 
 it('returns a conflict before writing when the browser started from older settings', async () => {
-  vi.mocked(rpc).mockResolvedValueOnce({ settings });
+  vi.mocked(readRegularMeetings).mockResolvedValueOnce({ settings, meetings: [] });
   expect((await save({ ...settings, revision: 6 })).status).toBe(409);
-  expect(rpc).toHaveBeenCalledTimes(1);
+  expect(saveRegularMeetingSettingsIfCurrent).not.toHaveBeenCalled();
 });
 
 it('returns the latest settings if another save won the race after the read', async () => {
   const latest = { ...settings, revision: 8, channel_id: 'CNEWCHANNEL' };
-  vi.mocked(rpc)
-    .mockResolvedValueOnce({ settings })
-    .mockResolvedValueOnce(null)
-    .mockResolvedValueOnce({ settings: latest });
+  vi.mocked(readRegularMeetings)
+    .mockResolvedValueOnce({ settings, meetings: [] })
+    .mockResolvedValueOnce({ settings: latest, meetings: [] });
+  vi.mocked(saveRegularMeetingSettingsIfCurrent).mockResolvedValueOnce(null);
   const response = await save();
   expect(response.status).toBe(409);
   expect(await response.json()).toMatchObject({ settings: latest });

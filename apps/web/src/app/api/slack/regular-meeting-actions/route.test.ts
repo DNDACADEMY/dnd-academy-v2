@@ -2,27 +2,26 @@ import { createHmac } from 'node:crypto';
 
 import { after } from 'next/server';
 
+import {
+  canOpenRegularMeetingReschedule,
+  decideRegularMeeting,
+  rescheduleRegularMeeting,
+} from '@/lib/cms/regular-meeting-repository';
 import { runRegularMeeting } from '@/lib/cms/regular-meeting-worker';
 import { openSlackView, updateSlackMessage } from '@/lib/cms/slack-bot';
-import { rpc } from '@/lib/cms/supabase';
 
 import { POST } from './route';
 
 vi.mock('next/server', () => ({ after: vi.fn<typeof after>() }));
+vi.mock('@/lib/cms/regular-meeting-repository', () => ({
+  canOpenRegularMeetingReschedule: vi.fn<typeof canOpenRegularMeetingReschedule>(),
+  decideRegularMeeting: vi.fn<typeof decideRegularMeeting>(),
+  rescheduleRegularMeeting: vi.fn<typeof rescheduleRegularMeeting>(),
+}));
 vi.mock('@/lib/cms/regular-meeting-worker', () => ({ runRegularMeeting: vi.fn<typeof runRegularMeeting>() }));
 vi.mock('@/lib/cms/slack-bot', () => ({
   updateSlackMessage: vi.fn<typeof updateSlackMessage>(),
   openSlackView: vi.fn<typeof openSlackView>(),
-}));
-const meetingQuery = vi.hoisted(() => ({
-  from: vi.fn<(table: string) => unknown>(),
-  select: vi.fn<(columns: string) => unknown>(),
-  eq: vi.fn<(column: string, value: string) => unknown>(),
-  maybeSingle: vi.fn<() => Promise<{ data: { state: string; confirmation_date: string } | null; error: null }>>(),
-}));
-vi.mock('@/lib/cms/supabase', () => ({
-  database: () => meetingQuery,
-  rpc: vi.fn<typeof rpc>(),
 }));
 
 const secret = 'mock-signing-secret';
@@ -36,9 +35,6 @@ async function runAfterResponse() {
 
 beforeEach(() => {
   vi.resetAllMocks();
-  meetingQuery.from.mockReturnThis();
-  meetingQuery.select.mockReturnThis();
-  meetingQuery.eq.mockReturnThis();
   vi.mocked(updateSlackMessage).mockResolvedValue(undefined);
   vi.useFakeTimers();
   vi.setSystemTime(new Date(now));
@@ -81,14 +77,14 @@ function request(key = secret, skew = 0, payload: object = approval) {
 
 it('opens the meeting date and Korean time picker when the DM change button is clicked', async () => {
   vi.setSystemTime(new Date('2026-12-08T00:00:00.000Z'));
-  meetingQuery.maybeSingle.mockResolvedValue({
-    data: { state: 'awaiting', confirmation_date: '2026-12-08' },
-    error: null,
-  });
+  vi.mocked(canOpenRegularMeetingReschedule).mockResolvedValue(true);
   const response = await POST(request(secret, 0, changeSchedule));
   expect(response.status).toBe(200);
-  expect(meetingQuery.eq).toHaveBeenNthCalledWith(1, 'meeting_date', '2026-12-09');
-  expect(meetingQuery.eq).toHaveBeenNthCalledWith(2, 'approver_id', 'UMEMBER01');
+  expect(canOpenRegularMeetingReschedule).toHaveBeenCalledExactlyOnceWith(
+    '2026-12-09',
+    'UMEMBER01',
+    '2026-12-08T00:00:00.000Z',
+  );
   expect(openSlackView).toHaveBeenCalledExactlyOnceWith(
     'trigger-from-slack',
     expect.objectContaining({
@@ -101,36 +97,17 @@ it('opens the meeting date and Korean time picker when the DM change button is c
       ]),
     }),
   );
-  expect(rpc).not.toHaveBeenCalled();
+  expect(decideRegularMeeting).not.toHaveBeenCalled();
 });
 
-it.each(['approved', 'skipped', 'sent', 'needs_review'])(
-  'does not reopen a %s meeting from a stale button',
-  async (state) => {
-    vi.setSystemTime(new Date('2026-12-08T00:00:00.000Z'));
-    meetingQuery.maybeSingle.mockResolvedValue({ data: { state, confirmation_date: '2026-12-08' }, error: null });
-    expect((await POST(request(secret, 0, changeSchedule))).status).toBe(200);
-    expect(openSlackView).not.toHaveBeenCalled();
-  },
-);
-
-it('does not reopen a rescheduled or missing request', async () => {
-  meetingQuery.maybeSingle.mockResolvedValue({ data: null, error: null });
-  expect((await POST(request(secret, 0, changeSchedule))).status).toBe(200);
-  expect(openSlackView).not.toHaveBeenCalled();
-});
-
-it('does not reopen an awaiting request at midnight in Korea', async () => {
-  meetingQuery.maybeSingle.mockResolvedValue({
-    data: { state: 'awaiting', confirmation_date: '2026-12-08' },
-    error: null,
-  });
+it('does not reopen a closed or expired meeting from a stale button', async () => {
+  vi.mocked(canOpenRegularMeetingReschedule).mockResolvedValue(false);
   expect((await POST(request(secret, 0, changeSchedule))).status).toBe(200);
   expect(openSlackView).not.toHaveBeenCalled();
 });
 
 it('approves the changed date and time on modal submission and publishes for that date', async () => {
-  vi.mocked(rpc).mockResolvedValueOnce('approved');
+  vi.mocked(rescheduleRegularMeeting).mockResolvedValueOnce('approved');
   const response = await POST(
     request(secret, 0, {
       type: 'view_submission',
@@ -149,12 +126,12 @@ it('approves the changed date and time on modal submission and publishes for tha
     }),
   );
   expect(response.status).toBe(200);
-  expect(rpc).toHaveBeenCalledWith('reschedule_regular_meeting', {
+  expect(rescheduleRegularMeeting).toHaveBeenCalledExactlyOnceWith({
     day: '2026-12-09',
-    member_id: 'UMEMBER01',
-    new_day: '2026-12-11',
-    new_time: '20:30',
-    at_time: now,
+    memberId: 'UMEMBER01',
+    newDay: '2026-12-11',
+    newTime: '20:30',
+    atTime: now,
   });
   await runAfterResponse();
   expect(runRegularMeeting).toHaveBeenCalledExactlyOnceWith('2026-12-11');
@@ -168,26 +145,20 @@ it('approves the changed date and time on modal submission and publishes for tha
 it('rejects invalid signatures and old requests before consulting the database', async () => {
   expect((await POST(request('wrong-secret'))).status).toBe(403);
   expect((await POST(request(secret, -301))).status).toBe(403);
-  expect(rpc).not.toHaveBeenCalled();
+  expect(decideRegularMeeting).not.toHaveBeenCalled();
 });
 
 it('uses the designated member and the server receipt time at the midnight boundary', async () => {
-  vi.mocked(rpc).mockResolvedValue('expired');
+  vi.mocked(decideRegularMeeting).mockResolvedValue('expired');
   expect((await POST(request())).status).toBe(200);
-  expect(rpc).toHaveBeenCalledWith('decide_regular_meeting', {
-    day: '2026-12-09',
-    member_id: 'UMEMBER01',
-    confirmed: true,
-    at_time: now,
-  });
+  expect(decideRegularMeeting).toHaveBeenCalledExactlyOnceWith('2026-12-09', 'UMEMBER01', true, now);
   await runAfterResponse();
   expect(runRegularMeeting).not.toHaveBeenCalled();
 });
 
 it('starts creating the Wednesday minutes immediately after acknowledging the approval', async () => {
-  // 09:15 in Seoul on Tuesday, but the selected meeting is on Wednesday.
   vi.setSystemTime(new Date('2026-12-08T00:15:00.000Z'));
-  vi.mocked(rpc).mockResolvedValueOnce('approved').mockResolvedValueOnce('unchanged');
+  vi.mocked(decideRegularMeeting).mockResolvedValueOnce('approved').mockResolvedValueOnce('unchanged');
 
   expect((await POST(request())).status).toBe(200);
   expect((await POST(request())).status).toBe(200);
