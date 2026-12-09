@@ -27,12 +27,7 @@
     border-radius: 120px;
   }
 
-  &:not(.hasWidth),
-  &:not(.fullWidth) {
-    width: fit-content;
-  }
-
-  &:not(.fullWidth) {
+  &:not(.hasWidth):not(.fullWidth) {
     width: fit-content;
   }
 

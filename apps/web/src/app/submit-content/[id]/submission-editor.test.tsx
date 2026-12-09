@@ -120,4 +120,47 @@ describe('SubmissionEditor UX', () => {
     expect(screen.getByText(/16기 2조 · 디엔디 메이커스/)).toBeInTheDocument();
     expect(screen.getByRole('link', { name: /DND 홈페이지로 이동/ })).toHaveAttribute('href', '/');
   });
+
+  it('clears dirty state when organizer career textarea is typed into and cleared back to empty', async () => {
+    const organizerSubmission: Submission = {
+      ...sampleSubmission,
+      kind: 'organizer',
+      cohort: null,
+      teamId: null,
+      teamNumber: null,
+      input: {
+        name: '김운영',
+        description: '한 줄 소개',
+        cohort: null,
+        position: '개발',
+        projectId: null,
+        skills: [],
+        links: [],
+        thumbnailId: null,
+        organizerProfile: {
+          mbti: 'INTJ',
+          now: [],
+          previous: [],
+          role: '',
+          recommendation: '',
+          interests: '',
+        },
+      },
+    };
+
+    vi.stubGlobal(
+      'fetch',
+      vi.fn<typeof fetch>().mockResolvedValue(new Response(JSON.stringify(organizerSubmission), { status: 200 })),
+    );
+
+    render(<SubmissionEditor id="sub-org" />);
+    const nowInput = await screen.findByLabelText('현재 이력');
+
+    fireEvent.change(nowInput, { target: { value: 'DND 운영진' } });
+    expect(screen.getByText('저장하지 않은 변경 사항')).toBeInTheDocument();
+
+    fireEvent.change(nowInput, { target: { value: '' } });
+    expect(screen.queryByText('저장하지 않은 변경 사항')).not.toBeInTheDocument();
+    expect(window.dispatchEvent(new Event('beforeunload', { cancelable: true }))).toBe(true);
+  });
 });

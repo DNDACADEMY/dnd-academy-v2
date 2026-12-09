@@ -26,6 +26,7 @@ it('supports aria-modal, labelled close button, Escape dismissal, focus restorat
 
   const dialog = screen.getByRole('dialog', { name: '16기 지원하기' });
   expect(dialog).toHaveAttribute('aria-modal', 'true');
+  expect(dialog.contains(document.activeElement)).toBe(true);
 
   const closeBtn = screen.getByRole('button', { name: '모달 닫기' });
   const devLink = screen.getByRole('link', { name: '개발자' });

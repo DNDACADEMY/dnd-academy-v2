@@ -14,9 +14,12 @@ it('reveals DND sub-navigation on keyboard focus and hides it on Escape', () => 
   const dndLink = screen.getByRole('link', { name: 'DND' });
   fireEvent.focus(dndLink);
 
+  const cultureLink = screen.getByRole('link', { name: '문화' });
   expect(screen.getByRole('link', { name: '소개' })).toHaveAttribute('href', '/dnd/about');
-  expect(screen.getByRole('link', { name: '문화' })).toHaveAttribute('href', '/dnd/culture');
+  expect(cultureLink).toHaveAttribute('href', '/dnd/culture');
 
-  fireEvent.keyDown(dndLink, { key: 'Escape' });
+  cultureLink.focus();
+  fireEvent.keyDown(cultureLink, { key: 'Escape' });
   expect(screen.queryByRole('link', { name: '문화' })).not.toBeInTheDocument();
+  expect(document.activeElement).toBe(dndLink);
 });

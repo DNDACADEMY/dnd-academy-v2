@@ -66,6 +66,7 @@ function PDFViewer({ url, documentUrl = url }: Props) {
   return (
     <div
       ref={containerRef}
+      role="region"
       tabIndex={0}
       aria-label="발표 자료 슬라이드 뷰어"
       className={styles.pdfViewerWrapper}

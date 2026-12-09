@@ -31,6 +31,9 @@ function ModalContentsBase({ children: child, title, size = 'medium' }: Props) {
   useEffect(() => {
     if (!open) return;
     const previousFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    const initialTarget =
+      modalContentsRef.current?.querySelector<HTMLElement>(FOCUSABLE_SELECTOR) ?? modalContentsRef.current;
+    initialTarget?.focus();
 
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
@@ -76,6 +79,7 @@ function ModalContentsBase({ children: child, title, size = 'medium' }: Props) {
           >
             <motion.div
               ref={modalContentsRef}
+              tabIndex={-1}
               role="dialog"
               aria-modal="true"
               aria-labelledby={titleId}

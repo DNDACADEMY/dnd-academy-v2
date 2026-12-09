@@ -1,5 +1,6 @@
 .main,
 .entry {
+  color: #111827;
   background: #f5f7fb;
   min-height: 100dvh;
   padding: clamp(16px, 3vw, 32px);
@@ -58,7 +59,7 @@
   margin: 0 auto;
 }
 
-.header {
+.main .header {
   display: grid;
   gap: 8px;
   margin-bottom: 20px;
@@ -86,8 +87,8 @@
   align-items: start;
 }
 
-.editor,
-.preview {
+.main .editor,
+.main .preview {
   border: 1px solid #e2e8f0;
   border-radius: 16px;
   padding: 20px;
@@ -151,7 +152,7 @@
   align-items: center;
 }
 
-.previewHeader {
+.preview .previewHeader {
   justify-content: space-between;
   margin-bottom: 14px;
   background: transparent;
@@ -175,7 +176,7 @@
   padding-top: 14px;
 }
 
-.mobileTabs {
+.main .mobileTabs {
   display: none;
   background: transparent;
 }
@@ -185,7 +186,7 @@
     display: block;
   }
 
-  .mobileTabs {
+  .main .mobileTabs {
     display: flex;
     margin-bottom: 12px;
   }
@@ -205,6 +206,10 @@
 
     input {
       grid-column: 1 / -1;
+    }
+
+    button {
+      grid-area: 1 / 2;
     }
   }
 }

@@ -40,6 +40,24 @@ async function post<T>(path: string, data: unknown): Promise<T> {
   return value as T;
 }
 
+function normalizeComparableInput(value: Submission['input']) {
+  return {
+    ...value,
+    title: value.title ?? '',
+    skills: value.skills ?? [],
+    images: value.images ?? [],
+    thumbnailId: value.thumbnailId ?? null,
+    pdfId: value.pdfId ?? null,
+    organizerProfile: value.organizerProfile
+      ? {
+          ...value.organizerProfile,
+          now: value.organizerProfile.now.filter((line) => line.trim()),
+          previous: value.organizerProfile.previous.filter((line) => line.trim()),
+        }
+      : undefined,
+  };
+}
+
 export default function SubmissionEditor({ id }: { id: string }) {
   const path = '/api/submissions/' + id;
   const [submission, setSubmission] = useState<Submission>();
@@ -59,7 +77,7 @@ export default function SubmissionEditor({ id }: { id: string }) {
     submission &&
     submission.state !== 'submitted' &&
     input &&
-    JSON.stringify(input) !== JSON.stringify(submission.input),
+    JSON.stringify(normalizeComparableInput(input)) !== JSON.stringify(normalizeComparableInput(submission.input)),
   );
   useUnsavedChanges(dirty);
 
@@ -273,7 +291,7 @@ export default function SubmissionEditor({ id }: { id: string }) {
         <div className={styles.metaRow}>
           <span>마감 {formatSubmissionTime(submission.expiresAt)} (KST)</span>
           <span aria-hidden="true">·</span>
-          <span role="status">
+          <span>
             {submission.savedAt
               ? `마지막 저장 ${formatSubmissionTime(submission.savedAt)} (KST)`
               : '아직 저장된 변경이 없습니다.'}
@@ -281,7 +299,7 @@ export default function SubmissionEditor({ id }: { id: string }) {
         </div>
       </header>
 
-      <div className={`${adminStyles.admin} ${styles.mobileTabs}`} aria-label="작성 또는 미리보기">
+      <div className={`${adminStyles.admin} ${styles.mobileTabs}`} role="group" aria-label="작성 또는 미리보기">
         <div className={adminStyles.segmented}>
           <button type="button" aria-pressed={!mobilePreview} onClick={() => setMobilePreview(false)}>
             편집

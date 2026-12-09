@@ -13,7 +13,10 @@
     flex-wrap: nowrap;
     justify-content: flex-start;
     overflow-x: auto;
+    margin-inline: -24px;
+    padding-inline: 24px;
     padding-bottom: 6px;
+    width: calc(100% + 48px);
     -webkit-overflow-scrolling: touch;
     scrollbar-width: thin;
 

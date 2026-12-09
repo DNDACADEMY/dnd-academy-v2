@@ -4,7 +4,7 @@ import clsx from 'clsx';
 import { Route } from 'next';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 
 import styles from './index.module.scss';
 
@@ -12,6 +12,8 @@ function TopNavigationMenu() {
   const pathname = usePathname() as Route;
 
   const [isVisibleSubNav, setIsVisibleSubNav] = useState<boolean>(false);
+  const dndLinkRef = useRef<HTMLAnchorElement>(null);
+  const suppressNextFocusOpenRef = useRef<boolean>(false);
 
   const isDNDPathname = ['/dnd/about', '/dnd/culture'].includes(pathname);
 
@@ -46,14 +48,24 @@ function TopNavigationMenu() {
         onKeyDown={(event) => {
           if (event.key === 'Escape') {
             setIsVisibleSubNav(false);
+            if (document.activeElement !== dndLinkRef.current) {
+              suppressNextFocusOpenRef.current = true;
+              dndLinkRef.current?.focus();
+              suppressNextFocusOpenRef.current = false;
+            }
           }
         }}
       >
         <Link
+          ref={dndLinkRef}
           href="/dnd/about"
           aria-expanded={isVisibleSubNav || isDNDPathname}
           onMouseEnter={() => setIsVisibleSubNav(true)}
-          onFocus={() => setIsVisibleSubNav(true)}
+          onFocus={() => {
+            if (!suppressNextFocusOpenRef.current) {
+              setIsVisibleSubNav(true);
+            }
+          }}
           className={clsx(isDNDPathname && styles.active)}
         >
           DND
