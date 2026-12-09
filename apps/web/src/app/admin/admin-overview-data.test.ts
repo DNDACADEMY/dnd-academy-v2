@@ -1,48 +1,30 @@
+import {
+  readAdminOverviewHomeState,
+  readAdminOverviewNextEvent,
+  readAdminOverviewPublishedProjectCount,
+  readAdminOverviewSlackSummary,
+  readAdminOverviewWeeklyNotice,
+} from '@/lib/cms/admin-workspace';
 import { readApplicationCountDailyHistory, readApplicationCounts } from '@/lib/cms/application-count-snapshots';
 import { readCohortRecruitment } from '@/lib/cms/recruitment';
-import { database } from '@/lib/cms/supabase';
 
 import { readAdminOverview } from './admin-overview-data';
 
+vi.mock('@/lib/cms/admin-workspace', () => ({
+  readAdminOverviewHomeState: vi.fn<typeof readAdminOverviewHomeState>(),
+  readAdminOverviewNextEvent: vi.fn<typeof readAdminOverviewNextEvent>(),
+  readAdminOverviewPublishedProjectCount: vi.fn<typeof readAdminOverviewPublishedProjectCount>(),
+  readAdminOverviewSlackSummary: vi.fn<typeof readAdminOverviewSlackSummary>(),
+  readAdminOverviewWeeklyNotice: vi.fn<typeof readAdminOverviewWeeklyNotice>(),
+}));
 vi.mock('@/lib/cms/application-count-snapshots', () => ({
   readApplicationCountDailyHistory: vi.fn<typeof readApplicationCountDailyHistory>(),
   readApplicationCounts: vi.fn<typeof readApplicationCounts>(),
 }));
 vi.mock('@/lib/cms/recruitment', () => ({ readCohortRecruitment: vi.fn<typeof readCohortRecruitment>() }));
-vi.mock('@/lib/cms/supabase', () => ({ database: vi.fn<typeof database>() }));
 
 const cohort = { id: 42, ordinal: 16 };
 const now = Date.parse('2026-12-04T00:05:00+09:00');
-
-function databaseFixture() {
-  const rows: Record<string, object> = {
-    cohort_week_periods: { week: 3 },
-    weekly_slack_notices: { state: 'scheduled', scheduled_at: '2026-12-03T15:04:00Z' },
-    home_state: { draft_id: 2, published_id: 1 },
-  };
-  const filters: [table: string, operator: string, field: string, value: string | number][] = [];
-  const from = vi.fn<(table: string) => unknown>((table) => {
-    const response = Promise.resolve({ data: rows[table] ?? null, error: null, count: 7 });
-    const query = Object.assign(response, {
-      select: () => query,
-      order: () => query,
-      limit: () => query,
-      eq: compare('eq'),
-      lte: compare('lte'),
-      gte: compare('gte'),
-      maybeSingle: () => response,
-    });
-    function compare(operator: string) {
-      return (field: string, value: string | number) => {
-        filters.push([table, operator, field, value]);
-        return query;
-      };
-    }
-    return query;
-  });
-  vi.mocked(database).mockReturnValue({ from } as unknown as ReturnType<typeof database>);
-  return { from, filters };
-}
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -52,10 +34,24 @@ beforeEach(() => {
   });
   vi.mocked(readApplicationCountDailyHistory).mockResolvedValue([]);
   vi.mocked(readCohortRecruitment).mockResolvedValue(null);
+  vi.mocked(readAdminOverviewNextEvent).mockResolvedValue(null);
+  vi.mocked(readAdminOverviewSlackSummary).mockResolvedValue({ enabled: true, send_at: '09:00:00' });
+  vi.mocked(readAdminOverviewWeeklyNotice).mockResolvedValue({
+    week: 3,
+    notice: {
+      state: 'scheduled',
+      scheduled_at: '2026-12-03T15:04:00Z',
+      delivery_ref: null,
+      cohort_id: 42,
+      week: 3,
+      revision: 1,
+    },
+  });
+  vi.mocked(readAdminOverviewPublishedProjectCount).mockResolvedValue(7);
+  vi.mocked(readAdminOverviewHomeState).mockResolvedValue({ draft_id: 2, published_id: 1 });
 });
 
-it('loads the selected cohort admissions data for admissions-only users and skips all content lookups', async () => {
-  const { from, filters } = databaseFixture();
+it('모집 권한만 있는 사용자에게는 선택 기수의 모집 데이터만 로드하고 콘텐츠 조회를 건너뛴다', async () => {
   const data = await readAdminOverview({
     cohort,
     activeCohort: cohort,
@@ -67,25 +63,27 @@ it('loads the selected cohort admissions data for admissions-only users and skip
   expect(readApplicationCounts).toHaveBeenCalledExactlyOnceWith('admissions', 16);
   expect(readApplicationCountDailyHistory).toHaveBeenCalledExactlyOnceWith('admissions', 16, '2026-12-04');
   expect(readCohortRecruitment).toHaveBeenCalledExactlyOnceWith(42);
-  expect(from.mock.calls.map(([table]) => table)).toEqual(['admission_events', 'slack_admissions_settings']);
-  expect(filters).toContainEqual(['admission_events', 'gte', 'starts_at', '2026-12-03T15:05:00.000Z']);
+  expect(readAdminOverviewNextEvent).toHaveBeenCalledExactlyOnceWith(42, '2026-12-03T15:05:00.000Z');
+  expect(readAdminOverviewSlackSummary).toHaveBeenCalledTimes(1);
+  expect(readAdminOverviewWeeklyNotice).not.toHaveBeenCalled();
+  expect(readAdminOverviewPublishedProjectCount).not.toHaveBeenCalled();
+  expect(readAdminOverviewHomeState).not.toHaveBeenCalled();
 });
 
-it('resolves the content-only notice using the KST day and skips admissions lookups', async () => {
-  const { from, filters } = databaseFixture();
+it('콘텐츠 권한만 있는 사용자에게는 KST 기준 주간 공지를 조회하고 모집 조회를 건너뛴다', async () => {
   const data = await readAdminOverview({ cohort, activeCohort: cohort, hasContent: true, now });
   expect(data.admissions).toBeNull();
   expect(readApplicationCounts).not.toHaveBeenCalled();
   expect(readApplicationCountDailyHistory).not.toHaveBeenCalled();
   expect(readCohortRecruitment).not.toHaveBeenCalled();
-  expect(from.mock.calls.map(([table]) => table)).toEqual([
-    'cohort_week_periods',
-    'project_revisions',
-    'home_state',
-    'weekly_slack_notices',
-  ]);
-  expect(filters).toContainEqual(['cohort_week_periods', 'lte', 'starts_on', '2026-12-04']);
-  expect(filters).toContainEqual(['cohort_week_periods', 'gte', 'ends_on', '2026-12-04']);
-  expect(filters).toContainEqual(['weekly_slack_notices', 'eq', 'cohort_id', 42]);
-  expect(data.content).toMatchObject({ projects: 7, weekly: { week: 3, notice: { state: 'scheduled' } } });
+  expect(readAdminOverviewNextEvent).not.toHaveBeenCalled();
+  expect(readAdminOverviewSlackSummary).not.toHaveBeenCalled();
+  expect(readAdminOverviewWeeklyNotice).toHaveBeenCalledExactlyOnceWith(42, '2026-12-04');
+  expect(readAdminOverviewPublishedProjectCount).toHaveBeenCalledExactlyOnceWith(42);
+  expect(readAdminOverviewHomeState).toHaveBeenCalledTimes(1);
+  expect(data.content).toMatchObject({
+    projects: 7,
+    weekly: { week: 3, notice: { state: 'scheduled' } },
+    home: { draft_id: 2, published_id: 1 },
+  });
 });

@@ -1,12 +1,12 @@
 import { revalidatePath } from 'next/cache';
 
 import { acceptsJsonMutation } from '@/app/api/request-guards';
-import { editableHome, homeLogoIds } from '@/lib/cms/home';
-import { homeRequest, type HomeWorkspace } from '@/lib/cms/home-contract';
+import { editableHome, homeLogoIds, writeHome } from '@/lib/cms/home';
+import { homeRequest, type HomeInput, type HomeWorkspace } from '@/lib/cms/home-contract';
 import { requireAttachableMedia } from '@/lib/cms/media-assets';
 import { publishWithMedia } from '@/lib/cms/media-publication';
 import { canAdmin } from '@/lib/cms/permissions';
-import { DatabaseError, rpc } from '@/lib/cms/supabase';
+import { DatabaseError } from '@/lib/cms/supabase';
 
 const headers = { 'Cache-Control': 'private, no-store' };
 export const maxDuration = 60;
@@ -21,13 +21,7 @@ export async function POST(request: Request) {
     const parsed = homeRequest.safeParse(await request.json().catch(() => null));
     if (!parsed.success) return Response.json({ message: '홈의 입력값을 확인해 주세요.' }, { status: 422, headers });
     const { action, revisionId } = parsed.data;
-    const write = (input: unknown) =>
-      rpc<HomeWorkspace>('write_home', {
-        actor,
-        expected_revision: revisionId,
-        operation: action,
-        input,
-      });
+    const write = (input: HomeInput | Record<string, string>) => writeHome(actor, revisionId, action, input);
     let result: HomeWorkspace;
     if (parsed.data.action === 'save') {
       const input = parsed.data.input;

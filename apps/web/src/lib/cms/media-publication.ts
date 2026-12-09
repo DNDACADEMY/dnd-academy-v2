@@ -1,31 +1,65 @@
 import 'server-only';
 import { randomUUID } from 'node:crypto';
 
+import { and, asc, eq, lt, sql } from 'drizzle-orm';
+
+import { cmsDb, pgErrorCode, withDbError } from './db';
 import { draftBucket, mediaAssets, publicBucket, recordAsset, signedRead } from './media-assets';
 import { digestMedia } from './media-digest';
 import { publishWithCopies } from './media-publication-flow';
 import { deleteS3Media, isS3Media, mediaExtension, publishS3Media } from './s3-media';
-import { database, DatabaseError, rpc } from './supabase';
-
-const copiesTable = 'cms_media_publication_copies';
+import { cmsMediaPublicationCopies, mediaAssetsTable } from './schema';
+import { database, DatabaseError } from './supabase';
 
 async function removeCopyRecord(key: string) {
-  const { error } = await database().from(copiesTable).delete().eq('object_key', key);
-  if (error) throw new DatabaseError(error.code);
+  await withDbError(() =>
+    cmsDb().delete(cmsMediaPublicationCopies).where(eq(cmsMediaPublicationCopies.objectKey, key)),
+  );
 }
 
 async function keepCopy(key: string) {
-  const { error } = await database()
-    .from('media_assets')
-    .update({ publication_pending: false })
-    .eq('bucket', publicBucket)
-    .eq('object_key', key);
-  if (error) throw new DatabaseError(error.code);
+  await withDbError(() =>
+    cmsDb()
+      .update(mediaAssetsTable)
+      .set({ publicationPending: false })
+      .where(and(eq(mediaAssetsTable.bucket, publicBucket), eq(mediaAssetsTable.objectKey, key))),
+  );
   await removeCopyRecord(key);
 }
 
+async function prepareMediaCopyCleanup(copyKey: string): Promise<boolean> {
+  return withDbError(() =>
+    cmsDb().transaction(async (tx) => {
+      const existing = await tx
+        .select({ objectKey: cmsMediaPublicationCopies.objectKey })
+        .from(cmsMediaPublicationCopies)
+        .where(eq(cmsMediaPublicationCopies.objectKey, copyKey))
+        .limit(1);
+      if (!existing.length) return false;
+
+      // A committed reference wins, including when the caller did not receive the commit response.
+      try {
+        await tx.transaction(async (savepoint) => {
+          await savepoint
+            .delete(mediaAssetsTable)
+            .where(and(eq(mediaAssetsTable.bucket, publicBucket), eq(mediaAssetsTable.objectKey, copyKey)));
+        });
+        return true;
+      } catch (error) {
+        if (pgErrorCode(error) !== '23503') throw error;
+        await tx
+          .update(mediaAssetsTable)
+          .set({ publicationPending: false })
+          .where(and(eq(mediaAssetsTable.bucket, publicBucket), eq(mediaAssetsTable.objectKey, copyKey)));
+        await tx.delete(cmsMediaPublicationCopies).where(eq(cmsMediaPublicationCopies.objectKey, copyKey));
+        return false;
+      }
+    }),
+  );
+}
+
 async function discardCopy(key: string) {
-  if (!(await rpc<boolean>('prepare_media_copy_cleanup', { copy_key: key }))) return;
+  if (!(await prepareMediaCopyCleanup(key))) return;
   if (isS3Media(key)) {
     await deleteS3Media(key);
   } else {
@@ -44,17 +78,20 @@ async function finishCopies(keys: string[], committed: boolean) {
 }
 
 async function cleanExpiredCopies() {
-  const { data, error } = await database()
-    .from(copiesTable)
-    .select('object_key')
-    .lt('cleanup_after', new Date().toISOString())
-    .order('cleanup_after')
-    .limit(8);
-  if (!error)
+  try {
+    const rows = await cmsDb()
+      .select({ objectKey: cmsMediaPublicationCopies.objectKey })
+      .from(cmsMediaPublicationCopies)
+      .where(lt(cmsMediaPublicationCopies.cleanupAfter, new Date().toISOString()))
+      .orderBy(asc(cmsMediaPublicationCopies.cleanupAfter))
+      .limit(8);
     await finishCopies(
-      data.map(({ object_key }) => object_key as string),
+      rows.map(({ objectKey }) => objectKey),
       false,
     );
+  } catch {
+    // Cleanup is best-effort and retried on the next publication.
+  }
 }
 
 export async function publishWithMedia<Result>(
@@ -76,8 +113,11 @@ async function copyPublicationAssets(ids: string[], onCopy: (key: string) => voi
     const useS3 = isS3Media(asset.object_key);
     const attemptKey = `published/attempt-${attempt}/${asset.id}`;
     const key = useS3 ? `s3/cms/${attemptKey}.${mediaExtension(asset.mime)}` : attemptKey;
-    const { error: reservation } = await database().from(copiesTable).insert({ object_key: key });
-    if (reservation) throw new DatabaseError(reservation.code);
+    await withDbError(() =>
+      cmsDb()
+        .insert(cmsMediaPublicationCopies)
+        .values({ objectKey: key, cleanupAfter: sql`now() + interval '15 minutes'` }),
+    );
     onCopy(key);
     if (useS3) {
       await publishS3Media(asset.object_key, key, asset.mime);

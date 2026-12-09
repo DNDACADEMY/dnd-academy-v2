@@ -1,18 +1,14 @@
 import { approveSubmissions } from '@/lib/cms/submission-approval';
-import type { SubmissionPublication } from '@/lib/cms/submission-contract';
 import { dispatchSubmissionPublication } from '@/lib/cms/submission-publication-dispatch';
-import { rpc } from '@/lib/cms/supabase';
+import { readSubmissionPublicationRecord, rejectSubmissionRecord } from '@/lib/cms/submission-publication-repository';
 
 export async function rejectSubmission(actor: string, linkId: string) {
-  await rpc('reject_submission', { actor, selected_link: linkId });
+  await rejectSubmissionRecord(actor, linkId);
   return { rejected: true };
 }
 
 export async function readSubmissionPublication(actor: string, jobId: string) {
-  return rpc<SubmissionPublication | null>('read_submission_publication', {
-    actor,
-    selected_job: jobId,
-  });
+  return readSubmissionPublicationRecord(actor, jobId);
 }
 
 export async function redispatchSubmissionPublication(actor: string, jobId: string) {

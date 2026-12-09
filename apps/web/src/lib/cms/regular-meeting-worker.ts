@@ -1,17 +1,14 @@
 import 'server-only';
 import { createMeetingMinutes, notionMeetingsConfigured } from './meeting-notion';
 import { formatMeetingTime, meetingActions } from './regular-meeting-contract';
+import {
+  claimRegularMeeting,
+  claimRegularMeetingReminder,
+  finishRegularMeeting,
+  finishRegularMeetingReminder,
+} from './regular-meeting-repository';
 import { postSlackMessage, slackBotConfigured } from './slack-bot';
 import { requireNoticeChannel } from './slack-notice-delivery';
-import { rpc } from './supabase';
-
-type MeetingClaim = {
-  meeting_date: string;
-  state: 'requesting' | 'publishing';
-  approver_id: string;
-  channel_id: string;
-  meeting_time: string;
-};
 
 const meetingLocation = '회의는 운영진 디스코드 채널에서 진행합니다.';
 
@@ -32,14 +29,11 @@ export function regularMeetingsConfigured() {
 }
 
 export async function runRegularMeeting(selectedDay?: string) {
-  const claim = await rpc<MeetingClaim | null>(
-    'claim_regular_meeting',
-    selectedDay ? { selected_day: selectedDay } : undefined,
-  );
+  const claim = await claimRegularMeeting(selectedDay);
   if (!claim) return 'idle';
   const { meeting_date: day, state, channel_id: channel, approver_id: approver, meeting_time: time } = claim;
   const finish = (outcome: string, pageUrl?: string, slackTs?: string) =>
-    rpc('finish_regular_meeting', { day, expected: state, outcome, page_url: pageUrl, message_ts: slackTs });
+    finishRegularMeeting({ day, expected: state, outcome, pageUrl, messageTs: slackTs });
 
   try {
     if (state === 'requesting') {
@@ -106,12 +100,7 @@ export async function runRegularMeeting(selectedDay?: string) {
 }
 
 export async function runRegularMeetingReminder() {
-  const meeting = await rpc<{
-    meeting_date: string;
-    meeting_time: string;
-    channel_id: string;
-    notion_url: string;
-  } | null>('claim_regular_meeting_reminder');
+  const meeting = await claimRegularMeetingReminder();
   if (!meeting) return 'idle';
 
   const { meeting_date: day, meeting_time: time, channel_id: channel, notion_url: page } = meeting;
@@ -130,6 +119,6 @@ export async function runRegularMeetingReminder() {
   } catch {
     // Avoid duplicating a Slack post if the delivery result is uncertain.
   }
-  await rpc('finish_regular_meeting_reminder', messageTs ? { day, message_ts: messageTs } : { day });
+  await finishRegularMeetingReminder(day, messageTs);
   return messageTs ? 'sent' : 'needs_review';
 }

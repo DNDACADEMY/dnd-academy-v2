@@ -1,4 +1,5 @@
 import 'server-only';
+import { readAdminCohortContext } from '@/lib/cms/admin-workspace';
 import { readCohortEvents } from '@/lib/cms/admissions';
 import { contentWorkspace, editableContent } from '@/lib/cms/content';
 import { contentKinds, type ContentKind } from '@/lib/cms/content-contract';
@@ -11,7 +12,6 @@ import {
   submissionsEnabled,
   submissionWorkspace,
 } from '@/lib/cms/submissions';
-import { database } from '@/lib/cms/supabase';
 
 import { readAdminOverview } from './admin-overview-data';
 import {
@@ -43,28 +43,18 @@ export async function loadAdminWorkspace(query: AdminQuery, session: { id: strin
     (showCohorts && scheduleTab === 'announcements') || (showAdmissions && route.tab === 'results')
       ? adminInteger(query.event)
       : undefined;
-  const db = database();
-  const [cohortsResult, recruitmentResult, targets, eventResult] = await Promise.all([
-    db.from('cohorts').select('id,ordinal').order('ordinal', { ascending: false }),
-    db.from('recruitment_controls').select('cohort_id').eq('singleton', true).maybeSingle(),
+  const [context, targets] = await Promise.all([
+    readAdminCohortContext(hasAdmissions ? eventId : undefined).catch(() => {
+      throw new Error('기수 정보를 불러오지 못했습니다.');
+    }),
     targetId === undefined ? [] : editableContent(session.id, kind, targetId),
-    eventId === undefined || !hasAdmissions
-      ? null
-      : db.from('admission_events').select('cohort_id').eq('id', eventId).maybeSingle(),
   ]);
-  if (cohortsResult.error || recruitmentResult.error || eventResult?.error)
-    throw new Error('기수 정보를 불러오지 못했습니다.');
-  const cohorts = cohortsResult.data;
+  const { cohorts, activeCohortId, eventCohortId } = context;
   const [submissionTarget] = targets;
   const related = cohorts.find(({ id, ordinal }) =>
-    eventResult?.data ? id === eventResult.data.cohort_id : ordinal === submissionTarget?.cohort,
+    eventCohortId !== null ? id === eventCohortId : ordinal === submissionTarget?.cohort,
   );
-  const { selected, active, invalid } = resolveAdminCohort(
-    query,
-    cohorts,
-    recruitmentResult.data?.cohort_id ?? null,
-    related,
-  );
+  const { selected, active, invalid } = resolveAdminCohort(query, cohorts, activeCohortId, related);
   const targetMismatch = Boolean(
     submissionTarget &&
     kind !== 'organizer' &&
