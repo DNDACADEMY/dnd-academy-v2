@@ -1,10 +1,14 @@
 import { beforeEach, expect, it, vi } from 'vitest';
 
+import type { ContentRecord } from './content-contract';
+import { readPublishedContentRows } from './content-repository';
 import { mediaAssets, publicBucket } from './media-assets';
 import { publishedContent } from './published-content-repository';
-import { rpc } from './supabase';
 
 vi.mock('server-only', () => ({}));
+vi.mock('./content-repository', () => ({
+  readPublishedContentRows: vi.fn<typeof readPublishedContentRows>(),
+}));
 vi.mock('./media-assets', async (actual) => {
   const original = await actual<typeof import('./media-assets')>();
   return {
@@ -13,19 +17,18 @@ vi.mock('./media-assets', async (actual) => {
     publicMedia: vi.fn<(key: string) => string>((key) => `https://assets.dnd.ac/${key}`),
   };
 });
-vi.mock('./supabase', () => ({ rpc: vi.fn<typeof rpc>() }));
 
 beforeEach(() => {
   vi.clearAllMocks();
 });
 
-it('fetches 80-item media asset chunks concurrently and keeps only ready public assets', async () => {
+it('80건 단위 미디어 청크를 병렬로 조회하고 게시 완료된 공개 에셋만 반환한다', async () => {
   const ids = Array.from({ length: 170 }, (_, index) => `asset-${index}`);
-  vi.mocked(rpc).mockResolvedValue([
+  vi.mocked(readPublishedContentRows).mockResolvedValue([
     {
       id: 1,
-      images: ids.map((mediaId) => ({ mediaId })),
-    },
+      images: ids.map((mediaId) => ({ mediaId, legacyUrl: null })),
+    } as unknown as ContentRecord,
   ]);
 
   const resolvers: Array<() => void> = [];

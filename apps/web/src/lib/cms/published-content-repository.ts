@@ -1,9 +1,9 @@
 import 'server-only';
 import { cache } from 'react';
 
-import type { ContentInput, ContentKind, ContentRecord } from './content-contract';
+import type { ContentInput, ContentKind } from './content-contract';
+import { readPublishedContentRows } from './content-repository';
 import { mediaAssets, publicBucket, publicMedia } from './media-assets';
-import { rpc } from './supabase';
 
 const mediaBatchSize = 80;
 
@@ -14,7 +14,7 @@ export function contentAssets(row: ContentInput) {
 }
 
 export const publishedContent = cache(async (kind: ContentKind, id?: number) => {
-  const rows = await rpc<ContentRecord[]>('published_content', { kind, selected_id: id ?? null });
+  const rows = await readPublishedContentRows(kind, id);
   const ids = [...new Set(rows.flatMap(contentAssets))];
   const chunks: string[][] = [];
   for (let start = 0; start < ids.length; start += mediaBatchSize) {

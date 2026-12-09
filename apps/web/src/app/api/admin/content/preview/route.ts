@@ -1,8 +1,8 @@
 import { acceptsJsonMutation } from '@/app/api/request-guards';
 import { contentPreviewRequest } from '@/lib/cms/content-contract';
+import { readPublishedProjectName } from '@/lib/cms/content-repository';
 import { previewMedia } from '@/lib/cms/media-assets';
 import { canAdmin } from '@/lib/cms/permissions';
-import { rpc } from '@/lib/cms/supabase';
 
 const headers = { 'Cache-Control': 'private, no-store' };
 
@@ -20,13 +20,11 @@ export async function POST(request: Request) {
       return Response.json({ message: '연결된 미디어와 프로젝트 정보를 확인해 주세요.' }, { status: 422, headers });
     }
     const { mediaIds, projectId } = parsed.data;
-    const [media, projects] = await Promise.all([
+    const [media, projectName] = await Promise.all([
       previewMedia(mediaIds),
-      projectId === null
-        ? []
-        : rpc<{ name: string }[]>('published_content', { kind: 'project', selected_id: projectId }),
+      projectId === null ? null : readPublishedProjectName(projectId),
     ]);
-    return Response.json({ media, projectName: projects[0]?.name ?? null }, { headers });
+    return Response.json({ media, projectName }, { headers });
   } catch {
     return Response.json({ message: '미리보기의 첨부 자료를 불러오지 못했습니다.' }, { status: 503, headers });
   }
