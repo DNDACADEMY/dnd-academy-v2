@@ -10,16 +10,18 @@ type Props = {
   organizers: OrganizerCard[];
 };
 
+const DEFAULT_ORGANIZER_THUMBNAIL = '/assets/images/organizer-default-dd.webp';
+
 function OrganizerCards({ organizers }: Props) {
   return (
     <div className={styles.organizersWrapper}>
       {organizers.map(({ id, dndPosition, name, technicalStack, oneLineIntroduction, thumbnail, emoji }) => (
         <Link key={id} className={styles.projectCardWrapper} href={`/organizers/${id}`}>
-          {!thumbnail || emoji ? (
+          {emoji ? (
             <div className={styles.emoji}>{emoji}</div>
           ) : (
             <Image
-              src={thumbnail}
+              src={thumbnail || DEFAULT_ORGANIZER_THUMBNAIL}
               alt={name}
               width="0"
               height="0"

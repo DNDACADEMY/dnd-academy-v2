@@ -16,7 +16,7 @@
     max-width: 450px;
     border-radius: 8px;
     overflow: hidden;
-    box-shadow: 1px 1px 0 0 color('gray07') inset;
+    border: 1px solid color('gray07');
 
     .emoji {
       font-size: 220px;
