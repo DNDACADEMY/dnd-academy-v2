@@ -28,7 +28,7 @@
     "vite-plugin-dts": "5.1.2"
   },
   "dependencies": {
-    "qs": "6.17.1"
+    "qs": "6.17.2"
   },
   "repository": {
     "type": "git",
