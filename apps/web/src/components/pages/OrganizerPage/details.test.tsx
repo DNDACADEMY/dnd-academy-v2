@@ -40,3 +40,11 @@ it.each([false, true])('renders shared notes as text and existing media as image
   const src = new URL(images[0].getAttribute('src')!, 'https://dnd.ac');
   expect(src.searchParams.get('url') ?? src.href).toBe('https://assets.dnd.ac/s3/cms/published/sample.webp?v=1');
 });
+
+it('falls back to the default DD mascot avatar when neither thumbnail nor emoji is set', () => {
+  render(<OrganizerDetails organizer={organizer} />);
+
+  const avatar = screen.getByRole('img', { name: '운영진' });
+  const src = new URL(avatar.getAttribute('src')!, 'https://dnd.ac');
+  expect(src.searchParams.get('url') ?? src.pathname).toBe('/assets/images/organizer-default-dd.webp');
+});
