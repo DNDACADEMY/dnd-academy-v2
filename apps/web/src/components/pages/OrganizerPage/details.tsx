@@ -22,6 +22,8 @@ function isShareImage(value: string) {
   }
 }
 
+const DEFAULT_ORGANIZER_THUMBNAIL = '/assets/images/organizer-default-dd.webp';
+
 export default function OrganizerDetails({
   organizer,
   application,
@@ -39,23 +41,21 @@ export default function OrganizerDetails({
     <div className={styles.organizerMainContents}>
       <aside>
         <div className={styles.organizerInfoWrapper}>
-          {(!preview || organizer.emoji || organizer.thumbnail) && (
-            <div className={styles.thumbnailWrapper}>
-              {!organizer?.thumbnail || organizer?.emoji ? (
-                <span className={styles.emoji}>{organizer.emoji}</span>
-              ) : (
-                <Image
-                  src={organizer.thumbnail}
-                  alt={organizer.name}
-                  className={styles.thumbnail}
-                  width="0"
-                  height="0"
-                  sizes="(max-width: 1204px) 50vw, 33vw"
-                  priority
-                />
-              )}
-            </div>
-          )}
+          <div className={styles.thumbnailWrapper}>
+            {organizer.emoji ? (
+              <span className={styles.emoji}>{organizer.emoji}</span>
+            ) : (
+              <Image
+                src={organizer.thumbnail || DEFAULT_ORGANIZER_THUMBNAIL}
+                alt={organizer.name}
+                className={styles.thumbnail}
+                width="0"
+                height="0"
+                sizes="(max-width: 1204px) 50vw, 33vw"
+                priority
+              />
+            )}
+          </div>
           <div className={styles.organizerInfo}>
             <div className={styles.position}>{organizer.dndPosition}</div>
             <div className={styles.name}>{organizer.name}</div>
