@@ -31,7 +31,12 @@ export const admissionsRequest = z.discriminatedUnion('action', [
   z.object({ action: z.literal('ready'), eventId: key }),
   z.object({ action: z.literal('close'), eventId: key }),
   z.object({ action: z.literal('search'), eventId: key, identity }),
-  z.object({ action: z.literal('results'), eventId: key, rows: z.array(resultRow).min(1).max(1000) }),
+  z.object({
+    action: z.literal('results'),
+    eventId: key,
+    position: z.enum(positions).optional(),
+    rows: z.array(resultRow).min(1).max(1000),
+  }),
 ]);
 
 export type AdmissionsRequest = z.infer<typeof admissionsRequest>;
@@ -76,6 +81,19 @@ export type AdmissionsEventSelection = {
   currentEventId: number | null;
 };
 export type AdmissionsWriteResult = { outcome: 'saved' | 'duplicate' | 'conflict'; changed?: number; id?: number };
+
+export type MissingApplicantRow = {
+  row: number;
+  name: string;
+  email: string;
+};
+
+export class MissingApplicantsError extends Error {
+  constructor(readonly missing: MissingApplicantRow[]) {
+    super('Missing applicants for admission results');
+    this.name = 'MissingApplicantsError';
+  }
+}
 
 export type ImportRow = {
   location: string;
