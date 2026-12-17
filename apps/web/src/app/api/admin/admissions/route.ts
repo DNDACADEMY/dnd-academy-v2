@@ -1,6 +1,11 @@
 import { acceptsJsonMutation } from '@/app/api/request-guards';
 import { readAdmissions, readAdmissionsSelection, writeAdmissions } from '@/lib/cms/admissions';
-import { admissionsRequest, admissionsSelection } from '@/lib/cms/admissions-contract';
+import {
+  admissionsRequest,
+  admissionsSelection,
+  MissingApplicantsError,
+  type MissingApplicantRow,
+} from '@/lib/cms/admissions-contract';
 import { DatabaseError } from '@/lib/cms/db';
 import { canAdmin } from '@/lib/cms/permissions';
 
@@ -42,7 +47,22 @@ export async function POST(request: Request) {
   }
 }
 
+function formatMissingApplicants(missing: MissingApplicantRow[]) {
+  const preview = missing
+    .slice(0, 5)
+    .map(({ row, name, email }) => `${row}행 ${name}(${email})`)
+    .join(', ');
+  const suffix = missing.length > 5 ? ` 외 ${missing.length - 5}건` : '';
+  return `지원자 명단에 없는 항목이 ${missing.length}건 있어 반영하지 않았습니다: ${preview}${suffix}. 지원자 등록 탭에서 먼저 등록해 주세요.`;
+}
+
 function failure(error: unknown) {
+  if (error instanceof MissingApplicantsError) {
+    return Response.json(
+      { code: 'MISSING_APPLICANTS', missing: error.missing, message: formatMissingApplicants(error.missing) },
+      { status: 422, headers },
+    );
+  }
   const code = error instanceof DatabaseError ? error.code : '';
   if (code === '42501') return Response.json({ message: '모집 담당 권한이 필요합니다.' }, { status: 403, headers });
   if (['P0002', '23503', '23514', '22007'].includes(code)) {

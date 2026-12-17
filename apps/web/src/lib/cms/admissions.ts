@@ -4,6 +4,7 @@ import { z } from 'zod';
 
 import {
   admissionsRequest,
+  MissingApplicantsError,
   type AdmissionsApplicantList,
   type AdmissionsEventSelection,
   type AdmissionsSelection,
@@ -258,11 +259,17 @@ export async function writeAdmissions(
   }
 
   if (request.action === 'results') {
-    const rows = request.rows.map((row) => ({ ...hashes(row), status: row.status }));
+    const rows = request.rows.map((row, index) => ({
+      row: index + 1,
+      name: row.name,
+      email: row.email,
+      status: row.status,
+      ...hashes(row),
+    }));
     if (new Set(rows.map((row) => row.nameHash + row.emailHash)).size !== rows.length) {
       return { outcome: 'conflict' };
     }
-    return withDbError(() =>
+    const result = await withDbError(() =>
       cmsDb().transaction(async (tx) => {
         await requireAdmin(tx, actor, 'admissions');
         const eventRows = await tx
@@ -274,26 +281,66 @@ export async function writeAdmissions(
         const event = eventRows.at(0);
         if (!event) throw new DatabaseError('P0002');
 
+        const existingApplicants = await tx
+          .select({
+            id: applications.id,
+            position: applications.position,
+            nameHmac: applications.nameHmac,
+            emailHmac: applications.emailHmac,
+          })
+          .from(applications)
+          .where(eq(applications.cohortId, event.cohortId));
+        const applicantByKey = new Map(
+          existingApplicants.map((row) => [row.nameHmac + row.emailHmac, { id: row.id, position: row.position }]),
+        );
+
+        if (request.position) {
+          for (const item of rows) {
+            const existing = applicantByKey.get(item.nameHash + item.emailHash);
+            if (existing && existing.position !== request.position) {
+              return { outcome: 'conflict' as const };
+            }
+          }
+          const toInsert = rows
+            .filter((item) => !applicantByKey.has(item.nameHash + item.emailHash))
+            .map((item) => ({
+              cohortId: event.cohortId,
+              position: request.position!,
+              nameCiphertext: encryptIdentity('name', item.name),
+              emailCiphertext: encryptIdentity('email', item.email),
+              nameHmac: item.nameHash,
+              emailHmac: item.emailHash,
+            }));
+          if (toInsert.length) {
+            const inserted = await tx.insert(applications).values(toInsert).onConflictDoNothing().returning({
+              id: applications.id,
+              nameHmac: applications.nameHmac,
+              emailHmac: applications.emailHmac,
+            });
+            for (const row of inserted) {
+              applicantByKey.set(row.nameHmac + row.emailHmac, { id: row.id, position: request.position });
+            }
+            if (inserted.length) {
+              await recordAudit(tx, actor, 'applicants', `${event.cohortId}:${inserted.length}`);
+            }
+          }
+        } else {
+          const missing = rows
+            .filter((item) => !applicantByKey.has(item.nameHash + item.emailHash))
+            .map(({ row, name, email }) => ({ row, name, email }));
+          if (missing.length) return { outcome: 'missing' as const, missing };
+        }
+
         let changed = 0;
         for (const item of rows) {
-          const applicantRows = await tx
-            .select({ id: applications.id })
-            .from(applications)
-            .where(
-              and(
-                eq(applications.cohortId, event.cohortId),
-                eq(applications.nameHmac, item.nameHash),
-                eq(applications.emailHmac, item.emailHash),
-              ),
-            )
-            .limit(1);
-          const applicant = applicantRows.at(0);
+          const applicant = applicantByKey.get(item.nameHash + item.emailHash);
           if (!applicant) throw new DatabaseError('P0002');
+          const applicantId = applicant.id;
           const upserted = await tx
             .insert(applicationResults)
             .values({
               eventId: event.id,
-              applicationId: applicant.id,
+              applicationId: applicantId,
               cohortId: event.cohortId,
               status: item.status,
             })
@@ -304,13 +351,15 @@ export async function writeAdmissions(
             })
             .returning({ applicationId: applicationResults.applicationId });
           if (upserted.length) {
-            await recordAudit(tx, actor, 'result', `${event.id}/${applicant.id}`);
+            await recordAudit(tx, actor, 'result', `${event.id}/${applicantId}`);
             changed += 1;
           }
         }
-        return { outcome: 'saved', changed };
+        return { outcome: 'saved' as const, changed };
       }),
     );
+    if (result.outcome === 'missing') throw new MissingApplicantsError(result.missing);
+    return result;
   }
 
   return withDbError(() =>
