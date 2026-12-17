@@ -245,4 +245,33 @@ describe('admissions save and refresh', () => {
       rows: [{ name: '가상, 지원자', email: 'csv@example.test', status: 'NONE' }],
     });
   });
+
+  it('결과 CSV 일괄 반영 시 대상 직군을 선택하면 position과 함께 전송한다', async () => {
+    const request = mockRequests().mockResolvedValueOnce(Response.json({ outcome: 'saved', changed: 1 }));
+    vi.stubGlobal('confirm', vi.fn<typeof window.confirm>().mockReturnValue(true));
+    render(<AdmissionsPanel events={initial.events} cohort={initial.cohorts[0]} initialTab="results" />);
+    fireEvent.change(screen.getByLabelText('대상 직군'), { target: { value: 'DESIGNER' } });
+    const csv = new File(['fixture'], 'designer-results.csv', { type: 'text/csv' });
+    Object.defineProperty(csv, 'text', {
+      value: async () => '이름,이메일,결과,예비순위\r\n김디자인,design@example.test,합격,\r\n',
+    });
+    const input = screen.getByLabelText('결과 CSV') as HTMLInputElement;
+    const NativeFormData = FormData;
+    vi.stubGlobal(
+      'FormData',
+      class extends NativeFormData {
+        override get(name: string) {
+          return name === 'csv' ? csv : super.get(name);
+        }
+      },
+    );
+    fireEvent.submit(input.form as HTMLFormElement);
+    expect(await screen.findByText('1건을 반영했습니다.')).toBeInTheDocument();
+    expect(JSON.parse(String(request.mock.calls[0][1]?.body))).toEqual({
+      action: 'results',
+      eventId: 42,
+      position: 'DESIGNER',
+      rows: [{ name: '김디자인', email: 'design@example.test', status: 'PASSED' }],
+    });
+  });
 });

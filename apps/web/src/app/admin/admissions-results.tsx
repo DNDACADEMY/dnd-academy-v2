@@ -1,6 +1,6 @@
 import { useState } from 'react';
 
-import { type AdmissionsState, statuses } from '@/lib/cms/admissions-contract';
+import { type AdmissionsState, positions, statuses } from '@/lib/cms/admissions-contract';
 
 import { findAdmissionResult, readAdmissionResult } from './admissions-api';
 import { AdmissionIdentityFields, positionLabels } from './admissions-fields';
@@ -122,7 +122,10 @@ export function AdmissionsResults({
       <section className={styles.card}>
         <div className={styles.cardHeading}>
           <h2>결과 CSV 일괄 반영</h2>
-          <p>선택한 발표 이벤트에 적용됩니다. 파일은 최대 1 MiB, 1,000행까지 올릴 수 있습니다.</p>
+          <p>
+            선택한 발표 이벤트에 적용됩니다. 직군을 선택하면 명단에 없는 지원자도 해당 직군으로 함께 등록됩니다. 파일은
+            최대 1 MiB, 1,000행까지 올릴 수 있습니다.
+          </p>
         </div>
         <form
           key={resetVersion}
@@ -131,13 +134,24 @@ export function AdmissionsResults({
           onSubmit={async (event) => {
             event.preventDefault();
             const form = event.currentTarget;
-            const file = new FormData(form).get('csv');
+            const formData = new FormData(form);
+            const file = formData.get('csv');
+            const selectedPosition = positions.find((value) => value === formData.get('position'));
             const saved = await requests.save(async () => {
               if (!(file instanceof File) || !file.size || file.size > 1024 * 1024)
                 throw new Error('1 MiB 이하 결과 CSV를 선택해 주세요.');
               const rows = parseResultCsv(await file.text());
-              if (window.confirm(`${selectedEvent.name}에 결과 ${rows.length}건을 반영할까요?`))
-                return { action: 'results', eventId, rows };
+              const confirmMessage = selectedPosition
+                ? `${selectedEvent.name}에 ${positionLabels[selectedPosition]} 결과 ${rows.length}건을 반영할까요? (명단에 없는 지원자는 해당 직군으로 함께 등록됩니다.)`
+                : `${selectedEvent.name}에 결과 ${rows.length}건을 반영할까요?`;
+              if (window.confirm(confirmMessage)) {
+                return {
+                  action: 'results',
+                  eventId,
+                  ...(selectedPosition ? { position: selectedPosition } : {}),
+                  rows,
+                };
+              }
             }, refreshSelectedResult);
             if (saved) {
               form.reset();
@@ -146,6 +160,17 @@ export function AdmissionsResults({
           }}
         >
           <fieldset disabled={savingDisabled} className={styles.fields}>
+            <label>
+              대상 직군{' '}
+              <select name="position" defaultValue="">
+                <option value="">전체 직군 (기존 지원자만)</option>
+                {positions.map((position) => (
+                  <option key={position} value={position}>
+                    {positionLabels[position]}
+                  </option>
+                ))}
+              </select>
+            </label>
             <label>
               결과 CSV{' '}
               <input
@@ -164,7 +189,7 @@ export function AdmissionsResults({
               >
                 샘플 CSV 다운로드
               </a>
-              <code className={styles.muted}>name,email,status</code>
+              <code className={styles.muted}>name,email,status 또는 이름,이메일,결과</code>
             </div>
             <div className={styles.buttons}>
               <button type="submit">일괄 결과 반영</button>
