@@ -1,6 +1,6 @@
 import { positions, statuses } from '@/lib/cms/admissions-contract';
 
-function parseCsvRows(text: string, label: string) {
+function parseCsvRows(text: string, label: string, allowedWidths: number[] = [3]) {
   const rows: string[][] = [];
   let line: string[] = [];
   let field = '';
@@ -34,19 +34,41 @@ function parseCsvRows(text: string, label: string) {
       field += char;
     }
   }
-  if (quoted || rows.some((row) => row.length !== 3)) throw new Error(`${label} CSV의 열을 확인해 주세요.`);
+  const width = rows[0]?.length ?? 0;
+  if (quoted || !rows.length || !allowedWidths.includes(width) || rows.some((row) => row.length !== width)) {
+    throw new Error(`${label} CSV의 열을 확인해 주세요.`);
+  }
   return rows;
 }
 
+const koreanStatusMap: Record<string, (typeof statuses)[number]> = {
+  합격: 'PASSED',
+  예비합격: 'WAITLISTED',
+  '예비 합격': 'WAITLISTED',
+  불합격: 'FAILED',
+  미정: 'NONE',
+};
+
+function parseStatus(value: string) {
+  const trimmed = value.trim();
+  return koreanStatusMap[trimmed] ?? statuses.find((candidate) => candidate === trimmed.toUpperCase());
+}
+
 export function parseResultCsv(text: string) {
-  const rows = parseCsvRows(text, '결과');
+  const rows = parseCsvRows(text, '결과', [3, 4]);
   const [header, ...afterHeader] = rows;
-  const records = header?.join(',') === 'name,email,status' ? afterHeader : rows;
+  const headerKey = header.map((cell) => cell.trim()).join(',');
+  const hasHeader =
+    headerKey === 'name,email,status' || headerKey === '이름,이메일,결과' || headerKey === '이름,이메일,결과,예비순위';
+  if (header.length === 4 && headerKey !== '이름,이메일,결과,예비순위') {
+    throw new Error('결과 CSV의 열을 확인해 주세요.');
+  }
+  const records = hasHeader ? afterHeader : rows;
   if (!records.length || records.length > 1000) throw new Error('결과 CSV는 1~1,000행까지 입력할 수 있습니다.');
   return records.map(([name, email, value]) => {
-    const status = statuses.find((candidate) => candidate === value);
+    const status = parseStatus(value);
     if (!status) throw new Error('결과 CSV의 상태를 확인해 주세요.');
-    return { name, email, status };
+    return { name: name.trim(), email: email.trim(), status };
   });
 }
 
