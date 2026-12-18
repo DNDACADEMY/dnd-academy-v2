@@ -15,11 +15,12 @@ import type { AdminCohort } from './admin-route';
 import { positionLabels } from './admissions-fields';
 import { mutateOnboarding, readOnboarding } from './admissions-onboarding-api';
 import { AdmissionsOnboardingSettings } from './admissions-onboarding-settings';
+import { parseInternalApplicantCsv } from './parse-internal-csv';
 
 import styles from './styles.module.scss';
 
 type TrackFilter = 'ALL' | 'DEV' | 'APP' | 'BACKEND' | 'FRONTEND' | 'DESIGNER';
-type StageFilter = 'ALL' | 'CONFIRMED' | 'WAITLIST' | 'WITHDRAWN';
+type StageFilter = 'ALL' | 'CONFIRMED' | 'INTERNAL' | 'WAITLIST' | 'WITHDRAWN';
 
 const slackLabels: Record<SlackStatus, string> = {
   PENDING: '미입장',
@@ -153,7 +154,11 @@ export function AdmissionsOnboarding({
   );
 
   const confirmedMembers = useMemo(
-    () => filteredMembers.filter((member) => member.stage === 'CONFIRMED'),
+    () => filteredMembers.filter((member) => member.stage === 'CONFIRMED' && member.entrySource !== 'INTERNAL'),
+    [filteredMembers],
+  );
+  const internalMembers = useMemo(
+    () => filteredMembers.filter((member) => member.stage === 'CONFIRMED' && member.entrySource === 'INTERNAL'),
     [filteredMembers],
   );
   const waitlistMembers = useMemo(
@@ -235,7 +240,10 @@ export function AdmissionsOnboarding({
     );
   }
 
-  function renderMemberRow(member: OnboardingMemberItem, sectionStage: 'CONFIRMED' | 'WAITLIST' | 'WITHDRAWN') {
+  function renderMemberRow(
+    member: OnboardingMemberItem,
+    sectionStage: 'CONFIRMED' | 'INTERNAL' | 'WAITLIST' | 'WITHDRAWN',
+  ) {
     const emailInfo = memberEmailLog(member);
     const badge = sourceBadge(member);
     const memoValue = memoDrafts[member.id] ?? member.memo;
@@ -548,7 +556,16 @@ export function AdmissionsOnboarding({
   }
 
   const visibleSections = [
-    { stage: 'CONFIRMED' as const, title: `확정 합류자 (${confirmedMembers.length}명)`, rows: confirmedMembers },
+    {
+      stage: 'CONFIRMED' as const,
+      title: `확정 합류자 (${confirmedMembers.length}명)`,
+      rows: confirmedMembers,
+    },
+    {
+      stage: 'INTERNAL' as const,
+      title: `내부 지원자 (${internalMembers.length}명)`,
+      rows: internalMembers,
+    },
     { stage: 'WAITLIST' as const, title: `예비자 (${waitlistMembers.length}명)`, rows: waitlistMembers },
     { stage: 'WITHDRAWN' as const, title: `포기자 (${withdrawnMembers.length}명)`, rows: withdrawnMembers },
   ].filter((section) => stageFilter === 'ALL' || stageFilter === section.stage);
@@ -648,6 +665,7 @@ export function AdmissionsOnboarding({
             >
               <option value="ALL">전체 구역</option>
               <option value="CONFIRMED">확정 합류자만</option>
+              <option value="INTERNAL">내부 지원자만</option>
               <option value="WAITLIST">예비자만</option>
               <option value="WITHDRAWN">포기자만</option>
             </select>
@@ -832,9 +850,57 @@ export function AdmissionsOnboarding({
       {showAddInternal && (
         <section className={styles.card} aria-label="내부 지원자 추가">
           <div className={styles.cardHeading}>
-            <h2>내부 지원자 추가</h2>
-            <p>내부 지원자는 확정 합류자로 등록되며 자동 합격 메일 발송 대상에서는 제외됩니다.</p>
+            <h2>내부 지원자 등록 (CSV 일괄 · 개별)</h2>
+            <p>
+              내부 지원자는 즉시 합격(확정 합류)으로 등록되며 자동 합격 메일 발송 대상에서는 제외됩니다. 구글 폼 응답
+              CSV를 그대로 올리거나 개별 입력할 수 있습니다.
+            </p>
           </div>
+          <form
+            className={styles.form}
+            onSubmit={async (event) => {
+              event.preventDefault();
+              const form = event.currentTarget;
+              const file = new FormData(form).get('internalCsv');
+              if (!(file instanceof File) || !file.size || file.size > 1024 * 1024) {
+                setFeedback({ kind: 'error', message: '1 MiB 이하 내부 지원자 CSV 파일을 선택해 주세요.' });
+                return;
+              }
+              try {
+                const rows = parseInternalApplicantCsv(await file.text());
+                if (!window.confirm(`내부 지원자 ${rows.length}명을 일괄 등록할까요?`)) return;
+                await runAction(
+                  () =>
+                    mutateOnboarding<{ imported: number; updated: number; skipped: number }>({
+                      action: 'import-internals',
+                      cohortId: cohort.id,
+                      rows,
+                    }),
+                  (res) =>
+                    `내부 지원자 반영 완료: 신규 ${res.imported}명, 갱신 ${res.updated}명, 유지 ${res.skipped}명`,
+                );
+                form.reset();
+                setShowAddInternal(false);
+              } catch (error) {
+                setFeedback({
+                  kind: 'error',
+                  message: error instanceof Error ? error.message : '내부 지원자 CSV를 확인해 주세요.',
+                });
+              }
+            }}
+          >
+            <fieldset disabled={busy} className={styles.fields}>
+              <label>
+                내부 지원자 CSV 일괄 업로드 (구글 폼 응답 CSV 그대로 가능)
+                <input type="file" name="internalCsv" accept=".csv,text/csv" required />
+              </label>
+              <div className={styles.buttons}>
+                <button type="submit" className={styles.primary}>
+                  내부 지원자 CSV 일괄 등록
+                </button>
+              </div>
+            </fieldset>
+          </form>
           <form
             className={styles.form}
             onSubmit={async (event) => {
