@@ -271,7 +271,7 @@ describe('admissions save and refresh', () => {
       action: 'results',
       eventId: 42,
       position: 'DESIGNER',
-      rows: [{ name: '김디자인', email: 'design@example.test', status: 'PASSED' }],
+      rows: [{ name: '김디자인', email: 'design@example.test', status: 'PASSED', waitlistRank: null }],
     });
   });
 });
