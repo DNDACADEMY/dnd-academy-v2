@@ -19,12 +19,20 @@ import { AdmissionsOnboardingSettings } from './admissions-onboarding-settings';
 import styles from './styles.module.scss';
 
 type TrackFilter = 'ALL' | 'DEV' | 'APP' | 'BACKEND' | 'FRONTEND' | 'DESIGNER';
+type StageFilter = 'ALL' | 'CONFIRMED' | 'WAITLIST' | 'WITHDRAWN';
 
 const slackLabels: Record<SlackStatus, string> = {
   PENDING: '미입장',
   JOINED: '입장 완료 (O)',
   DEACTIVATE_NEEDED: '비활성화 필요',
   DEACTIVATED: '비활성화 완료',
+};
+
+const slackTones: Record<SlackStatus, 'neutral' | 'success' | 'danger' | 'warning'> = {
+  PENDING: 'warning',
+  JOINED: 'success',
+  DEACTIVATE_NEEDED: 'danger',
+  DEACTIVATED: 'neutral',
 };
 
 const otLabels: Record<OtStatus, string> = {
@@ -41,15 +49,18 @@ function matchesTrack(position: OnboardingMemberItem['position'], filter: TrackF
   return position === filter;
 }
 
-function sourceBadge(member: OnboardingMemberItem) {
-  if (member.entrySource === 'INTERNAL') return '내부 지원';
+function sourceBadge(member: OnboardingMemberItem): {
+  label: string;
+  tone: 'info' | 'warning' | 'success' | 'neutral';
+} {
+  if (member.entrySource === 'INTERNAL') return { label: '내부 지원', tone: 'success' };
   if (member.entrySource === 'WAITLIST_PROMOTED') {
-    return member.waitlistRank ? `예비 ${member.waitlistRank} 추합` : '예비 추합';
+    return { label: member.waitlistRank ? `예비 ${member.waitlistRank} 추합` : '예비 추합', tone: 'warning' };
   }
   if (member.entrySource === 'WAITLIST') {
-    return member.waitlistRank ? `예비 ${member.waitlistRank}` : '예비';
+    return { label: member.waitlistRank ? `예비 ${member.waitlistRank}` : '예비', tone: 'neutral' };
   }
-  return '최초 합격';
+  return { label: '최초 합격', tone: 'info' };
 }
 
 function memberEmailLog(member: OnboardingMemberItem) {
@@ -71,19 +82,27 @@ export function AdmissionsOnboarding({
   const [busy, setBusy] = useState(false);
   const [feedback, setFeedback] = useState<{ kind: 'success' | 'error'; message: string } | null>(null);
   const [trackFilter, setTrackFilter] = useState<TrackFilter>('ALL');
+  const [stageFilter, setStageFilter] = useState<StageFilter>('ALL');
+  const [query, setQuery] = useState('');
   const [selectedEventId, setSelectedEventId] = useState<number>(
     events.find(({ is_current }) => is_current)?.id ?? events[0]?.id ?? 0,
   );
+  const [showSyncPanel, setShowSyncPanel] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
   const [showAddInternal, setShowAddInternal] = useState(false);
+  const [editingInternal, setEditingInternal] = useState<OnboardingMemberItem | null>(null);
   const [bulkTemplateKind, setBulkTemplateKind] = useState<EmailTemplateKind>('INITIAL_PASS');
+  const [selectedIds, setSelectedIds] = useState<number[]>([]);
   const [memoDrafts, setMemoDrafts] = useState<Record<number, string>>({});
+  const [rankDrafts, setRankDrafts] = useState<Record<number, string>>({});
 
   const refreshWorkspace = useCallback(async () => {
     if (!cohort) return;
     const data = await readOnboarding(cohort.id);
     setWorkspace(data);
     setMemoDrafts({});
+    setRankDrafts({});
+    setSelectedIds([]);
   }, [cohort]);
 
   useEffect(() => {
@@ -94,6 +113,7 @@ export function AdmissionsOnboarding({
         if (controller.signal.aborted) return;
         setWorkspace(data);
         setMemoDrafts({});
+        setRankDrafts({});
       })
       .catch((error: unknown) => {
         if (controller.signal.aborted) return;
@@ -117,10 +137,21 @@ export function AdmissionsOnboarding({
     }
   }
 
+  const normalizedQuery = query.trim().toLowerCase();
   const filteredMembers = useMemo(
-    () => (workspace?.members ?? []).filter((member) => matchesTrack(member.position, trackFilter)),
-    [workspace, trackFilter],
+    () =>
+      (workspace?.members ?? []).filter((member) => {
+        if (!matchesTrack(member.position, trackFilter)) return false;
+        if (!normalizedQuery) return true;
+        return (
+          member.name.toLowerCase().includes(normalizedQuery) ||
+          member.email.toLowerCase().includes(normalizedQuery) ||
+          member.memo.toLowerCase().includes(normalizedQuery)
+        );
+      }),
+    [workspace, trackFilter, normalizedQuery],
   );
+
   const confirmedMembers = useMemo(
     () => filteredMembers.filter((member) => member.stage === 'CONFIRMED'),
     [filteredMembers],
@@ -149,13 +180,67 @@ export function AdmissionsOnboarding({
       .map((member) => member.id);
   }, [workspace, bulkTemplateKind]);
 
+  const checkedEligibleIds = useMemo(() => {
+    if (!workspace || !selectedIds.length) return [];
+    const selectedSet = new Set(selectedIds);
+    return workspace.members
+      .filter(
+        (member) =>
+          selectedSet.has(member.id) && member.stage === 'CONFIRMED' && member.entrySource === bulkTemplateKind,
+      )
+      .map((member) => member.id);
+  }, [workspace, selectedIds, bulkTemplateKind]);
+
+  const bulkTargetIds = checkedEligibleIds.length ? checkedEligibleIds : unsentIdsForBulk;
+
   if (!cohort) {
     return <p className={styles.empty}>기수를 먼저 등록해 주세요.</p>;
   }
 
-  function renderMemberRow(member: OnboardingMemberItem) {
+  function toggleSelect(memberId: number) {
+    setSelectedIds((prev) => (prev.includes(memberId) ? prev.filter((id) => id !== memberId) : [...prev, memberId]));
+  }
+
+  function saveMemo(member: OnboardingMemberItem, value: string) {
+    if (value === member.memo) return;
+    void runAction(
+      () =>
+        mutateOnboarding({
+          action: 'update-member',
+          cohortId: cohort!.id,
+          memberId: member.id,
+          memo: value,
+        }),
+      () => `${member.name} 비고를 저장했습니다.`,
+    );
+  }
+
+  function saveRank(member: OnboardingMemberItem, rawValue: string) {
+    const trimmed = rawValue.trim();
+    const nextRank = trimmed ? Number(trimmed) : null;
+    if (nextRank !== null && (!Number.isInteger(nextRank) || nextRank < 1 || nextRank > 1000)) {
+      setFeedback({ kind: 'error', message: '예비순위는 1~1000 사이 정수로 입력해 주세요.' });
+      return;
+    }
+    if (nextRank === member.waitlistRank) return;
+    void runAction(
+      () =>
+        mutateOnboarding({
+          action: 'update-member',
+          cohortId: cohort!.id,
+          memberId: member.id,
+          waitlistRank: nextRank,
+        }),
+      () => `${member.name} 예비순위를 저장했습니다.`,
+    );
+  }
+
+  function renderMemberRow(member: OnboardingMemberItem, sectionStage: 'CONFIRMED' | 'WAITLIST' | 'WITHDRAWN') {
     const emailInfo = memberEmailLog(member);
+    const badge = sourceBadge(member);
     const memoValue = memoDrafts[member.id] ?? member.memo;
+    const rankValue = rankDrafts[member.id] ?? (member.waitlistRank ? String(member.waitlistRank) : '');
+    const canCheck = member.stage === 'CONFIRMED' && member.entrySource === bulkTemplateKind;
     const canDemote =
       member.stage === 'CONFIRMED' &&
       member.entrySource === 'WAITLIST_PROMOTED' &&
@@ -167,60 +252,103 @@ export function AdmissionsOnboarding({
 
     return (
       <tr key={member.id}>
+        {sectionStage === 'CONFIRMED' && (
+          <td>
+            <input
+              type="checkbox"
+              aria-label={`${member.name} 선택`}
+              checked={selectedIds.includes(member.id)}
+              disabled={!canCheck || busy}
+              onChange={() => toggleSelect(member.id)}
+            />
+          </td>
+        )}
         <td>
-          <strong>{member.name}</strong>
-          <div className={styles.muted}>{member.email}</div>
+          <div className={styles.onboardingNameCell}>
+            <div className={styles.onboardingNameLine}>
+              <strong>{member.name}</strong>
+              <span className={styles.onboardingBadge} data-tone={badge.tone}>
+                {badge.label}
+              </span>
+            </div>
+            <span className={styles.onboardingEmail}>{member.email}</span>
+          </div>
         </td>
         <td>{positionLabels[member.position]}</td>
-        <td>
-          <span className={styles.pill}>{sourceBadge(member)}</span>
-        </td>
-        <td>
-          <select
-            aria-label={`${member.name} 슬랙 상태`}
-            value={member.slackStatus}
-            disabled={busy}
-            onChange={(event) =>
-              void runAction(
-                () =>
-                  mutateOnboarding({
-                    action: 'update-member',
-                    cohortId: cohort!.id,
-                    memberId: member.id,
-                    slackStatus: event.target.value as SlackStatus,
-                    slackManualOverride: true,
-                  }),
-                () => `${member.name} 슬랙 상태를 변경했습니다.`,
-              )
-            }
-          >
-            {slackStatuses.map((status) => (
-              <option key={status} value={status}>
-                {slackLabels[status]}
-              </option>
-            ))}
-          </select>
-          {member.slackManualOverride && (
-            <button
-              type="button"
-              className={styles.secondary}
+        {sectionStage === 'WAITLIST' && (
+          <td>
+            <input
+              type="number"
+              min={1}
+              max={1000}
+              aria-label={`${member.name} 예비순위`}
+              className={styles.onboardingRankInput}
+              value={rankValue}
               disabled={busy}
-              onClick={() =>
+              placeholder="-"
+              onChange={(event) => setRankDrafts((prev) => ({ ...prev, [member.id]: event.target.value }))}
+              onBlur={() => saveRank(member, rankValue)}
+              onKeyDown={(event) => {
+                if (event.key === 'Enter') {
+                  event.preventDefault();
+                  saveRank(member, rankValue);
+                }
+              }}
+            />
+          </td>
+        )}
+        <td>
+          <div className={styles.onboardingCellStack}>
+            <span className={styles.onboardingBadge} data-tone={slackTones[member.slackStatus]}>
+              {slackLabels[member.slackStatus]}
+            </span>
+            <select
+              aria-label={`${member.name} 슬랙 상태`}
+              value={member.slackStatus}
+              disabled={busy}
+              onChange={(event) =>
                 void runAction(
                   () =>
                     mutateOnboarding({
                       action: 'update-member',
                       cohortId: cohort!.id,
                       memberId: member.id,
-                      slackManualOverride: false,
+                      slackStatus: event.target.value as SlackStatus,
+                      slackManualOverride: true,
                     }),
-                  () => `${member.name} 슬랙 자동 판별로 복귀했습니다.`,
+                  () => `${member.name} 슬랙 상태를 변경했습니다.`,
                 )
               }
             >
-              자동
-            </button>
-          )}
+              {slackStatuses.map((status) => (
+                <option key={status} value={status}>
+                  {slackLabels[status]}
+                </option>
+              ))}
+            </select>
+            {member.slackManualOverride && (
+              <button
+                type="button"
+                className={`${styles.secondary} ${styles.onboardingCompactBtn}`}
+                disabled={busy}
+                title="수동 지정 해제하고 슬랙 자동 판별로 복귀"
+                onClick={() =>
+                  void runAction(
+                    () =>
+                      mutateOnboarding({
+                        action: 'update-member',
+                        cohortId: cohort!.id,
+                        memberId: member.id,
+                        slackManualOverride: false,
+                      }),
+                    () => `${member.name} 슬랙 자동 판별로 복귀했습니다.`,
+                  )
+                }
+              >
+                자동
+              </button>
+            )}
+          </div>
         </td>
         <td>
           <select
@@ -249,10 +377,20 @@ export function AdmissionsOnboarding({
         </td>
         <td>
           {member.entrySource === 'INTERNAL' ? (
-            <span className={styles.muted}>발송 제외</span>
+            <span className={styles.onboardingBadge}>발송 제외</span>
           ) : emailInfo ? (
-            <div className={styles.buttons}>
-              <span className={styles.muted}>
+            <div className={styles.onboardingCellStack}>
+              <span
+                className={styles.onboardingBadge}
+                data-tone={
+                  emailInfo.log?.status === 'SENT'
+                    ? 'success'
+                    : emailInfo.log?.status === 'FAILED'
+                      ? 'danger'
+                      : 'neutral'
+                }
+                title={emailInfo.log?.errorMessage ?? undefined}
+              >
                 {emailInfo.log?.status === 'SENT'
                   ? '발송 완료'
                   : emailInfo.log?.status === 'FAILED'
@@ -262,7 +400,7 @@ export function AdmissionsOnboarding({
               {member.stage === 'CONFIRMED' && (
                 <button
                   type="button"
-                  className={styles.secondary}
+                  className={`${styles.secondary} ${styles.onboardingCompactBtn}`}
                   disabled={busy || !workspace?.mailConfigured}
                   onClick={() => {
                     const resend = emailInfo.log?.status === 'SENT';
@@ -289,7 +427,7 @@ export function AdmissionsOnboarding({
                     );
                   }}
                 >
-                  {emailInfo.log?.status === 'SENT' ? '재발송' : '메일 발송'}
+                  {emailInfo.log?.status === 'SENT' ? '재발송' : '발송'}
                 </button>
               )}
             </div>
@@ -299,32 +437,28 @@ export function AdmissionsOnboarding({
         </td>
         <td>
           <input
+            type="text"
             aria-label={`${member.name} 비고`}
+            className={styles.onboardingMemoInput}
             value={memoValue}
             disabled={busy}
             onChange={(event) => setMemoDrafts((prev) => ({ ...prev, [member.id]: event.target.value }))}
-            onBlur={() => {
-              if (memoValue === member.memo) return;
-              void runAction(
-                () =>
-                  mutateOnboarding({
-                    action: 'update-member',
-                    cohortId: cohort!.id,
-                    memberId: member.id,
-                    memo: memoValue,
-                  }),
-                () => `${member.name} 비고를 저장했습니다.`,
-              );
+            onBlur={() => saveMemo(member, memoValue)}
+            onKeyDown={(event) => {
+              if (event.key === 'Enter') {
+                event.preventDefault();
+                saveMemo(member, memoValue);
+              }
             }}
-            placeholder="비고 입력"
+            placeholder="메모 입력 후 Enter"
           />
         </td>
         <td>
-          <div className={styles.buttons}>
+          <div className={styles.onboardingCellStack}>
             {member.stage === 'WAITLIST' && (
               <button
                 type="button"
-                className={styles.primary}
+                className={`${styles.primary} ${styles.onboardingCompactBtn}`}
                 disabled={busy}
                 onClick={() =>
                   void runAction(
@@ -339,7 +473,7 @@ export function AdmissionsOnboarding({
             {canDemote && (
               <button
                 type="button"
-                className={styles.secondary}
+                className={`${styles.secondary} ${styles.onboardingCompactBtn}`}
                 disabled={busy}
                 onClick={() =>
                   void runAction(
@@ -354,7 +488,7 @@ export function AdmissionsOnboarding({
             {member.stage !== 'WITHDRAWN' ? (
               <button
                 type="button"
-                className={styles.secondary}
+                className={`${styles.secondary} ${styles.onboardingCompactBtn}`}
                 disabled={busy}
                 onClick={() => {
                   if (!window.confirm(`${member.name}님을 포기 처리할까요?`)) return;
@@ -369,7 +503,7 @@ export function AdmissionsOnboarding({
             ) : (
               <button
                 type="button"
-                className={styles.secondary}
+                className={`${styles.secondary} ${styles.onboardingCompactBtn}`}
                 disabled={busy}
                 onClick={() =>
                   void runAction(
@@ -381,10 +515,20 @@ export function AdmissionsOnboarding({
                 복구
               </button>
             )}
+            {member.entrySource === 'INTERNAL' && (
+              <button
+                type="button"
+                className={`${styles.secondary} ${styles.onboardingCompactBtn}`}
+                disabled={busy}
+                onClick={() => setEditingInternal(member)}
+              >
+                수정
+              </button>
+            )}
             {canDelete && (
               <button
                 type="button"
-                className={styles.secondary}
+                className={`${styles.danger} ${styles.onboardingCompactBtn}`}
                 disabled={busy}
                 onClick={() => {
                   if (!window.confirm(`내부 지원자 ${member.name}님을 삭제할까요?`)) return;
@@ -403,8 +547,14 @@ export function AdmissionsOnboarding({
     );
   }
 
+  const visibleSections = [
+    { stage: 'CONFIRMED' as const, title: `확정 합류자 (${confirmedMembers.length}명)`, rows: confirmedMembers },
+    { stage: 'WAITLIST' as const, title: `예비자 (${waitlistMembers.length}명)`, rows: waitlistMembers },
+    { stage: 'WITHDRAWN' as const, title: `포기자 (${withdrawnMembers.length}명)`, rows: withdrawnMembers },
+  ].filter((section) => stageFilter === 'ALL' || stageFilter === section.stage);
+
   return (
-    <div className={styles.fields}>
+    <div className={styles.onboardingWrap}>
       {feedback && (
         <p
           className={feedback.kind === 'error' ? styles.error : styles.status}
@@ -416,40 +566,214 @@ export function AdmissionsOnboarding({
 
       {workspace && (
         <section className={styles.card} aria-label="온보딩 요약">
-          <div className={styles.cardHeading}>
-            <h2>{cohort.ordinal}기 합류 · 예비 현황</h2>
-            <p>
-              확정 {workspace.summary.confirmed}명 · 예비 {workspace.summary.waitlist}명 · 포기{' '}
-              {workspace.summary.withdrawn}명 · 메일 미발송 {workspace.summary.emailUnsent}명 · 슬랙 미입장{' '}
-              {workspace.summary.slackPending}명 · 비활성화 필요 {workspace.summary.slackDeactivateNeeded}명
-            </p>
+          <div className={styles.onboardingKpiGrid}>
+            <div className={styles.onboardingKpiCard}>
+              <span className={styles.onboardingKpiLabel}>{cohort.ordinal}기 확정 합류</span>
+              <span className={styles.onboardingKpiValue}>{workspace.summary.confirmed}명</span>
+            </div>
+            <div className={styles.onboardingKpiCard}>
+              <span className={styles.onboardingKpiLabel}>예비 대기</span>
+              <span className={styles.onboardingKpiValue}>{workspace.summary.waitlist}명</span>
+            </div>
+            <div className={styles.onboardingKpiCard}>
+              <span className={styles.onboardingKpiLabel}>포기 / 이탈</span>
+              <span className={styles.onboardingKpiValue}>{workspace.summary.withdrawn}명</span>
+            </div>
+            <div
+              className={styles.onboardingKpiCard}
+              data-tone={workspace.summary.emailUnsent > 0 ? 'warning' : undefined}
+            >
+              <span className={styles.onboardingKpiLabel}>메일 미발송</span>
+              <span className={styles.onboardingKpiValue}>{workspace.summary.emailUnsent}명</span>
+            </div>
+            <div
+              className={styles.onboardingKpiCard}
+              data-tone={
+                workspace.summary.slackDeactivateNeeded > 0
+                  ? 'danger'
+                  : workspace.summary.slackPending > 0
+                    ? 'warning'
+                    : undefined
+              }
+            >
+              <span className={styles.onboardingKpiLabel}>슬랙 미입장 / 비활성화</span>
+              <span className={styles.onboardingKpiValue}>
+                {workspace.summary.slackPending} / {workspace.summary.slackDeactivateNeeded}
+              </span>
+            </div>
           </div>
-          <div className={styles.grid}>
-            <div>
-              <strong>APP</strong>: 확정 {workspace.summary.byTrack.APP.confirmed} / 예비{' '}
-              {workspace.summary.byTrack.APP.waitlist} / 포기 {workspace.summary.byTrack.APP.withdrawn}
-            </div>
-            <div>
-              <strong>백엔드</strong>: 확정 {workspace.summary.byTrack.BACKEND.confirmed} / 예비{' '}
-              {workspace.summary.byTrack.BACKEND.waitlist} / 포기 {workspace.summary.byTrack.BACKEND.withdrawn}
-            </div>
-            <div>
-              <strong>프론트엔드</strong>: 확정 {workspace.summary.byTrack.FRONTEND.confirmed} / 예비{' '}
-              {workspace.summary.byTrack.FRONTEND.waitlist} / 포기 {workspace.summary.byTrack.FRONTEND.withdrawn}
-            </div>
-            <div>
-              <strong>디자인</strong>: 확정 {workspace.summary.byTrack.DESIGNER.confirmed} / 예비{' '}
-              {workspace.summary.byTrack.DESIGNER.waitlist} / 포기 {workspace.summary.byTrack.DESIGNER.withdrawn}
-            </div>
+
+          <div className={styles.onboardingTrackStrip}>
+            {(
+              [
+                ['APP', 'APP (Android·iOS)'],
+                ['BACKEND', '백엔드'],
+                ['FRONTEND', '프론트엔드'],
+                ['DESIGNER', '디자인'],
+              ] as const
+            ).map(([key, label]) => {
+              const stat = workspace.summary.byTrack[key];
+              return (
+                <span key={key} className={styles.onboardingTrackChip}>
+                  <strong>{label}</strong>
+                  <span>
+                    확정 {stat.confirmed} · 예비 {stat.waitlist} · 포기 {stat.withdrawn}
+                  </span>
+                </span>
+              );
+            })}
           </div>
         </section>
       )}
 
-      <section className={styles.card} aria-label="온보딩 도구">
-        <div className={styles.buttons}>
-          <label>
-            불러올 발표 이벤트{' '}
+      <section className={`${styles.card} ${styles.onboardingToolbar}`} aria-label="온보딩 도구">
+        <div className={styles.onboardingToolbarRow}>
+          <div className={styles.onboardingFilterGroup}>
             <select
+              aria-label="직군 필터"
+              value={trackFilter}
+              onChange={(event) => setTrackFilter(event.target.value as TrackFilter)}
+            >
+              <option value="ALL">전체 직군</option>
+              <option value="DEV">개발 (전체)</option>
+              <option value="APP">APP (Android/iOS)</option>
+              <option value="BACKEND">백엔드</option>
+              <option value="FRONTEND">프론트엔드</option>
+              <option value="DESIGNER">디자인</option>
+            </select>
+            <select
+              aria-label="상태 구역 필터"
+              value={stageFilter}
+              onChange={(event) => setStageFilter(event.target.value as StageFilter)}
+            >
+              <option value="ALL">전체 구역</option>
+              <option value="CONFIRMED">확정 합류자만</option>
+              <option value="WAITLIST">예비자만</option>
+              <option value="WITHDRAWN">포기자만</option>
+            </select>
+            <input
+              type="search"
+              aria-label="온보딩 인원 검색"
+              className={styles.onboardingSearch}
+              value={query}
+              onChange={(event) => setQuery(event.target.value)}
+              placeholder="이름·이메일·비고 검색"
+            />
+          </div>
+
+          <div className={styles.buttons}>
+            <button type="button" className={styles.secondary} onClick={() => setShowSyncPanel((prev) => !prev)}>
+              발표 결과 불러오기
+            </button>
+            <button
+              type="button"
+              className={styles.secondary}
+              disabled={busy || !workspace?.slackConfigured}
+              onClick={() =>
+                void runAction(
+                  () =>
+                    mutateOnboarding<{
+                      checked: number;
+                      joined: number;
+                      deactivateNeeded: number;
+                      deactivated: number;
+                    }>({
+                      action: 'sync-slack',
+                      cohortId: cohort.id,
+                    }),
+                  (res) =>
+                    `슬랙 동기화 완료 (${res.checked}명 확인: 입장 ${res.joined}, 비활성화 필요 ${res.deactivateNeeded}, 완료 ${res.deactivated})`,
+                )
+              }
+            >
+              슬랙 입장 동기화
+            </button>
+            <button
+              type="button"
+              className={styles.secondary}
+              onClick={() => {
+                setShowSettings((prev) => !prev);
+                setShowAddInternal(false);
+                setShowSyncPanel(false);
+              }}
+            >
+              {showSettings ? '메일 · 슬랙 설정 닫기' : '메일 · 슬랙 설정'}
+            </button>
+            <button
+              type="button"
+              className={styles.secondary}
+              onClick={() => {
+                setShowAddInternal((prev) => !prev);
+                setShowSettings(false);
+                setShowSyncPanel(false);
+              }}
+            >
+              {showAddInternal ? '내부 지원자 닫기' : '+ 내부 지원자'}
+            </button>
+          </div>
+        </div>
+
+        <div className={styles.onboardingBulkBar}>
+          <div className={styles.onboardingFilterGroup}>
+            <select
+              aria-label="일괄 발송 템플릿"
+              value={bulkTemplateKind}
+              onChange={(event) => {
+                setBulkTemplateKind(event.target.value as EmailTemplateKind);
+                setSelectedIds([]);
+              }}
+            >
+              <option value="INITIAL_PASS">최초 합격 안내 메일</option>
+              <option value="WAITLIST_PROMOTED">예비 추합 안내 메일</option>
+            </select>
+            <span className={styles.muted}>
+              {checkedEligibleIds.length
+                ? `선택한 ${checkedEligibleIds.length}명 대상`
+                : `미발송 대상자 ${unsentIdsForBulk.length}명 (내부 지원자 자동 제외)`}
+            </span>
+          </div>
+          <button
+            type="button"
+            className={styles.primary}
+            disabled={busy || !workspace?.mailConfigured || !bulkTargetIds.length}
+            onClick={() => {
+              const kindLabel = bulkTemplateKind === 'INITIAL_PASS' ? '최초 합격' : '예비 추합';
+              const scopeLabel = checkedEligibleIds.length ? '선택한' : '미발송';
+              if (
+                !window.confirm(`${scopeLabel} ${kindLabel} 대상자 ${bulkTargetIds.length}명에게 메일을 발송할까요?`)
+              ) {
+                return;
+              }
+              void runAction(
+                () =>
+                  mutateOnboarding<{ sent: number; failed: number; skipped: number }>({
+                    action: 'send-emails',
+                    cohortId: cohort.id,
+                    templateKind: bulkTemplateKind,
+                    memberIds: bulkTargetIds,
+                  }),
+                (res) => `메일 발송 완료: 성공 ${res.sent}건, 실패 ${res.failed}건, 제외 ${res.skipped}건`,
+              );
+            }}
+          >
+            {checkedEligibleIds.length
+              ? `선택 메일 발송 (${checkedEligibleIds.length}명)`
+              : `미발송 메일 일괄 발송 (${unsentIdsForBulk.length}명)`}
+          </button>
+        </div>
+      </section>
+
+      {showSyncPanel && (
+        <section className={styles.card} aria-label="발표 결과 불러오기">
+          <div className={styles.cardHeading}>
+            <h2>발표 결과에서 불러오기</h2>
+            <p>
+              선택한 발표 이벤트의 합격자·예비자를 온보딩 보드로 가져옵니다. 이미 있는 인원의 상태·메모는 유지됩니다.
+            </p>
+          </div>
+          <div className={styles.buttons}>
+            <select
+              aria-label="불러올 발표 이벤트"
               value={selectedEventId}
               disabled={busy || !events.length}
               onChange={(event) => setSelectedEventId(Number(event.target.value))}
@@ -461,106 +785,27 @@ export function AdmissionsOnboarding({
                 </option>
               ))}
             </select>
-          </label>
-          <button
-            type="button"
-            className={styles.primary}
-            disabled={busy || !selectedEventId}
-            onClick={() =>
-              void runAction(
-                () =>
-                  mutateOnboarding<{ imported: number; skipped: number }>({
-                    action: 'sync-from-event',
-                    cohortId: cohort.id,
-                    eventId: selectedEventId,
-                  }),
-                (res) => `발표 결과에서 ${res.imported}명을 불러왔습니다. (기존 ${res.skipped}명 유지)`,
-              )
-            }
-          >
-            발표 결과에서 불러오기
-          </button>
-          <button
-            type="button"
-            className={styles.secondary}
-            disabled={busy || !workspace?.slackConfigured}
-            onClick={() =>
-              void runAction(
-                () =>
-                  mutateOnboarding<{
-                    checked: number;
-                    joined: number;
-                    deactivateNeeded: number;
-                    deactivated: number;
-                  }>({
-                    action: 'sync-slack',
-                    cohortId: cohort.id,
-                  }),
-                (res) =>
-                  `슬랙 동기화 완료 (${res.checked}명 확인: 입장 ${res.joined}, 비활성화 필요 ${res.deactivateNeeded}, 완료 ${res.deactivated})`,
-              )
-            }
-          >
-            슬랙 입장 동기화
-          </button>
-          <button type="button" className={styles.secondary} onClick={() => setShowSettings((prev) => !prev)}>
-            {showSettings ? '메일 · 슬랙 설정 닫기' : '메일 · 슬랙 설정'}
-          </button>
-          <button type="button" className={styles.secondary} onClick={() => setShowAddInternal((prev) => !prev)}>
-            {showAddInternal ? '내부 지원자 추가 닫기' : '+ 내부 지원자 추가'}
-          </button>
-        </div>
-
-        <div className={styles.buttons}>
-          <label>
-            직군 필터{' '}
-            <select value={trackFilter} onChange={(event) => setTrackFilter(event.target.value as TrackFilter)}>
-              <option value="ALL">전체</option>
-              <option value="DEV">개발 (전체)</option>
-              <option value="APP">APP (Android/iOS)</option>
-              <option value="BACKEND">백엔드</option>
-              <option value="FRONTEND">프론트엔드</option>
-              <option value="DESIGNER">디자인</option>
-            </select>
-          </label>
-          <label>
-            일괄 발송 템플릿{' '}
-            <select
-              value={bulkTemplateKind}
-              onChange={(event) => setBulkTemplateKind(event.target.value as EmailTemplateKind)}
-            >
-              <option value="INITIAL_PASS">최초 합격 안내</option>
-              <option value="WAITLIST_PROMOTED">예비 추합 안내</option>
-            </select>
-          </label>
-          <button
-            type="button"
-            className={styles.primary}
-            disabled={busy || !workspace?.mailConfigured || !unsentIdsForBulk.length}
-            onClick={() => {
-              if (
-                !window.confirm(
-                  `미발송 ${bulkTemplateKind === 'INITIAL_PASS' ? '최초 합격' : '예비 추합'} 대상자 ${unsentIdsForBulk.length}명에게 메일을 발송할까요?`,
+            <button
+              type="button"
+              className={styles.primary}
+              disabled={busy || !selectedEventId}
+              onClick={() =>
+                void runAction(
+                  () =>
+                    mutateOnboarding<{ imported: number; skipped: number }>({
+                      action: 'sync-from-event',
+                      cohortId: cohort.id,
+                      eventId: selectedEventId,
+                    }),
+                  (res) => `발표 결과에서 ${res.imported}명을 불러왔습니다. (기존 ${res.skipped}명 유지)`,
                 )
-              ) {
-                return;
               }
-              void runAction(
-                () =>
-                  mutateOnboarding<{ sent: number; failed: number; skipped: number }>({
-                    action: 'send-emails',
-                    cohortId: cohort.id,
-                    templateKind: bulkTemplateKind,
-                    memberIds: unsentIdsForBulk,
-                  }),
-                (res) => `메일 발송 완료: 성공 ${res.sent}건, 실패 ${res.failed}건, 제외 ${res.skipped}건`,
-              );
-            }}
-          >
-            미발송 메일 일괄 발송 ({unsentIdsForBulk.length}명)
-          </button>
-        </div>
-      </section>
+            >
+              불러오기 실행
+            </button>
+          </div>
+        </section>
+      )}
 
       {showSettings && workspace && (
         <AdmissionsOnboardingSettings
@@ -646,43 +891,99 @@ export function AdmissionsOnboarding({
         </section>
       )}
 
+      {editingInternal && (
+        <section className={styles.card} aria-label="내부 지원자 수정">
+          <div className={styles.cardHeading}>
+            <h2>내부 지원자 정보 수정</h2>
+          </div>
+          <form
+            key={editingInternal.id}
+            className={styles.form}
+            onSubmit={async (event) => {
+              event.preventDefault();
+              const data = new FormData(event.currentTarget);
+              const position = positions.find((value) => value === data.get('position'));
+              if (!position) return;
+              await runAction(
+                () =>
+                  mutateOnboarding({
+                    action: 'update-internal',
+                    cohortId: cohort.id,
+                    memberId: editingInternal.id,
+                    name: String(data.get('name')),
+                    email: String(data.get('email')),
+                    position,
+                  }),
+                () => '내부 지원자 정보를 수정했습니다.',
+              );
+              setEditingInternal(null);
+            }}
+          >
+            <fieldset disabled={busy} className={styles.fields}>
+              <div className={styles.grid}>
+                <label>
+                  이름 <input name="name" defaultValue={editingInternal.name} required maxLength={160} />
+                </label>
+                <label>
+                  이메일{' '}
+                  <input name="email" type="email" defaultValue={editingInternal.email} required maxLength={254} />
+                </label>
+                <label>
+                  직군{' '}
+                  <select name="position" defaultValue={editingInternal.position}>
+                    {positions.map((pos) => (
+                      <option key={pos} value={pos}>
+                        {positionLabels[pos]}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              </div>
+              <div className={styles.buttons}>
+                <button type="submit" className={styles.primary}>
+                  수정 저장
+                </button>
+                <button type="button" className={styles.secondary} onClick={() => setEditingInternal(null)}>
+                  취소
+                </button>
+              </div>
+            </fieldset>
+          </form>
+        </section>
+      )}
+
       {!workspace && !feedback ? (
         <p className={styles.empty}>온보딩 현황을 불러오는 중입니다...</p>
       ) : (
-        <>
-          {[
-            { title: `확정 합류자 (${confirmedMembers.length}명)`, rows: confirmedMembers },
-            { title: `예비자 (${waitlistMembers.length}명)`, rows: waitlistMembers },
-            { title: `포기자 (${withdrawnMembers.length}명)`, rows: withdrawnMembers },
-          ].map(({ title, rows }) => (
-            <section key={title} className={styles.card}>
-              <div className={styles.cardHeading}>
-                <h2>{title}</h2>
+        visibleSections.map(({ stage, title, rows }) => (
+          <section key={stage} className={styles.card}>
+            <div className={styles.cardHeading}>
+              <h2>{title}</h2>
+            </div>
+            {rows.length ? (
+              <div className={styles.onboardingTableWrap}>
+                <table className={styles.onboardingTable}>
+                  <thead>
+                    <tr>
+                      {stage === 'CONFIRMED' && <th aria-label="선택">선택</th>}
+                      <th>지원자</th>
+                      <th>직군</th>
+                      {stage === 'WAITLIST' && <th>예비순위</th>}
+                      <th>슬랙</th>
+                      <th>OT 참석</th>
+                      <th>메일</th>
+                      <th>비고</th>
+                      <th>관리</th>
+                    </tr>
+                  </thead>
+                  <tbody>{rows.map((member) => renderMemberRow(member, stage))}</tbody>
+                </table>
               </div>
-              {rows.length ? (
-                <div style={{ overflowX: 'auto' }}>
-                  <table>
-                    <thead>
-                      <tr>
-                        <th>이름 / 이메일</th>
-                        <th>직군</th>
-                        <th>상태</th>
-                        <th>슬랙</th>
-                        <th>OT 참석</th>
-                        <th>메일</th>
-                        <th>비고</th>
-                        <th>조작</th>
-                      </tr>
-                    </thead>
-                    <tbody>{rows.map(renderMemberRow)}</tbody>
-                  </table>
-                </div>
-              ) : (
-                <p className={styles.empty}>해당 인원이 없습니다.</p>
-              )}
-            </section>
-          ))}
-        </>
+            ) : (
+              <p className={styles.empty}>해당 인원이 없습니다.</p>
+            )}
+          </section>
+        ))
       )}
     </div>
   );
