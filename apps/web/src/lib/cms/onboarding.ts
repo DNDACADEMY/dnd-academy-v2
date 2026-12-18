@@ -322,6 +322,95 @@ export async function addInternalOnboardingMember(
   );
 }
 
+export async function importInternalOnboardingMembers(
+  actor: string,
+  cohortId: number,
+  rows: {
+    name: string;
+    email: string;
+    position: OnboardingMemberItem['position'];
+    otStatus?: OtStatus;
+    memo?: string;
+  }[],
+): Promise<{ imported: number; updated: number; skipped: number }> {
+  return withDbError(() =>
+    cmsDb().transaction(async (tx) => {
+      await requireAdmin(tx, actor, 'admissions');
+      const existing = await tx
+        .select({
+          id: admissionOnboardingMembers.id,
+          nameHmac: admissionOnboardingMembers.nameHmac,
+          emailHmac: admissionOnboardingMembers.emailHmac,
+          entrySource: admissionOnboardingMembers.entrySource,
+          otStatus: admissionOnboardingMembers.otStatus,
+          memo: admissionOnboardingMembers.memo,
+        })
+        .from(admissionOnboardingMembers)
+        .where(eq(admissionOnboardingMembers.cohortId, cohortId));
+
+      const existingByKey = new Map(existing.map((row) => [row.nameHmac + row.emailHmac, row]));
+      const seenKeys = new Set<string>();
+      const now = new Date().toISOString();
+      let imported = 0;
+      let updated = 0;
+      let skipped = 0;
+
+      for (const raw of rows) {
+        const name = raw.name.trim();
+        const email = raw.email.trim();
+        const nameHmac = blindIndex('name', name);
+        const emailHmac = blindIndex('email', email);
+        const identityKey = nameHmac + emailHmac;
+        if (seenKeys.has(identityKey)) {
+          skipped += 1;
+          continue;
+        }
+        seenKeys.add(identityKey);
+
+        const prior = existingByKey.get(identityKey);
+        if (prior) {
+          const nextOt = prior.otStatus === 'PENDING' && raw.otStatus ? raw.otStatus : prior.otStatus;
+          const nextMemo = !prior.memo && raw.memo ? raw.memo.trim() : prior.memo;
+          if (prior.entrySource !== 'INTERNAL' || nextOt !== prior.otStatus || nextMemo !== prior.memo) {
+            await tx
+              .update(admissionOnboardingMembers)
+              .set({
+                entrySource: 'INTERNAL',
+                otStatus: nextOt,
+                memo: nextMemo,
+                updatedAt: now,
+              })
+              .where(eq(admissionOnboardingMembers.id, prior.id));
+            updated += 1;
+          } else {
+            skipped += 1;
+          }
+          continue;
+        }
+
+        await tx.insert(admissionOnboardingMembers).values({
+          cohortId,
+          applicationId: null,
+          position: raw.position,
+          nameCiphertext: encryptIdentity('name', name),
+          emailCiphertext: encryptIdentity('email', email),
+          nameHmac,
+          emailHmac,
+          stage: 'CONFIRMED',
+          entrySource: 'INTERNAL',
+          waitlistRank: null,
+          otStatus: raw.otStatus ?? 'PENDING',
+          memo: (raw.memo ?? '').trim(),
+        });
+        imported += 1;
+      }
+
+      await recordAudit(tx, actor, 'onboarding.import-internals', `${cohortId}:${imported}/${updated}`);
+      return { imported, updated, skipped };
+    }),
+  );
+}
+
 export async function updateInternalOnboardingMember(
   actor: string,
   input: {

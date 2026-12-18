@@ -5,6 +5,7 @@ import {
   addInternalOnboardingMember,
   deleteOnboardingMember,
   demoteOnboardingMember,
+  importInternalOnboardingMembers,
   promoteOnboardingMember,
   readOnboardingWorkspace,
   restoreOnboardingMember,
@@ -56,6 +57,8 @@ export async function POST(request: Request) {
         return Response.json(await saveOnboardingSettings(actor, data), { headers });
       case 'add-internal':
         return Response.json(await addInternalOnboardingMember(actor, data), { headers });
+      case 'import-internals':
+        return Response.json(await importInternalOnboardingMembers(actor, data.cohortId, data.rows), { headers });
       case 'update-internal':
         return Response.json(await updateInternalOnboardingMember(actor, data), { headers });
       case 'delete-member':
