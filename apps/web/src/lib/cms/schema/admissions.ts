@@ -1,4 +1,4 @@
-import { bigint, integer, pgEnum, pgTable, primaryKey, text, timestamp } from 'drizzle-orm/pg-core';
+import { bigint, boolean, integer, pgEnum, pgTable, primaryKey, text, timestamp } from 'drizzle-orm/pg-core';
 
 import { admissionEvents, cohorts } from './admin';
 
@@ -36,9 +36,63 @@ export const applicationResults = pgTable(
       .notNull()
       .references(() => cohorts.id),
     status: applicationStatusEnum('status').notNull(),
+    waitlistRank: integer('waitlist_rank'),
   },
   (table) => [primaryKey({ columns: [table.eventId, table.applicationId] })],
 );
+
+export const admissionOnboardingSettings = pgTable('admission_onboarding_settings', {
+  cohortId: bigint('cohort_id', { mode: 'number' })
+    .primaryKey()
+    .references(() => cohorts.id),
+  slackInviteUrl: text('slack_invite_url').notNull().default(''),
+  initialPassSubject: text('initial_pass_subject').notNull().default(''),
+  initialPassBody: text('initial_pass_body').notNull().default(''),
+  waitlistPromotedSubject: text('waitlist_promoted_subject').notNull().default(''),
+  waitlistPromotedBody: text('waitlist_promoted_body').notNull().default(''),
+  updatedAt: timestamp('updated_at', { withTimezone: true, mode: 'string' }).notNull().defaultNow(),
+});
+
+export const admissionOnboardingMembers = pgTable('admission_onboarding_members', {
+  id: bigint('id', { mode: 'number' }).primaryKey().generatedAlwaysAsIdentity(),
+  cohortId: bigint('cohort_id', { mode: 'number' })
+    .notNull()
+    .references(() => cohorts.id),
+  applicationId: bigint('application_id', { mode: 'number' }).references(() => applications.id, {
+    onDelete: 'set null',
+  }),
+  position: applicationPositionEnum('position').notNull(),
+  nameCiphertext: text('name_ciphertext').notNull(),
+  emailCiphertext: text('email_ciphertext').notNull(),
+  nameHmac: text('name_hmac').notNull(),
+  emailHmac: text('email_hmac').notNull(),
+  stage: text('stage').notNull(),
+  entrySource: text('entry_source').notNull(),
+  waitlistRank: integer('waitlist_rank'),
+  slackStatus: text('slack_status').notNull().default('PENDING'),
+  slackUserId: text('slack_user_id'),
+  slackManualOverride: boolean('slack_manual_override').notNull().default(false),
+  otStatus: text('ot_status').notNull().default('PENDING'),
+  memo: text('memo').notNull().default(''),
+  createdAt: timestamp('created_at', { withTimezone: true, mode: 'string' }).notNull().defaultNow(),
+  updatedAt: timestamp('updated_at', { withTimezone: true, mode: 'string' }).notNull().defaultNow(),
+});
+
+export const admissionOnboardingEmailLogs = pgTable('admission_onboarding_email_logs', {
+  id: bigint('id', { mode: 'number' }).primaryKey().generatedAlwaysAsIdentity(),
+  cohortId: bigint('cohort_id', { mode: 'number' })
+    .notNull()
+    .references(() => cohorts.id),
+  memberId: bigint('member_id', { mode: 'number' })
+    .notNull()
+    .references(() => admissionOnboardingMembers.id, { onDelete: 'cascade' }),
+  templateKind: text('template_kind').notNull(),
+  status: text('status').notNull(),
+  providerMessageId: text('provider_message_id'),
+  errorMessage: text('error_message'),
+  sentBy: text('sent_by').notNull(),
+  sentAt: timestamp('sent_at', { withTimezone: true, mode: 'string' }).notNull().defaultNow(),
+});
 
 export const admissionRateLimits = pgTable(
   'admission_rate_limits',

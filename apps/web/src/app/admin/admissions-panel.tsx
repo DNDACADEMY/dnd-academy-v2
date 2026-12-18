@@ -6,6 +6,7 @@ import { useState } from 'react';
 import type { AdmissionsState } from '@/lib/cms/admissions-contract';
 
 import { adminHref, type AdminCohort } from './admin-route';
+import { AdmissionsOnboarding } from './admissions-onboarding';
 import { AdmissionsApplicants } from './admissions-registration';
 import { AdmissionsResults } from './admissions-results';
 import { ApplicationCountPanel } from './application-count-panel';
@@ -22,6 +23,7 @@ const analysisTabs = [
 const resultTabs = [
   ['results', '결과 관리'],
   ['applicants', '지원자 등록'],
+  ['onboarding', '합류 · 예비 관리'],
 ] as const;
 type AdmissionsTab = (typeof analysisTabs)[number][0] | (typeof resultTabs)[number][0];
 
@@ -44,7 +46,7 @@ export default function AdmissionsPanel({
   initialTab?: AdmissionsTab;
   initialEventId?: number;
 }) {
-  const resultsView = active === 'results' || active === 'applicants';
+  const resultsView = active === 'results' || active === 'applicants' || active === 'onboarding';
   const title = resultsView ? '지원자 & 합격 발표' : '모집 현황 & 분석';
   const [eventId, setEventId] = useState(
     initialEventId ?? events.find(({ is_current }) => is_current)?.id ?? events[0]?.id ?? 0,
@@ -154,6 +156,7 @@ export default function AdmissionsPanel({
         </>
       )}
       {active === 'applicants' && <AdmissionsApplicants cohort={cohort} events={events} requests={requests} />}
+      {active === 'onboarding' && <AdmissionsOnboarding cohort={cohort} events={events} />}
     </>
   );
 }
