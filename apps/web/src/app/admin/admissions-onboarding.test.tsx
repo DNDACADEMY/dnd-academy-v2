@@ -198,4 +198,23 @@ describe('AdmissionsOnboarding', () => {
       memberIds: [1],
     });
   });
+
+  it('메일 설정 편집기에서 템플릿 탭 전환과 서식·변수 툴바 삽입이 동작한다', async () => {
+    const fetchMock = vi.fn<typeof fetch>().mockResolvedValueOnce(Response.json(workspaceFixture));
+    vi.stubGlobal('fetch', fetchMock);
+
+    render(<AdmissionsOnboarding cohort={{ id: 16, ordinal: 16 }} events={events} />);
+    expect(await screen.findByText('김최초')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: '메일 · 슬랙 설정' }));
+    const bodyInput = screen.getByLabelText('메일 본문') as HTMLTextAreaElement;
+    expect(bodyInput.value).toContain('{{이름}}님');
+
+    fireEvent.click(screen.getByRole('button', { name: '+ 직군' }));
+    expect(bodyInput.value).toContain('{{직군}}');
+
+    fireEvent.click(screen.getByRole('tab', { name: '예비 추합 안내' }));
+    expect((screen.getByLabelText('메일 제목') as HTMLInputElement).value).toBe('[DND {{기수}}] 추가 합격');
+    expect((screen.getByLabelText('메일 본문') as HTMLTextAreaElement).value).toContain('추합');
+  });
 });

@@ -1,9 +1,16 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 
 import type { EmailTemplateKind, OnboardingSettings } from '@/lib/cms/onboarding-contract';
-import { renderOnboardingTemplate } from '@/lib/cms/onboarding-template';
+import { defaultOnboardingSettings, renderOnboardingTemplate } from '@/lib/cms/onboarding-template';
 
 import styles from './styles.module.scss';
+
+const templateVariables = [
+  ['{{이름}}', '이름'],
+  ['{{직군}}', '직군'],
+  ['{{기수}}', '기수'],
+  ['{{슬랙초대링크}}', '슬랙 초대 링크'],
+] as const;
 
 export function AdmissionsOnboardingSettings({
   cohortOrdinal,
@@ -20,13 +27,19 @@ export function AdmissionsOnboardingSettings({
   onSave: (input: Omit<OnboardingSettings, 'cohortId' | 'updatedAt'>) => Promise<void>;
   onTestEmail: (templateKind: EmailTemplateKind, toEmail: string) => Promise<void>;
 }) {
+  const [activeTab, setActiveTab] = useState<EmailTemplateKind>('INITIAL_PASS');
   const [slackInviteUrl, setSlackInviteUrl] = useState(settings.slackInviteUrl);
   const [initialPassSubject, setInitialPassSubject] = useState(settings.initialPassSubject);
   const [initialPassBody, setInitialPassBody] = useState(settings.initialPassBody);
   const [waitlistPromotedSubject, setWaitlistPromotedSubject] = useState(settings.waitlistPromotedSubject);
   const [waitlistPromotedBody, setWaitlistPromotedBody] = useState(settings.waitlistPromotedBody);
-  const [testTemplateKind, setTestTemplateKind] = useState<EmailTemplateKind>('INITIAL_PASS');
   const [testEmail, setTestEmail] = useState('');
+  const textareaRef = useRef<HTMLTextAreaElement>(null);
+
+  const activeSubject = activeTab === 'INITIAL_PASS' ? initialPassSubject : waitlistPromotedSubject;
+  const activeBody = activeTab === 'INITIAL_PASS' ? initialPassBody : waitlistPromotedBody;
+  const setActiveSubject = activeTab === 'INITIAL_PASS' ? setInitialPassSubject : setWaitlistPromotedSubject;
+  const setActiveBody = activeTab === 'INITIAL_PASS' ? setInitialPassBody : setWaitlistPromotedBody;
 
   const preview = useMemo(() => {
     const vars = {
@@ -35,37 +48,55 @@ export function AdmissionsOnboardingSettings({
       cohort: `${cohortOrdinal}기`,
       slackInviteUrl: slackInviteUrl.trim() || 'https://join.slack.com/t/dnd/shared_invite/example',
     };
-    const rawSubject = testTemplateKind === 'INITIAL_PASS' ? initialPassSubject : waitlistPromotedSubject;
-    const rawBody = testTemplateKind === 'INITIAL_PASS' ? initialPassBody : waitlistPromotedBody;
     return {
-      subject: renderOnboardingTemplate(rawSubject, vars).text,
-      html: renderOnboardingTemplate(rawBody, vars).html,
+      subject: renderOnboardingTemplate(activeSubject, vars).text,
+      html: renderOnboardingTemplate(activeBody, vars).html,
     };
-  }, [
-    cohortOrdinal,
-    slackInviteUrl,
-    testTemplateKind,
-    initialPassSubject,
-    initialPassBody,
-    waitlistPromotedSubject,
-    waitlistPromotedBody,
-  ]);
+  }, [cohortOrdinal, slackInviteUrl, activeSubject, activeBody]);
+
+  function insertAtCursor(before: string, after = '', placeholder = '') {
+    const el = textareaRef.current;
+    if (!el) {
+      setActiveBody((prev) => `${prev}${before}${placeholder}${after}`);
+      return;
+    }
+    const start = el.selectionStart ?? activeBody.length;
+    const end = el.selectionEnd ?? activeBody.length;
+    const selected = activeBody.slice(start, end) || placeholder;
+    const next = `${activeBody.slice(0, start)}${before}${selected}${after}${activeBody.slice(end)}`;
+    setActiveBody(next);
+    const cursorPos = start + before.length + selected.length + after.length;
+    requestAnimationFrame(() => {
+      el.focus();
+      el.setSelectionRange(cursorPos, cursorPos);
+    });
+  }
+
+  function restoreDefaultTemplate() {
+    const label = activeTab === 'INITIAL_PASS' ? '최초 합격 안내' : '예비 추합 안내';
+    if (!window.confirm(`${label} 본문을 DND 기본 양식으로 되돌릴까요?`)) return;
+    const defaults = defaultOnboardingSettings(settings.cohortId);
+    if (activeTab === 'INITIAL_PASS') {
+      setInitialPassSubject(defaults.initialPassSubject);
+      setInitialPassBody(defaults.initialPassBody);
+    } else {
+      setWaitlistPromotedSubject(defaults.waitlistPromotedSubject);
+      setWaitlistPromotedBody(defaults.waitlistPromotedBody);
+    }
+  }
 
   return (
     <section className={styles.card} aria-label="메일 및 슬랙 초대 설정">
       <div className={styles.cardHeading}>
         <h2>메일 · 슬랙 초대 설정</h2>
-        <p>
-          발신 계정은 <code>contact.dnd.ac@gmail.com</code>이며, 변수{' '}
-          <code>{'{{이름}} {{직군}} {{기수}} {{슬랙초대링크}}'}</code>와 서식(<code>### 소제목</code>,{' '}
-          <code>**강조**</code>, <code>- 목록</code>, <code>[링크명](https://...)</code>)을 지원합니다.
-        </p>
+        <p>왼쪽에서 작성하면 오른쪽에 실제 수신 메일 화면이 바로 반영됩니다.</p>
       </div>
       {!mailConfigured && (
         <p className={styles.error} role="status">
           Gmail 환경 변수(<code>DND_GMAIL_USER</code>, <code>DND_GMAIL_APP_PASSWORD</code>)가 아직 설정되지 않았습니다.
         </p>
       )}
+
       <form
         className={styles.form}
         onSubmit={async (event) => {
@@ -80,110 +111,166 @@ export function AdmissionsOnboardingSettings({
         }}
       >
         <fieldset disabled={busy} className={styles.fields}>
-          <label>
-            슬랙 초대 링크{' '}
-            <input
-              type="url"
-              value={slackInviteUrl}
-              onChange={(event) => setSlackInviteUrl(event.target.value)}
-              placeholder="https://join.slack.com/t/..."
-            />
-          </label>
-          <label>
-            최초 합격 메일 제목{' '}
-            <input
-              value={initialPassSubject}
-              onChange={(event) => setInitialPassSubject(event.target.value)}
-              maxLength={200}
-            />
-          </label>
-          <label>
-            최초 합격 메일 본문{' '}
-            <textarea
-              rows={6}
-              value={initialPassBody}
-              onChange={(event) => setInitialPassBody(event.target.value)}
-              maxLength={10000}
-            />
-          </label>
-          <label>
-            예비 추합 메일 제목{' '}
-            <input
-              value={waitlistPromotedSubject}
-              onChange={(event) => setWaitlistPromotedSubject(event.target.value)}
-              maxLength={200}
-            />
-          </label>
-          <label>
-            예비 추합 메일 본문{' '}
-            <textarea
-              rows={6}
-              value={waitlistPromotedBody}
-              onChange={(event) => setWaitlistPromotedBody(event.target.value)}
-              maxLength={10000}
-            />
-          </label>
-          <div className={styles.buttons}>
-            <button type="submit" className={styles.primary}>
-              설정 저장
-            </button>
+          <div className={styles.mailEditorTop}>
+            <label className={styles.mailEditorInvite}>
+              슬랙 초대 링크 (<code>{'{{슬랙초대링크}}'}</code>에 자동 삽입)
+              <input
+                type="url"
+                value={slackInviteUrl}
+                onChange={(event) => setSlackInviteUrl(event.target.value)}
+                placeholder="https://join.slack.com/t/..."
+              />
+            </label>
+            <div className={styles.buttons}>
+              <button type="button" className={styles.secondary} onClick={restoreDefaultTemplate}>
+                기본 양식 불러오기
+              </button>
+              <button type="submit" className={styles.primary}>
+                설정 저장
+              </button>
+            </div>
+          </div>
+
+          <div className={styles.mailEditorTabs} role="tablist" aria-label="메일 템플릿 선택">
+            {(
+              [
+                ['INITIAL_PASS', '최초 합격 안내'],
+                ['WAITLIST_PROMOTED', '예비 추합 안내'],
+              ] as const
+            ).map(([kind, label]) => (
+              <button
+                key={kind}
+                type="button"
+                role="tab"
+                aria-selected={activeTab === kind}
+                className={`${styles.mailEditorTab} ${activeTab === kind ? styles.mailEditorTabActive : ''}`}
+                onClick={() => setActiveTab(kind)}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+
+          <div className={styles.mailEditorSplit}>
+            <div className={styles.mailEditorPane}>
+              <label>
+                메일 제목
+                <input
+                  aria-label="메일 제목"
+                  value={activeSubject}
+                  onChange={(event) => setActiveSubject(event.target.value)}
+                  maxLength={200}
+                />
+              </label>
+
+              <div>
+                <div className={styles.mailToolbar} role="toolbar" aria-label="메일 서식 도구">
+                  <div className={styles.mailToolbarGroup}>
+                    <button
+                      type="button"
+                      className={styles.mailToolBtn}
+                      onClick={() => insertAtCursor('\n### ', '\n', '소제목')}
+                    >
+                      소제목
+                    </button>
+                    <button
+                      type="button"
+                      className={styles.mailToolBtn}
+                      onClick={() => insertAtCursor('**', '**', '강조 내용')}
+                    >
+                      굵게
+                    </button>
+                    <button
+                      type="button"
+                      className={styles.mailToolBtn}
+                      onClick={() => insertAtCursor('\n- ', '', '항목')}
+                    >
+                      목록
+                    </button>
+                    <button
+                      type="button"
+                      className={styles.mailToolBtn}
+                      onClick={() => insertAtCursor('[', '](https://)', '링크 텍스트')}
+                    >
+                      링크
+                    </button>
+                  </div>
+                  <div className={styles.mailToolbarGroup}>
+                    {templateVariables.map(([token, label]) => (
+                      <button
+                        key={token}
+                        type="button"
+                        className={styles.mailVarBtn}
+                        title={`${label} 변수 삽입`}
+                        onClick={() => insertAtCursor(token)}
+                      >
+                        + {label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+                <textarea
+                  ref={textareaRef}
+                  aria-label="메일 본문"
+                  className={styles.mailTextarea}
+                  value={activeBody}
+                  onChange={(event) => setActiveBody(event.target.value)}
+                  maxLength={10000}
+                />
+              </div>
+            </div>
+
+            <div className={styles.mailEditorPane} aria-label="메일 미리보기">
+              <div className={styles.mailPreviewCard}>
+                <div className={styles.mailPreviewHeader}>
+                  <div className={styles.mailPreviewRow}>
+                    <span>보낸사람</span>
+                    <strong>DND &lt;contact.dnd.ac@gmail.com&gt;</strong>
+                  </div>
+                  <div className={styles.mailPreviewRow}>
+                    <span>받는사람</span>
+                    <span>홍길동 (프론트엔드 · {cohortOrdinal}기 예시)</span>
+                  </div>
+                  <div className={styles.mailPreviewRow}>
+                    <span>제목</span>
+                    <strong>{preview.subject || '(제목 없음)'}</strong>
+                  </div>
+                </div>
+                <iframe
+                  title="메일 HTML 미리보기"
+                  sandbox="allow-popups"
+                  srcDoc={preview.html}
+                  className={styles.mailPreviewFrame}
+                />
+              </div>
+            </div>
           </div>
         </fieldset>
       </form>
+
       <form
-        className={styles.form}
+        className={styles.mailTestBar}
         onSubmit={async (event) => {
           event.preventDefault();
           if (!testEmail.trim()) return;
-          await onTestEmail(testTemplateKind, testEmail.trim());
+          await onTestEmail(activeTab, testEmail.trim());
         }}
       >
-        <fieldset disabled={busy || !mailConfigured} className={styles.fields}>
-          <div className={styles.grid}>
-            <label>
-              테스트 템플릿{' '}
-              <select
-                value={testTemplateKind}
-                onChange={(event) => setTestTemplateKind(event.target.value as EmailTemplateKind)}
-              >
-                <option value="INITIAL_PASS">최초 합격 안내</option>
-                <option value="WAITLIST_PROMOTED">예비 추합 안내</option>
-              </select>
-            </label>
-            <label>
-              테스트 수신 이메일{' '}
-              <input
-                type="email"
-                value={testEmail}
-                onChange={(event) => setTestEmail(event.target.value)}
-                placeholder="admin@example.com"
-                required
-              />
-            </label>
-          </div>
-          <div className={styles.buttons}>
-            <button type="submit" className={styles.secondary}>
-              테스트 메일 발송
-            </button>
-          </div>
-        </fieldset>
+        <label className={styles.mailTestInput}>
+          현재 탭({activeTab === 'INITIAL_PASS' ? '최초 합격' : '예비 추합'}) 테스트 메일 받기
+          <input
+            type="email"
+            value={testEmail}
+            disabled={busy || !mailConfigured}
+            onChange={(event) => setTestEmail(event.target.value)}
+            placeholder="본인 이메일 입력 (예: admin@example.com)"
+            required
+          />
+        </label>
+        <button type="submit" className={styles.secondary} disabled={busy || !mailConfigured}>
+          테스트 메일 발송
+        </button>
       </form>
-      <div className={styles.fields} aria-label="메일 미리보기">
-        <h3>실시간 미리보기 ({testTemplateKind === 'INITIAL_PASS' ? '최초 합격 안내' : '예비 추합 안내'})</h3>
-        <p className={styles.muted}>제목: {preview.subject}</p>
-        <iframe
-          title="메일 HTML 미리보기"
-          sandbox="allow-popups"
-          srcDoc={preview.html}
-          style={{
-            width: '100%',
-            minHeight: '360px',
-            border: '1px solid #d1d5db',
-            borderRadius: '8px',
-            background: '#f9fafb',
-          }}
-        />
-      </div>
     </section>
   );
 }
