@@ -132,6 +132,7 @@ function admissionsRoute(tab: string | undefined) {
       return { section: 'weekly-notices', tab: 'recruitment-alerts' } as const;
     case 'results':
     case 'applicants':
+    case 'onboarding':
     case 'organizer-applications':
       return { section: 'admissions', tab } as const;
     default:

@@ -120,8 +120,8 @@ it('직군을 지정해 결과를 반영하면 명단에 없는 지원자를 해
     eventId: 160016,
     position: 'DESIGNER',
     rows: [
-      { name: '기존지원자', email: 'exist@example.test', status: 'PASSED' },
-      { name: '신규지원자', email: 'new@example.test', status: 'WAITLISTED' },
+      { name: '기존지원자', email: 'exist@example.test', status: 'PASSED', waitlistRank: 3 },
+      { name: '신규지원자', email: 'new@example.test', status: 'WAITLISTED', waitlistRank: 1 },
     ],
   });
 
@@ -134,8 +134,18 @@ it('직군을 지정해 결과를 반영하면 명단에 없는 지원자를 해
       emailHmac: blindIndex('email', 'new@example.test'),
     }),
   ]);
-  expect(insertedPayloads[1]).toMatchObject({ eventId: 160016, applicationId: 101, status: 'PASSED' });
-  expect(insertedPayloads[2]).toMatchObject({ eventId: 160016, applicationId: 202, status: 'WAITLISTED' });
+  expect(insertedPayloads[1]).toMatchObject({
+    eventId: 160016,
+    applicationId: 101,
+    status: 'PASSED',
+    waitlistRank: null,
+  });
+  expect(insertedPayloads[2]).toMatchObject({
+    eventId: 160016,
+    applicationId: 202,
+    status: 'WAITLISTED',
+    waitlistRank: 1,
+  });
   expect(recordAudit).toHaveBeenCalledWith(expect.anything(), 'admin-id', 'applicants', '16:1');
 });
 
