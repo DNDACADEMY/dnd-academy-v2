@@ -10,7 +10,10 @@ export const identity = z.object({
     .refine((name) => name.trim().length > 0),
   email: z.email().max(254),
 });
-export const resultRow = identity.extend({ status: z.enum(statuses) });
+export const resultRow = identity.extend({
+  status: z.enum(statuses),
+  waitlistRank: z.number().int().positive().max(1000).nullable().optional(),
+});
 export const applicantRow = identity.extend({ position: z.enum(positions) });
 
 export const admissionsRequest = z.discriminatedUnion('action', [

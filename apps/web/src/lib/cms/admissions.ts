@@ -264,6 +264,7 @@ export async function writeAdmissions(
       name: row.name,
       email: row.email,
       status: row.status,
+      waitlistRank: row.status === 'WAITLISTED' ? (row.waitlistRank ?? null) : null,
       ...hashes(row),
     }));
     if (new Set(rows.map((row) => row.nameHash + row.emailHash)).size !== rows.length) {
@@ -343,11 +344,12 @@ export async function writeAdmissions(
               applicationId: applicantId,
               cohortId: event.cohortId,
               status: item.status,
+              waitlistRank: item.waitlistRank,
             })
             .onConflictDoUpdate({
               target: [applicationResults.eventId, applicationResults.applicationId],
-              set: { status: item.status },
-              setWhere: sql`${applicationResults.status} is distinct from ${item.status}::public.application_status`,
+              set: { status: item.status, waitlistRank: item.waitlistRank },
+              setWhere: sql`${applicationResults.status} is distinct from ${item.status}::public.application_status or ${applicationResults.waitlistRank} is distinct from ${item.waitlistRank}`,
             })
             .returning({ applicationId: applicationResults.applicationId });
           if (upserted.length) {

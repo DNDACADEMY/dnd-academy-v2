@@ -123,7 +123,13 @@ const workspaceMember = z.object({
   is_app_user: z.boolean().optional(),
   is_stranger: z.boolean().optional(),
   is_invited_user: z.boolean().optional(),
-  profile: z.object({ display_name: z.string().optional(), real_name: z.string().optional() }).optional(),
+  profile: z
+    .object({
+      display_name: z.string().optional(),
+      real_name: z.string().optional(),
+      email: z.string().optional(),
+    })
+    .optional(),
 });
 const memberPage = z.object({
   members: z.array(workspaceMember),
@@ -167,6 +173,37 @@ export async function listSlackMeetingMembers(): Promise<SlackMeetingMember[]> {
   } while (cursor);
 
   return [...members.values()].sort((a, b) => a.name.localeCompare(b.name, 'ko') || a.handle.localeCompare(b.handle));
+}
+
+export type SlackWorkspaceUser = {
+  id: string;
+  email: string | null;
+  deleted: boolean;
+};
+
+export async function listSlackWorkspaceUsers(): Promise<SlackWorkspaceUser[]> {
+  const users = new Map<string, SlackWorkspaceUser>();
+  const seenCursors = new Set<string>();
+  let cursor = '';
+  do {
+    const params = new URLSearchParams({ limit: '200' });
+    if (cursor) params.set('cursor', cursor);
+    const page = memberPage.safeParse(await slackRequest('users.list', { params }));
+    if (!page.success) throw new SlackBotError('invalid_member_list');
+    for (const item of page.data.members) {
+      if (item.is_bot || item.is_app_user || item.is_stranger || item.id === 'USLACKBOT') continue;
+      users.set(item.id, {
+        id: item.id,
+        email: item.profile?.email?.trim().toLowerCase() || null,
+        deleted: Boolean(item.deleted),
+      });
+    }
+    cursor = page.data.response_metadata?.next_cursor ?? '';
+    if (cursor && (seenCursors.has(cursor) || seenCursors.size >= 19)) throw new SlackBotError('member_list_limit');
+    seenCursors.add(cursor);
+  } while (cursor);
+
+  return [...users.values()];
 }
 
 export async function readSlackMeetingMember(id: string): Promise<SlackMeetingMember | null> {

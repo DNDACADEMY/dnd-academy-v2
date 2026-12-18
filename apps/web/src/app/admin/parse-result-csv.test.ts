@@ -23,8 +23,14 @@ it('한글 양식 결과 CSV(예비순위 열 포함)도 파싱한다', () => {
     '\uFEFF이름,이메일,결과,예비순위\r\n김합격,pass@example.com,합격,\r\n이예비,wait@example.com,예비합격,1\r\n박불합,fail@example.com,불합격,\r\n',
   );
   expect(rows).toEqual([
-    { name: '김합격', email: 'pass@example.com', status: 'PASSED' },
-    { name: '이예비', email: 'wait@example.com', status: 'WAITLISTED' },
-    { name: '박불합', email: 'fail@example.com', status: 'FAILED' },
+    { name: '김합격', email: 'pass@example.com', status: 'PASSED', waitlistRank: null },
+    { name: '이예비', email: 'wait@example.com', status: 'WAITLISTED', waitlistRank: 1 },
+    { name: '박불합', email: 'fail@example.com', status: 'FAILED', waitlistRank: null },
   ]);
+});
+
+it('예비순위가 양의 정수가 아니면 오류를 던진다', () => {
+  expect(() => parseResultCsv('이름,이메일,결과,예비순위\n이예비,wait@example.com,예비합격,abc\n')).toThrow(
+    '결과 CSV의 예비순위를 확인해 주세요.',
+  );
 });

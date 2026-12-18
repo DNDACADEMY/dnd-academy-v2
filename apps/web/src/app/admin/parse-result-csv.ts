@@ -65,10 +65,21 @@ export function parseResultCsv(text: string) {
   }
   const records = hasHeader ? afterHeader : rows;
   if (!records.length || records.length > 1000) throw new Error('결과 CSV는 1~1,000행까지 입력할 수 있습니다.');
-  return records.map(([name, email, value]) => {
+  const hasRankColumn = header.length === 4;
+  return records.map(([name, email, value, rawRank]) => {
     const status = parseStatus(value);
     if (!status) throw new Error('결과 CSV의 상태를 확인해 주세요.');
-    return { name: name.trim(), email: email.trim(), status };
+    if (!hasRankColumn) return { name: name.trim(), email: email.trim(), status };
+    const trimmedRank = (rawRank ?? '').trim();
+    if (!trimmedRank || status !== 'WAITLISTED') {
+      return { name: name.trim(), email: email.trim(), status, waitlistRank: null };
+    }
+    if (!/^[1-9]\d*$/.test(trimmedRank)) throw new Error('결과 CSV의 예비순위를 확인해 주세요.');
+    const waitlistRank = Number(trimmedRank);
+    if (!Number.isSafeInteger(waitlistRank) || waitlistRank > 1000) {
+      throw new Error('결과 CSV의 예비순위를 확인해 주세요.');
+    }
+    return { name: name.trim(), email: email.trim(), status, waitlistRank };
   });
 }
 
