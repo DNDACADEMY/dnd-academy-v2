@@ -565,6 +565,7 @@ export function AdmissionsOnboarding({
       {showSettings && workspace && (
         <AdmissionsOnboardingSettings
           key={workspace.settings.updatedAt ?? 'default'}
+          cohortOrdinal={cohort.ordinal}
           settings={workspace.settings}
           mailConfigured={workspace.mailConfigured}
           busy={busy}

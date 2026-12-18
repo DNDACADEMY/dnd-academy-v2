@@ -1,16 +1,19 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 
 import type { EmailTemplateKind, OnboardingSettings } from '@/lib/cms/onboarding-contract';
+import { renderOnboardingTemplate } from '@/lib/cms/onboarding-template';
 
 import styles from './styles.module.scss';
 
 export function AdmissionsOnboardingSettings({
+  cohortOrdinal,
   settings,
   mailConfigured,
   busy,
   onSave,
   onTestEmail,
 }: {
+  cohortOrdinal: number;
   settings: OnboardingSettings;
   mailConfigured: boolean;
   busy: boolean;
@@ -25,13 +28,37 @@ export function AdmissionsOnboardingSettings({
   const [testTemplateKind, setTestTemplateKind] = useState<EmailTemplateKind>('INITIAL_PASS');
   const [testEmail, setTestEmail] = useState('');
 
+  const preview = useMemo(() => {
+    const vars = {
+      name: '홍길동',
+      position: '프론트엔드',
+      cohort: `${cohortOrdinal}기`,
+      slackInviteUrl: slackInviteUrl.trim() || 'https://join.slack.com/t/dnd/shared_invite/example',
+    };
+    const rawSubject = testTemplateKind === 'INITIAL_PASS' ? initialPassSubject : waitlistPromotedSubject;
+    const rawBody = testTemplateKind === 'INITIAL_PASS' ? initialPassBody : waitlistPromotedBody;
+    return {
+      subject: renderOnboardingTemplate(rawSubject, vars).text,
+      html: renderOnboardingTemplate(rawBody, vars).html,
+    };
+  }, [
+    cohortOrdinal,
+    slackInviteUrl,
+    testTemplateKind,
+    initialPassSubject,
+    initialPassBody,
+    waitlistPromotedSubject,
+    waitlistPromotedBody,
+  ]);
+
   return (
     <section className={styles.card} aria-label="메일 및 슬랙 초대 설정">
       <div className={styles.cardHeading}>
         <h2>메일 · 슬랙 초대 설정</h2>
         <p>
           발신 계정은 <code>contact.dnd.ac@gmail.com</code>이며, 변수{' '}
-          <code>{'{{이름}} {{직군}} {{기수}} {{슬랙초대링크}}'}</code>를 사용할 수 있습니다.
+          <code>{'{{이름}} {{직군}} {{기수}} {{슬랙초대링크}}'}</code>와 서식(<code>### 소제목</code>,{' '}
+          <code>**강조**</code>, <code>- 목록</code>, <code>[링크명](https://...)</code>)을 지원합니다.
         </p>
       </div>
       {!mailConfigured && (
@@ -141,6 +168,22 @@ export function AdmissionsOnboardingSettings({
           </div>
         </fieldset>
       </form>
+      <div className={styles.fields} aria-label="메일 미리보기">
+        <h3>실시간 미리보기 ({testTemplateKind === 'INITIAL_PASS' ? '최초 합격 안내' : '예비 추합 안내'})</h3>
+        <p className={styles.muted}>제목: {preview.subject}</p>
+        <iframe
+          title="메일 HTML 미리보기"
+          sandbox="allow-popups"
+          srcDoc={preview.html}
+          style={{
+            width: '100%',
+            minHeight: '360px',
+            border: '1px solid #d1d5db',
+            borderRadius: '8px',
+            background: '#f9fafb',
+          }}
+        />
+      </div>
     </section>
   );
 }

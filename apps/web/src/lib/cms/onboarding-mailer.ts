@@ -8,14 +8,17 @@ import type { positions } from './admissions-contract';
 import { cmsDb, DatabaseError, withDbError } from './db';
 import { recordAudit, requireAdmin } from './db-helpers';
 import { decryptIdentity } from './identity';
-import { defaultOnboardingSettings, onboardingMailConfigured } from './onboarding';
+import { onboardingMailConfigured } from './onboarding';
 import { type EmailTemplateKind, OnboardingValidationError } from './onboarding-contract';
+import { defaultOnboardingSettings, renderOnboardingTemplate } from './onboarding-template';
 import {
   admissionOnboardingEmailLogs,
   admissionOnboardingMembers,
   admissionOnboardingSettings,
   cohorts,
 } from './schema';
+
+export { renderOnboardingTemplate };
 
 const positionKoreanLabels: Record<(typeof positions)[number], string> = {
   FRONTEND: '프론트엔드',
@@ -33,43 +36,6 @@ export type OnboardingMailMessage = {
 };
 
 export type OnboardingMailSender = (message: OnboardingMailMessage) => Promise<{ messageId: string }>;
-
-function escapeHtml(value: string) {
-  return value
-    .replaceAll('&', '&amp;')
-    .replaceAll('<', '&lt;')
-    .replaceAll('>', '&gt;')
-    .replaceAll('"', '&quot;')
-    .replaceAll("'", '&#39;');
-}
-
-function replaceVariables(template: string, vars: Record<string, string>) {
-  return template.replace(/\{\{(이름|name|직군|position|기수|cohort|슬랙초대링크|slackInviteUrl)\}\}/g, (_, key) => {
-    return vars[key] ?? '';
-  });
-}
-
-export function renderOnboardingTemplate(
-  template: string,
-  vars: { name: string; position: string; cohort: string; slackInviteUrl: string },
-) {
-  const map: Record<string, string> = {
-    이름: vars.name,
-    name: vars.name,
-    직군: vars.position,
-    position: vars.position,
-    기수: vars.cohort,
-    cohort: vars.cohort,
-    슬랙초대링크: vars.slackInviteUrl,
-    slackInviteUrl: vars.slackInviteUrl,
-  };
-  const text = replaceVariables(template, map);
-  const htmlEscaped = escapeHtml(text).replace(/\r?\n/g, '<br />');
-  return {
-    text,
-    html: `<div style="font-family: -apple-system, BlinkMacSystemFont, 'Apple SD Gothic Neo', sans-serif; line-height: 1.6; color: #111827;">${htmlEscaped}</div>`,
-  };
-}
 
 function encodeMimeWord(value: string) {
   return `=?UTF-8?B?${Buffer.from(value, 'utf8').toString('base64')}?=`;
