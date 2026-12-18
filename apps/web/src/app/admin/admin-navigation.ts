@@ -47,7 +47,9 @@ export function adminNavigation({
               {
                 label: '지원자 & 합격 발표',
                 href: adminHref({ section: 'admissions', tab: 'results', cohortNumber }),
-                current: showAdmissions && (route.tab === 'results' || route.tab === 'applicants'),
+                current:
+                  showAdmissions &&
+                  (route.tab === 'results' || route.tab === 'applicants' || route.tab === 'onboarding'),
               },
             ]
           : []),
@@ -95,7 +97,9 @@ function adminBreadcrumb(route: NavigationContext['route'], kind: ContentKind) {
     case 'overview':
       return '운영 대시보드';
     case 'admissions':
-      return route.tab === 'results' || route.tab === 'applicants' ? '지원자 & 합격 발표' : '모집 현황 & 분석';
+      return route.tab === 'results' || route.tab === 'applicants' || route.tab === 'onboarding'
+        ? '지원자 & 합격 발표'
+        : '모집 현황 & 분석';
     case 'home':
       return '콘텐츠 관리 / 홈';
     case 'submissions':
