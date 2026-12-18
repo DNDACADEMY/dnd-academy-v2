@@ -39,10 +39,29 @@ it('소제목·목록·강조·마크다운 링크·일반 URL을 깔끔한 HTML
   expect(rendered.text).not.toContain('###');
 });
 
-it('기본 템플릿에 DND 합격 메일 구조와 슬랙 초대 링크 변수가 포함된다', () => {
+it('대괄호 마크다운 링크 [[ 라벨 ]](url)을 [ 라벨 ] 클릭 링크로 렌더링한다', () => {
+  const rendered = renderOnboardingTemplate(
+    '1️⃣ **DND 커뮤니티 슬랙 참여:** [[ 슬랙 참여하기 클릭! ]]({{슬랙초대링크}})',
+    {
+      name: '김지원',
+      position: '디자인',
+      cohort: '16기',
+      slackInviteUrl: 'https://join.slack.com/t/dnd/shared_invite/abc',
+    },
+  );
+
+  expect(rendered.html).toContain('href="https://join.slack.com/t/dnd/shared_invite/abc"');
+  expect(rendered.html).toContain('>[ 슬랙 참여하기 클릭! ]</a>');
+  expect(rendered.text).toContain('[ 슬랙 참여하기 클릭! ] (https://join.slack.com/t/dnd/shared_invite/abc)');
+});
+
+it('기본 템플릿에 DND 합격 메일 구조와 이모지·16기 일정·슬랙 초대 링크 변수가 포함된다', () => {
   const defaults = defaultOnboardingSettings(16);
   expect(defaults.initialPassSubject).toContain('{{기수}}');
-  expect(defaults.initialPassBody).toContain('{{슬랙초대링크}}');
+  expect(defaults.initialPassBody).toContain('1️⃣');
+  expect(defaults.initialPassBody).toContain('2️⃣ 🗓️');
+  expect(defaults.initialPassBody).toContain('3️⃣ 🎉');
+  expect(defaults.initialPassBody).toContain('[[ 슬랙 참여하기 클릭! ]]({{슬랙초대링크}})');
   expect(defaults.initialPassBody).toContain('OT 안내');
-  expect(defaults.waitlistPromotedBody).toContain('{{슬랙초대링크}}');
+  expect(defaults.waitlistPromotedBody).toContain('[[ 슬랙 참여하기 클릭! ]]({{슬랙초대링크}})');
 });
