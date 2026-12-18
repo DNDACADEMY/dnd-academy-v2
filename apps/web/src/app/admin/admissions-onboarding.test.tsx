@@ -217,4 +217,32 @@ describe('AdmissionsOnboarding', () => {
     expect((screen.getByLabelText('메일 제목') as HTMLInputElement).value).toBe('[DND {{기수}}] 추가 합격');
     expect((screen.getByLabelText('메일 본문') as HTMLTextAreaElement).value).toContain('추합');
   });
+
+  it('이름·이메일 검색과 예비순위 인라인 수정이 동작한다', async () => {
+    const fetchMock = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(Response.json(workspaceFixture))
+      .mockResolvedValueOnce(Response.json({ outcome: 'saved', id: 3 }))
+      .mockResolvedValueOnce(Response.json(workspaceFixture));
+    vi.stubGlobal('fetch', fetchMock);
+
+    render(<AdmissionsOnboarding cohort={{ id: 16, ordinal: 16 }} events={events} />);
+    expect(await screen.findByText('박예비')).toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText('온보딩 인원 검색'), { target: { value: 'wait@' } });
+    expect(screen.getByText('박예비')).toBeInTheDocument();
+    expect(screen.queryByText('김최초')).toBeNull();
+
+    const rankInput = screen.getByLabelText('박예비 예비순위');
+    fireEvent.change(rankInput, { target: { value: '2' } });
+    fireEvent.blur(rankInput);
+    expect(await screen.findByText('박예비 예비순위를 저장했습니다.')).toBeInTheDocument();
+    expect(
+      fetchMock.mock.calls.some(
+        ([, init]) =>
+          String(init?.body ?? '').includes('"action":"update-member"') &&
+          String(init?.body ?? '').includes('"waitlistRank":2'),
+      ),
+    ).toBe(true);
+  });
 });
