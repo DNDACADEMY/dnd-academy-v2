@@ -10,7 +10,7 @@ import { recordAudit, requireAdmin } from './db-helpers';
 import { decryptIdentity } from './identity';
 import { onboardingMailConfigured } from './onboarding';
 import { type EmailTemplateKind, OnboardingValidationError } from './onboarding-contract';
-import { defaultOnboardingSettings, renderOnboardingTemplate } from './onboarding-template';
+import { renderOnboardingTemplate, resolveOnboardingSettings } from './onboarding-template';
 import {
   admissionOnboardingEmailLogs,
   admissionOnboardingMembers,
@@ -167,7 +167,7 @@ async function sendViaGmailSmtp(message: OnboardingMailMessage): Promise<{ messa
   return { messageId };
 }
 
-function selectTemplate(settings: ReturnType<typeof defaultOnboardingSettings>, templateKind: EmailTemplateKind) {
+function selectTemplate(settings: ReturnType<typeof resolveOnboardingSettings>, templateKind: EmailTemplateKind) {
   const subject =
     templateKind === 'INITIAL_PASS'
       ? settings.initialPassSubject
@@ -202,21 +202,7 @@ async function loadCohortAndSettings(actor: string, cohortId: number) {
     ]);
     const cohort = cohortRows.at(0);
     if (!cohort) throw new DatabaseError('P0002');
-    const stored = settingsRows.at(0);
-    const defaults = defaultOnboardingSettings(cohortId);
-    const settings = stored
-      ? {
-          cohortId,
-          slackInviteUrl: stored.slackInviteUrl,
-          initialPassSubject: stored.initialPassSubject || defaults.initialPassSubject,
-          initialPassBody: stored.initialPassBody || defaults.initialPassBody,
-          waitlistNoticeSubject: stored.waitlistNoticeSubject || defaults.waitlistNoticeSubject,
-          waitlistNoticeBody: stored.waitlistNoticeBody || defaults.waitlistNoticeBody,
-          waitlistPromotedSubject: stored.waitlistPromotedSubject || defaults.waitlistPromotedSubject,
-          waitlistPromotedBody: stored.waitlistPromotedBody || defaults.waitlistPromotedBody,
-          updatedAt: stored.updatedAt,
-        }
-      : defaults;
+    const settings = resolveOnboardingSettings(cohortId, settingsRows.at(0));
     return { cohort, settings };
   });
 }

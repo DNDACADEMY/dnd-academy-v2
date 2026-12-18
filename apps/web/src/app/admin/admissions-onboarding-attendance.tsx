@@ -1,25 +1,21 @@
 import { useMemo, useState } from 'react';
 
-import {
-  type OnboardingAttendanceSession,
-  type OnboardingMemberItem,
-  type OtStatus,
-} from '@/lib/cms/onboarding-contract';
+import type { OnboardingAttendanceSession, OnboardingMemberItem } from '@/lib/cms/onboarding-contract';
 
 import { positionLabels } from './admissions-fields';
+import {
+  attendanceSourceBadge,
+  matchesTrack,
+  otSurveyLabels,
+  otTones,
+  type TrackFilter,
+} from './admissions-onboarding-shared';
 
 import styles from './styles.module.scss';
 
-type TrackFilter = 'ALL' | 'APP' | 'BACKEND' | 'FRONTEND' | 'DESIGNER';
+type AttendanceTrackFilter = Exclude<TrackFilter, 'DEV'>;
 type AttendanceFilter = 'ALL' | 'PRESENT' | 'ABSENT';
 type SheetMode = 'single' | 'matrix';
-
-const otLabels: Record<OtStatus, string> = {
-  PENDING: '미확인',
-  ATTENDING: '참석 예정',
-  LATE: '지각 예정',
-  ABSENT: '불참 예정',
-};
 
 const emptyCheckedIn: Record<number, string> = {};
 
@@ -49,12 +45,6 @@ function todayIsoKst() {
   return new Date().toLocaleDateString('sv-SE', { timeZone: 'Asia/Seoul' });
 }
 
-function matchesTrack(position: OnboardingMemberItem['position'], filter: TrackFilter) {
-  if (filter === 'ALL') return true;
-  if (filter === 'APP') return position === 'ANDROID' || position === 'IOS';
-  return position === filter;
-}
-
 export function AdmissionsOnboardingAttendance({
   cohortOrdinal,
   members,
@@ -74,7 +64,7 @@ export function AdmissionsOnboardingAttendance({
 }) {
   const [selectedSessionId, setSelectedSessionId] = useState<number | null>(null);
   const [sheetMode, setSheetMode] = useState<SheetMode>('single');
-  const [trackFilter, setTrackFilter] = useState<TrackFilter>('ALL');
+  const [trackFilter, setTrackFilter] = useState<AttendanceTrackFilter>('ALL');
   const [attendanceFilter, setAttendanceFilter] = useState<AttendanceFilter>('ALL');
   const [search, setSearch] = useState('');
   const [showAddForm, setShowAddForm] = useState(false);
@@ -106,7 +96,7 @@ export function AdmissionsOnboardingAttendance({
   );
 
   const trackStats = useMemo(() => {
-    const tracks: { key: Exclude<TrackFilter, 'ALL'>; label: string }[] = [
+    const tracks: { key: Exclude<AttendanceTrackFilter, 'ALL'>; label: string }[] = [
       { key: 'APP', label: '앱' },
       { key: 'BACKEND', label: '백엔드' },
       { key: 'FRONTEND', label: '프론트엔드' },
@@ -325,7 +315,7 @@ export function AdmissionsOnboardingAttendance({
               <select
                 aria-label="출석부 직군 필터"
                 value={trackFilter}
-                onChange={(event) => setTrackFilter(event.target.value as TrackFilter)}
+                onChange={(event) => setTrackFilter(event.target.value as AttendanceTrackFilter)}
               >
                 <option value="ALL">전체 직군</option>
                 <option value="APP">앱 (Android · iOS)</option>
@@ -350,39 +340,22 @@ export function AdmissionsOnboardingAttendance({
                 filteredMembers.map((member) => {
                   const checkedAt = activeCheckedIn[member.id];
                   const attended = Boolean(checkedAt);
+                  const source = attendanceSourceBadge(member);
                   return (
                     <div key={member.id} className={styles.attendanceMobileCard}>
                       <div className={styles.attendanceMobileTop}>
                         <div className={styles.onboardingNameCell}>
                           <div className={styles.onboardingNameLine}>
                             <strong>{member.name}</strong>
-                            <span
-                              className={styles.onboardingBadge}
-                              data-tone={member.entrySource === 'INTERNAL' ? 'info' : 'neutral'}
-                            >
-                              {member.entrySource === 'INTERNAL'
-                                ? '내부'
-                                : member.entrySource === 'WAITLIST_PROMOTED'
-                                  ? '추합'
-                                  : '최초 합격'}
+                            <span className={styles.onboardingBadge} data-tone={source.tone}>
+                              {source.label}
                             </span>
                             <span className={styles.onboardingBadge}>{positionLabels[member.position]}</span>
                           </div>
                           <span className={styles.onboardingEmail}>{member.email}</span>
                         </div>
-                        <span
-                          className={styles.onboardingBadge}
-                          data-tone={
-                            member.otStatus === 'ATTENDING'
-                              ? 'success'
-                              : member.otStatus === 'ABSENT'
-                                ? 'danger'
-                                : member.otStatus === 'LATE'
-                                  ? 'warning'
-                                  : 'neutral'
-                          }
-                        >
-                          OT {otLabels[member.otStatus]}
+                        <span className={styles.onboardingBadge} data-tone={otTones[member.otStatus]}>
+                          OT {otSurveyLabels[member.otStatus]}
                         </span>
                       </div>
                       <button
@@ -425,6 +398,7 @@ export function AdmissionsOnboardingAttendance({
                     filteredMembers.map((member) => {
                       const checkedAt = activeCheckedIn[member.id];
                       const attended = Boolean(checkedAt);
+                      const source = attendanceSourceBadge(member);
                       return (
                         <tr key={member.id}>
                           <td>
@@ -434,32 +408,14 @@ export function AdmissionsOnboardingAttendance({
                             </div>
                           </td>
                           <td>
-                            <span
-                              className={styles.onboardingBadge}
-                              data-tone={member.entrySource === 'INTERNAL' ? 'info' : 'neutral'}
-                            >
-                              {member.entrySource === 'INTERNAL'
-                                ? '내부'
-                                : member.entrySource === 'WAITLIST_PROMOTED'
-                                  ? '추합'
-                                  : '최초 합격'}
+                            <span className={styles.onboardingBadge} data-tone={source.tone}>
+                              {source.label}
                             </span>
                           </td>
                           <td>{positionLabels[member.position]}</td>
                           <td>
-                            <span
-                              className={styles.onboardingBadge}
-                              data-tone={
-                                member.otStatus === 'ATTENDING'
-                                  ? 'success'
-                                  : member.otStatus === 'ABSENT'
-                                    ? 'danger'
-                                    : member.otStatus === 'LATE'
-                                      ? 'warning'
-                                      : 'neutral'
-                              }
-                            >
-                              {otLabels[member.otStatus]}
+                            <span className={styles.onboardingBadge} data-tone={otTones[member.otStatus]}>
+                              {otSurveyLabels[member.otStatus]}
                             </span>
                           </td>
                           <td>
@@ -507,62 +463,49 @@ export function AdmissionsOnboardingAttendance({
                 </thead>
                 <tbody>
                   {filteredMembers.length ? (
-                    filteredMembers.map((member) => (
-                      <tr key={member.id}>
-                        <td>
-                          <div className={styles.onboardingNameCell}>
-                            <strong>{member.name}</strong>
-                            <span className={styles.muted}>{member.email}</span>
-                          </div>
-                        </td>
-                        <td>
-                          <span
-                            className={styles.onboardingBadge}
-                            data-tone={member.entrySource === 'INTERNAL' ? 'info' : 'neutral'}
-                          >
-                            {member.entrySource === 'INTERNAL'
-                              ? '내부'
-                              : member.entrySource === 'WAITLIST_PROMOTED'
-                                ? '추합'
-                                : '최초 합격'}
-                          </span>
-                        </td>
-                        <td>{positionLabels[member.position]}</td>
-                        <td>
-                          <span
-                            className={styles.onboardingBadge}
-                            data-tone={
-                              member.otStatus === 'ATTENDING'
-                                ? 'success'
-                                : member.otStatus === 'ABSENT'
-                                  ? 'danger'
-                                  : 'neutral'
-                            }
-                          >
-                            {otLabels[member.otStatus]}
-                          </span>
-                        </td>
-                        {sessions.map((session) => {
-                          const checkedAt = session.checkedIn[member.id];
-                          const attended = Boolean(checkedAt);
-                          return (
-                            <td key={session.id}>
-                              <button
-                                type="button"
-                                aria-label={`${member.name} ${session.sessionDate} ${session.title} 출석`}
-                                aria-pressed={attended}
-                                disabled={busy}
-                                className={styles.attendanceMatrixBtn}
-                                data-attended={attended ? 'true' : 'false'}
-                                onClick={() => void onToggleAttendance(session.id, member.id, member.name, !attended)}
-                              >
-                                {attended ? `O (${formatCheckInTime(checkedAt)})` : '-'}
-                              </button>
-                            </td>
-                          );
-                        })}
-                      </tr>
-                    ))
+                    filteredMembers.map((member) => {
+                      const source = attendanceSourceBadge(member);
+                      return (
+                        <tr key={member.id}>
+                          <td>
+                            <div className={styles.onboardingNameCell}>
+                              <strong>{member.name}</strong>
+                              <span className={styles.onboardingEmail}>{member.email}</span>
+                            </div>
+                          </td>
+                          <td>
+                            <span className={styles.onboardingBadge} data-tone={source.tone}>
+                              {source.label}
+                            </span>
+                          </td>
+                          <td>{positionLabels[member.position]}</td>
+                          <td>
+                            <span className={styles.onboardingBadge} data-tone={otTones[member.otStatus]}>
+                              {otSurveyLabels[member.otStatus]}
+                            </span>
+                          </td>
+                          {sessions.map((session) => {
+                            const checkedAt = session.checkedIn[member.id];
+                            const attended = Boolean(checkedAt);
+                            return (
+                              <td key={session.id}>
+                                <button
+                                  type="button"
+                                  aria-label={`${member.name} ${session.sessionDate} ${session.title} 출석`}
+                                  aria-pressed={attended}
+                                  disabled={busy}
+                                  className={styles.attendanceMatrixBtn}
+                                  data-attended={attended ? 'true' : 'false'}
+                                  onClick={() => void onToggleAttendance(session.id, member.id, member.name, !attended)}
+                                >
+                                  {attended ? `O (${formatCheckInTime(checkedAt)})` : '-'}
+                                </button>
+                              </td>
+                            );
+                          })}
+                        </tr>
+                      );
+                    })
                   ) : (
                     <tr>
                       <td colSpan={4 + sessions.length} className={styles.muted}>
