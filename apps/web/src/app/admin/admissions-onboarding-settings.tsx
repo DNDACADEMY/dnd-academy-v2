@@ -9,6 +9,7 @@ const templateVariables = [
   ['{{이름}}', '이름'],
   ['{{직군}}', '직군'],
   ['{{기수}}', '기수'],
+  ['{{예비순위}}', '예비순위'],
   ['{{슬랙초대링크}}', '슬랙 초대 링크'],
 ] as const;
 
@@ -34,15 +35,37 @@ export function AdmissionsOnboardingSettings({
   const [slackInviteUrl, setSlackInviteUrl] = useState(settings.slackInviteUrl);
   const [initialPassSubject, setInitialPassSubject] = useState(settings.initialPassSubject);
   const [initialPassBody, setInitialPassBody] = useState(settings.initialPassBody);
+  const [waitlistNoticeSubject, setWaitlistNoticeSubject] = useState(settings.waitlistNoticeSubject);
+  const [waitlistNoticeBody, setWaitlistNoticeBody] = useState(settings.waitlistNoticeBody);
   const [waitlistPromotedSubject, setWaitlistPromotedSubject] = useState(settings.waitlistPromotedSubject);
   const [waitlistPromotedBody, setWaitlistPromotedBody] = useState(settings.waitlistPromotedBody);
   const [testEmail, setTestEmail] = useState('');
   const textareaRef = useRef<HTMLTextAreaElement>(null);
 
-  const activeSubject = activeTab === 'INITIAL_PASS' ? initialPassSubject : waitlistPromotedSubject;
-  const activeBody = activeTab === 'INITIAL_PASS' ? initialPassBody : waitlistPromotedBody;
-  const setActiveSubject = activeTab === 'INITIAL_PASS' ? setInitialPassSubject : setWaitlistPromotedSubject;
-  const setActiveBody = activeTab === 'INITIAL_PASS' ? setInitialPassBody : setWaitlistPromotedBody;
+  const activeSubject =
+    activeTab === 'INITIAL_PASS'
+      ? initialPassSubject
+      : activeTab === 'WAITLIST_NOTICE'
+        ? waitlistNoticeSubject
+        : waitlistPromotedSubject;
+  const activeBody =
+    activeTab === 'INITIAL_PASS'
+      ? initialPassBody
+      : activeTab === 'WAITLIST_NOTICE'
+        ? waitlistNoticeBody
+        : waitlistPromotedBody;
+  const setActiveSubject =
+    activeTab === 'INITIAL_PASS'
+      ? setInitialPassSubject
+      : activeTab === 'WAITLIST_NOTICE'
+        ? setWaitlistNoticeSubject
+        : setWaitlistPromotedSubject;
+  const setActiveBody =
+    activeTab === 'INITIAL_PASS'
+      ? setInitialPassBody
+      : activeTab === 'WAITLIST_NOTICE'
+        ? setWaitlistNoticeBody
+        : setWaitlistPromotedBody;
 
   const preview = useMemo(() => {
     const vars = {
@@ -50,6 +73,7 @@ export function AdmissionsOnboardingSettings({
       position: '프론트엔드',
       cohort: `${cohortOrdinal}기`,
       slackInviteUrl: slackInviteUrl.trim() || 'https://join.slack.com/t/dnd/shared_invite/example',
+      waitlistRank: 1,
     };
     const htmlBody = renderOnboardingTemplate(activeBody, vars).html;
     const srcDoc = [
@@ -92,12 +116,20 @@ export function AdmissionsOnboardingSettings({
   }
 
   function restoreDefaultTemplate() {
-    const label = activeTab === 'INITIAL_PASS' ? '최초 합격 안내' : '예비 추합 안내';
+    const label =
+      activeTab === 'INITIAL_PASS'
+        ? '최초 합격 안내'
+        : activeTab === 'WAITLIST_NOTICE'
+          ? '예비 합격 안내'
+          : '예비 추합 안내';
     if (!window.confirm(`${label} 본문을 DND 기본 양식으로 되돌릴까요?`)) return;
     const defaults = defaultOnboardingSettings(settings.cohortId);
     if (activeTab === 'INITIAL_PASS') {
       setInitialPassSubject(defaults.initialPassSubject);
       setInitialPassBody(defaults.initialPassBody);
+    } else if (activeTab === 'WAITLIST_NOTICE') {
+      setWaitlistNoticeSubject(defaults.waitlistNoticeSubject);
+      setWaitlistNoticeBody(defaults.waitlistNoticeBody);
     } else {
       setWaitlistPromotedSubject(defaults.waitlistPromotedSubject);
       setWaitlistPromotedBody(defaults.waitlistPromotedBody);
@@ -124,6 +156,8 @@ export function AdmissionsOnboardingSettings({
             slackInviteUrl,
             initialPassSubject,
             initialPassBody,
+            waitlistNoticeSubject,
+            waitlistNoticeBody,
             waitlistPromotedSubject,
             waitlistPromotedBody,
           });
@@ -132,7 +166,9 @@ export function AdmissionsOnboardingSettings({
         <fieldset disabled={busy} className={styles.fields}>
           <div className={styles.mailEditorTop}>
             <label className={styles.mailEditorInvite}>
-              슬랙 초대 링크 (<code>{'{{슬랙초대링크}}'}</code>에 자동 삽입)
+              <span>
+                슬랙 초대 링크 (<code>{'{{슬랙초대링크}}'}</code>에 자동 삽입)
+              </span>
               <input
                 type="url"
                 value={slackInviteUrl}
@@ -155,6 +191,7 @@ export function AdmissionsOnboardingSettings({
               {(
                 [
                   ['INITIAL_PASS', '최초 합격 안내'],
+                  ['WAITLIST_NOTICE', '예비 합격 안내'],
                   ['WAITLIST_PROMOTED', '예비 추합 안내'],
                 ] as const
               ).map(([kind, label]) => (
@@ -302,7 +339,9 @@ export function AdmissionsOnboardingSettings({
         }}
       >
         <label className={styles.mailTestInput}>
-          현재 탭({activeTab === 'INITIAL_PASS' ? '최초 합격' : '예비 추합'}) 테스트 메일 받기
+          현재 탭(
+          {activeTab === 'INITIAL_PASS' ? '최초 합격' : activeTab === 'WAITLIST_NOTICE' ? '예비 합격' : '예비 추합'})
+          테스트 메일 받기
           <input
             type="email"
             value={testEmail}
