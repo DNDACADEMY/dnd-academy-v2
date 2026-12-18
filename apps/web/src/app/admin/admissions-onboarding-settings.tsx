@@ -12,6 +12,8 @@ const templateVariables = [
   ['{{슬랙초대링크}}', '슬랙 초대 링크'],
 ] as const;
 
+type EditorViewMode = 'split' | 'edit' | 'preview';
+
 export function AdmissionsOnboardingSettings({
   cohortOrdinal,
   settings,
@@ -28,6 +30,7 @@ export function AdmissionsOnboardingSettings({
   onTestEmail: (templateKind: EmailTemplateKind, toEmail: string) => Promise<void>;
 }) {
   const [activeTab, setActiveTab] = useState<EmailTemplateKind>('INITIAL_PASS');
+  const [viewMode, setViewMode] = useState<EditorViewMode>('split');
   const [slackInviteUrl, setSlackInviteUrl] = useState(settings.slackInviteUrl);
   const [initialPassSubject, setInitialPassSubject] = useState(settings.initialPassSubject);
   const [initialPassBody, setInitialPassBody] = useState(settings.initialPassBody);
@@ -48,9 +51,25 @@ export function AdmissionsOnboardingSettings({
       cohort: `${cohortOrdinal}기`,
       slackInviteUrl: slackInviteUrl.trim() || 'https://join.slack.com/t/dnd/shared_invite/example',
     };
+    const htmlBody = renderOnboardingTemplate(activeBody, vars).html;
+    const srcDoc = [
+      '<!doctype html>',
+      '<html lang="ko">',
+      '<head>',
+      '<meta charset="utf-8" />',
+      '<meta name="color-scheme" content="light" />',
+      '<style>',
+      'html, body { margin: 0; padding: 0; background: #f8fafc; color: #1f2937; color-scheme: light; }',
+      'body { padding: 18px 16px 24px; word-break: keep-all; overflow-wrap: break-word; }',
+      'a { color: #1d4ed8; }',
+      '</style>',
+      '</head>',
+      `<body>${htmlBody}</body>`,
+      '</html>',
+    ].join('');
     return {
       subject: renderOnboardingTemplate(activeSubject, vars).text,
-      html: renderOnboardingTemplate(activeBody, vars).html,
+      srcDoc,
     };
   }, [cohortOrdinal, slackInviteUrl, activeSubject, activeBody]);
 
@@ -131,119 +150,145 @@ export function AdmissionsOnboardingSettings({
             </div>
           </div>
 
-          <div className={styles.mailEditorTabs} role="tablist" aria-label="메일 템플릿 선택">
-            {(
-              [
-                ['INITIAL_PASS', '최초 합격 안내'],
-                ['WAITLIST_PROMOTED', '예비 추합 안내'],
-              ] as const
-            ).map(([kind, label]) => (
-              <button
-                key={kind}
-                type="button"
-                role="tab"
-                aria-selected={activeTab === kind}
-                className={`${styles.mailEditorTab} ${activeTab === kind ? styles.mailEditorTabActive : ''}`}
-                onClick={() => setActiveTab(kind)}
-              >
-                {label}
-              </button>
-            ))}
+          <div className={styles.mailEditorBar}>
+            <div className={styles.mailEditorTabs} role="tablist" aria-label="메일 템플릿 선택">
+              {(
+                [
+                  ['INITIAL_PASS', '최초 합격 안내'],
+                  ['WAITLIST_PROMOTED', '예비 추합 안내'],
+                ] as const
+              ).map(([kind, label]) => (
+                <button
+                  key={kind}
+                  type="button"
+                  role="tab"
+                  aria-selected={activeTab === kind}
+                  className={`${styles.mailEditorTab} ${activeTab === kind ? styles.mailEditorTabActive : ''}`}
+                  onClick={() => setActiveTab(kind)}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+
+            <div className={styles.mailEditorTabs} role="group" aria-label="화면 보기 전환">
+              {(
+                [
+                  ['split', '나란히 보기'],
+                  ['edit', '편집만 크게'],
+                  ['preview', '미리보기 크게'],
+                ] as const
+              ).map(([mode, label]) => (
+                <button
+                  key={mode}
+                  type="button"
+                  aria-pressed={viewMode === mode}
+                  className={`${styles.mailEditorTab} ${viewMode === mode ? styles.mailEditorTabActive : ''}`}
+                  onClick={() => setViewMode(mode)}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
           </div>
 
-          <div className={styles.mailEditorSplit}>
-            <div className={styles.mailEditorPane}>
-              <label>
-                메일 제목
-                <input
-                  aria-label="메일 제목"
-                  value={activeSubject}
-                  onChange={(event) => setActiveSubject(event.target.value)}
-                  maxLength={200}
-                />
-              </label>
+          <div className={`${styles.mailEditorSplit} ${viewMode !== 'split' ? styles.mailEditorSingle : ''}`}>
+            {viewMode !== 'preview' && (
+              <div className={styles.mailEditorPane}>
+                <label>
+                  메일 제목
+                  <input
+                    aria-label="메일 제목"
+                    value={activeSubject}
+                    onChange={(event) => setActiveSubject(event.target.value)}
+                    maxLength={200}
+                  />
+                </label>
 
-              <div>
-                <div className={styles.mailToolbar} role="toolbar" aria-label="메일 서식 도구">
-                  <div className={styles.mailToolbarGroup}>
-                    <button
-                      type="button"
-                      className={styles.mailToolBtn}
-                      onClick={() => insertAtCursor('\n### ', '\n', '소제목')}
-                    >
-                      소제목
-                    </button>
-                    <button
-                      type="button"
-                      className={styles.mailToolBtn}
-                      onClick={() => insertAtCursor('**', '**', '강조 내용')}
-                    >
-                      굵게
-                    </button>
-                    <button
-                      type="button"
-                      className={styles.mailToolBtn}
-                      onClick={() => insertAtCursor('\n- ', '', '항목')}
-                    >
-                      목록
-                    </button>
-                    <button
-                      type="button"
-                      className={styles.mailToolBtn}
-                      onClick={() => insertAtCursor('[', '](https://)', '링크 텍스트')}
-                    >
-                      링크
-                    </button>
-                  </div>
-                  <div className={styles.mailToolbarGroup}>
-                    {templateVariables.map(([token, label]) => (
+                <div className={styles.mailBodyBox}>
+                  <div className={styles.mailToolbar} role="toolbar" aria-label="메일 서식 도구">
+                    <div className={styles.mailToolbarGroup}>
                       <button
-                        key={token}
                         type="button"
-                        className={styles.mailVarBtn}
-                        title={`${label} 변수 삽입`}
-                        onClick={() => insertAtCursor(token)}
+                        className={styles.mailToolBtn}
+                        onClick={() => insertAtCursor('\n### ', '\n', '소제목')}
                       >
-                        + {label}
+                        소제목
                       </button>
-                    ))}
+                      <button
+                        type="button"
+                        className={styles.mailToolBtn}
+                        onClick={() => insertAtCursor('**', '**', '강조 내용')}
+                      >
+                        굵게
+                      </button>
+                      <button
+                        type="button"
+                        className={styles.mailToolBtn}
+                        onClick={() => insertAtCursor('\n- ', '', '항목')}
+                      >
+                        목록
+                      </button>
+                      <button
+                        type="button"
+                        className={styles.mailToolBtn}
+                        onClick={() => insertAtCursor('[', '](https://)', '링크 텍스트')}
+                      >
+                        링크
+                      </button>
+                    </div>
+                    <div className={styles.mailToolbarGroup}>
+                      {templateVariables.map(([token, label]) => (
+                        <button
+                          key={token}
+                          type="button"
+                          className={styles.mailVarBtn}
+                          title={`${label} 변수 삽입`}
+                          onClick={() => insertAtCursor(token)}
+                        >
+                          + {label}
+                        </button>
+                      ))}
+                    </div>
                   </div>
+                  <textarea
+                    ref={textareaRef}
+                    aria-label="메일 본문"
+                    className={styles.mailTextarea}
+                    value={activeBody}
+                    onChange={(event) => setActiveBody(event.target.value)}
+                    maxLength={10000}
+                  />
                 </div>
-                <textarea
-                  ref={textareaRef}
-                  aria-label="메일 본문"
-                  className={styles.mailTextarea}
-                  value={activeBody}
-                  onChange={(event) => setActiveBody(event.target.value)}
-                  maxLength={10000}
-                />
               </div>
-            </div>
+            )}
 
-            <div className={styles.mailEditorPane} aria-label="메일 미리보기">
-              <div className={styles.mailPreviewCard}>
-                <div className={styles.mailPreviewHeader}>
-                  <div className={styles.mailPreviewRow}>
-                    <span>보낸사람</span>
-                    <strong>DND &lt;contact.dnd.ac@gmail.com&gt;</strong>
+            {viewMode !== 'edit' && (
+              <div className={styles.mailEditorPane} aria-label="메일 미리보기">
+                <div className={styles.mailPreviewCard}>
+                  <div className={styles.mailPreviewHeader}>
+                    <div className={styles.mailPreviewRow}>
+                      <span className={styles.mailPreviewLabel}>보낸사람</span>
+                      <strong>DND &lt;contact.dnd.ac@gmail.com&gt;</strong>
+                    </div>
+                    <div className={styles.mailPreviewRow}>
+                      <span className={styles.mailPreviewLabel}>받는사람</span>
+                      <span>홍길동 (프론트엔드 · {cohortOrdinal}기 예시)</span>
+                    </div>
+                    <div className={styles.mailPreviewRow}>
+                      <span className={styles.mailPreviewLabel}>제목</span>
+                      <strong>{preview.subject || '(제목 없음)'}</strong>
+                    </div>
                   </div>
-                  <div className={styles.mailPreviewRow}>
-                    <span>받는사람</span>
-                    <span>홍길동 (프론트엔드 · {cohortOrdinal}기 예시)</span>
-                  </div>
-                  <div className={styles.mailPreviewRow}>
-                    <span>제목</span>
-                    <strong>{preview.subject || '(제목 없음)'}</strong>
-                  </div>
+                  <iframe
+                    title="메일 HTML 미리보기"
+                    sandbox="allow-popups"
+                    srcDoc={preview.srcDoc}
+                    className={styles.mailPreviewFrame}
+                  />
                 </div>
-                <iframe
-                  title="메일 HTML 미리보기"
-                  sandbox="allow-popups"
-                  srcDoc={preview.html}
-                  className={styles.mailPreviewFrame}
-                />
               </div>
-            </div>
+            )}
           </div>
         </fieldset>
       </form>
