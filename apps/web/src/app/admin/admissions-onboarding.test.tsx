@@ -103,6 +103,15 @@ const workspaceFixture: OnboardingWorkspace = {
       waitlistPromotedEmail: null,
     },
   ],
+  attendanceSessions: [
+    {
+      id: 10,
+      cohortId: 16,
+      sessionDate: '2026-12-26',
+      title: '16기 OT',
+      checkedIn: { 1: '2026-12-26T04:05:00.000Z' },
+    },
+  ],
   summary: {
     confirmed: 2,
     waitlist: 1,
@@ -242,6 +251,50 @@ describe('AdmissionsOnboarding', () => {
         ([, init]) =>
           String(init?.body ?? '').includes('"action":"update-member"') &&
           String(init?.body ?? '').includes('"waitlistRank":2'),
+      ),
+    ).toBe(true);
+  });
+
+  it('출석부 탭에서 날짜별 출석 토글과 새 날짜 회차 추가가 동작한다', async () => {
+    const fetchMock = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(Response.json(workspaceFixture))
+      .mockResolvedValueOnce(
+        Response.json({ outcome: 'saved', attended: true, checkedInAt: '2026-12-26T04:10:00.000Z' }),
+      )
+      .mockResolvedValueOnce(Response.json(workspaceFixture))
+      .mockResolvedValueOnce(Response.json({ outcome: 'saved', id: 11 }))
+      .mockResolvedValueOnce(Response.json(workspaceFixture));
+    vi.stubGlobal('fetch', fetchMock);
+
+    render(<AdmissionsOnboarding cohort={{ id: 16, ordinal: 16 }} events={events} />);
+    expect(await screen.findByText('김최초')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('tab', { name: /출석부/ }));
+    expect(screen.getByRole('button', { name: /12\/26\(토\) 16기 OT/ })).toBeInTheDocument();
+
+    const absentButtons = screen.getAllByRole('button', { name: '미출석 (클릭해 출석)' });
+    fireEvent.click(absentButtons[0]);
+    expect(await screen.findByText(/출석 처리했습니다/)).toBeInTheDocument();
+    expect(
+      fetchMock.mock.calls.some(
+        ([, init]) =>
+          String(init?.body ?? '').includes('"action":"toggle-attendance"') &&
+          String(init?.body ?? '').includes('"sessionId":10') &&
+          String(init?.body ?? '').includes('"attended":true'),
+      ),
+    ).toBe(true);
+
+    fireEvent.click(screen.getByRole('button', { name: '+ 날짜 추가' }));
+    fireEvent.change(screen.getByLabelText('출석부 날짜'), { target: { value: '2027-01-10' } });
+    fireEvent.change(screen.getByLabelText('출석부 일정 이름'), { target: { value: '1차 정기모임' } });
+    fireEvent.click(screen.getByRole('button', { name: '회차 추가' }));
+    expect(await screen.findByText('2027-01-10 1차 정기모임 출석부 회차를 추가했습니다.')).toBeInTheDocument();
+    expect(
+      fetchMock.mock.calls.some(
+        ([, init]) =>
+          String(init?.body ?? '').includes('"action":"create-attendance-session"') &&
+          String(init?.body ?? '').includes('"sessionDate":"2027-01-10"'),
       ),
     ).toBe(true);
   });

@@ -1,4 +1,4 @@
-import { bigint, boolean, integer, pgEnum, pgTable, primaryKey, text, timestamp } from 'drizzle-orm/pg-core';
+import { bigint, boolean, date, integer, pgEnum, pgTable, primaryKey, text, timestamp } from 'drizzle-orm/pg-core';
 
 import { admissionEvents, cohorts } from './admin';
 
@@ -93,6 +93,31 @@ export const admissionOnboardingEmailLogs = pgTable('admission_onboarding_email_
   sentBy: text('sent_by').notNull(),
   sentAt: timestamp('sent_at', { withTimezone: true, mode: 'string' }).notNull().defaultNow(),
 });
+
+export const admissionOnboardingAttendanceSessions = pgTable('admission_onboarding_attendance_sessions', {
+  id: bigint('id', { mode: 'number' }).primaryKey().generatedAlwaysAsIdentity(),
+  cohortId: bigint('cohort_id', { mode: 'number' })
+    .notNull()
+    .references(() => cohorts.id),
+  sessionDate: date('session_date', { mode: 'string' }).notNull(),
+  title: text('title').notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true, mode: 'string' }).notNull().defaultNow(),
+});
+
+export const admissionOnboardingAttendanceRecords = pgTable(
+  'admission_onboarding_attendance_records',
+  {
+    sessionId: bigint('session_id', { mode: 'number' })
+      .notNull()
+      .references(() => admissionOnboardingAttendanceSessions.id, { onDelete: 'cascade' }),
+    memberId: bigint('member_id', { mode: 'number' })
+      .notNull()
+      .references(() => admissionOnboardingMembers.id, { onDelete: 'cascade' }),
+    checkedInAt: timestamp('checked_in_at', { withTimezone: true, mode: 'string' }).notNull().defaultNow(),
+    checkedBy: text('checked_by').notNull(),
+  },
+  (table) => [primaryKey({ columns: [table.sessionId, table.memberId] })],
+);
 
 export const admissionRateLimits = pgTable(
   'admission_rate_limits',
