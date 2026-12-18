@@ -6,6 +6,7 @@ import { recordAudit, requireAdmin } from './db-helpers';
 import { blindIndex, decryptIdentity, encryptIdentity } from './identity';
 import {
   type EmailTemplateKind,
+  type OnboardingAttendanceSession,
   type OnboardingEmailLogSummary,
   type OnboardingMemberItem,
   type OnboardingSettings,
@@ -21,6 +22,8 @@ import {
 import { defaultOnboardingSettings } from './onboarding-template';
 import {
   admissionEvents,
+  admissionOnboardingAttendanceRecords,
+  admissionOnboardingAttendanceSessions,
   admissionOnboardingEmailLogs,
   admissionOnboardingMembers,
   admissionOnboardingSettings,
@@ -99,7 +102,7 @@ export async function readOnboardingWorkspace(actor: string, cohortId: number): 
     const cohort = cohortRows.at(0);
     if (!cohort) throw new DatabaseError('P0002');
 
-    const [settingsRows, memberRows, logRows] = await Promise.all([
+    const [settingsRows, memberRows, logRows, sessionRows] = await Promise.all([
       db.select().from(admissionOnboardingSettings).where(eq(admissionOnboardingSettings.cohortId, cohortId)).limit(1),
       db
         .select()
@@ -111,7 +114,35 @@ export async function readOnboardingWorkspace(actor: string, cohortId: number): 
         .from(admissionOnboardingEmailLogs)
         .where(eq(admissionOnboardingEmailLogs.cohortId, cohortId))
         .orderBy(desc(admissionOnboardingEmailLogs.sentAt), desc(admissionOnboardingEmailLogs.id)),
+      db
+        .select()
+        .from(admissionOnboardingAttendanceSessions)
+        .where(eq(admissionOnboardingAttendanceSessions.cohortId, cohortId))
+        .orderBy(asc(admissionOnboardingAttendanceSessions.sessionDate), asc(admissionOnboardingAttendanceSessions.id)),
     ]);
+
+    const sessionIds = sessionRows.map((row) => row.id);
+    const attendanceRows = sessionIds.length
+      ? await db
+          .select()
+          .from(admissionOnboardingAttendanceRecords)
+          .where(inArray(admissionOnboardingAttendanceRecords.sessionId, sessionIds))
+      : [];
+
+    const checkedInBySession = new Map<number, Record<number, string>>();
+    for (const record of attendanceRows) {
+      const bucket = checkedInBySession.get(record.sessionId) ?? {};
+      bucket[record.memberId] = record.checkedInAt;
+      checkedInBySession.set(record.sessionId, bucket);
+    }
+
+    const attendanceSessions: OnboardingAttendanceSession[] = sessionRows.map((row) => ({
+      id: row.id,
+      cohortId: row.cohortId,
+      sessionDate: row.sessionDate,
+      title: row.title,
+      checkedIn: checkedInBySession.get(row.id) ?? {},
+    }));
 
     const latestLogs = new Map<string, OnboardingEmailLogSummary>();
     for (const log of logRows) {
@@ -164,6 +195,7 @@ export async function readOnboardingWorkspace(actor: string, cohortId: number): 
       cohort,
       settings,
       members,
+      attendanceSessions,
       summary: summarizeOnboarding(members),
       mailConfigured: onboardingMailConfigured(),
       slackConfigured: slackBotConfigured(),
@@ -662,6 +694,119 @@ export async function restoreOnboardingMember(actor: string, cohortId: number, m
         .returning({ id: admissionOnboardingMembers.id });
       await recordAudit(tx, actor, 'onboarding.restore', `${cohortId}/${member.id}`);
       return { outcome: 'saved' as const, id: member.id };
+    }),
+  );
+}
+
+export async function createOnboardingAttendanceSession(
+  actor: string,
+  input: { cohortId: number; sessionDate: string; title: string },
+) {
+  return withDbError(() =>
+    cmsDb().transaction(async (tx) => {
+      await requireAdmin(tx, actor, 'admissions');
+      const cohortRows = await tx
+        .select({ id: cohorts.id })
+        .from(cohorts)
+        .where(eq(cohorts.id, input.cohortId))
+        .limit(1);
+      if (!cohortRows.length) throw new DatabaseError('P0002');
+
+      const inserted = await tx
+        .insert(admissionOnboardingAttendanceSessions)
+        .values({
+          cohortId: input.cohortId,
+          sessionDate: input.sessionDate,
+          title: input.title.trim(),
+        })
+        .returning({ id: admissionOnboardingAttendanceSessions.id });
+      const id = inserted.at(0)?.id;
+      if (id === undefined) throw new DatabaseError('P0002');
+      await recordAudit(tx, actor, 'onboarding.attendance.session.create', `${input.cohortId}/${id}`);
+      return { outcome: 'saved' as const, id };
+    }),
+  );
+}
+
+export async function deleteOnboardingAttendanceSession(actor: string, cohortId: number, sessionId: number) {
+  return withDbError(() =>
+    cmsDb().transaction(async (tx) => {
+      await requireAdmin(tx, actor, 'admissions');
+      const deleted = await tx
+        .delete(admissionOnboardingAttendanceSessions)
+        .where(
+          and(
+            eq(admissionOnboardingAttendanceSessions.id, sessionId),
+            eq(admissionOnboardingAttendanceSessions.cohortId, cohortId),
+          ),
+        )
+        .returning({ id: admissionOnboardingAttendanceSessions.id });
+      if (!deleted.length) throw new DatabaseError('P0002');
+      await recordAudit(tx, actor, 'onboarding.attendance.session.delete', `${cohortId}/${sessionId}`);
+      return { outcome: 'saved' as const, id: sessionId };
+    }),
+  );
+}
+
+export async function toggleOnboardingAttendance(
+  actor: string,
+  input: { cohortId: number; sessionId: number; memberId: number; attended: boolean },
+) {
+  return withDbError(() =>
+    cmsDb().transaction(async (tx) => {
+      await requireAdmin(tx, actor, 'admissions');
+      const [sessionRows, memberRows] = await Promise.all([
+        tx
+          .select({ id: admissionOnboardingAttendanceSessions.id })
+          .from(admissionOnboardingAttendanceSessions)
+          .where(
+            and(
+              eq(admissionOnboardingAttendanceSessions.id, input.sessionId),
+              eq(admissionOnboardingAttendanceSessions.cohortId, input.cohortId),
+            ),
+          )
+          .limit(1),
+        tx
+          .select({ id: admissionOnboardingMembers.id })
+          .from(admissionOnboardingMembers)
+          .where(
+            and(
+              eq(admissionOnboardingMembers.id, input.memberId),
+              eq(admissionOnboardingMembers.cohortId, input.cohortId),
+            ),
+          )
+          .limit(1),
+      ]);
+      if (!sessionRows.length || !memberRows.length) throw new DatabaseError('P0002');
+
+      const now = new Date().toISOString();
+      if (input.attended) {
+        await tx
+          .insert(admissionOnboardingAttendanceRecords)
+          .values({
+            sessionId: input.sessionId,
+            memberId: input.memberId,
+            checkedInAt: now,
+            checkedBy: actor,
+          })
+          .onConflictDoNothing();
+      } else {
+        await tx
+          .delete(admissionOnboardingAttendanceRecords)
+          .where(
+            and(
+              eq(admissionOnboardingAttendanceRecords.sessionId, input.sessionId),
+              eq(admissionOnboardingAttendanceRecords.memberId, input.memberId),
+            ),
+          );
+      }
+      await recordAudit(
+        tx,
+        actor,
+        'onboarding.attendance.toggle',
+        `${input.cohortId}/${input.sessionId}/${input.memberId}:${input.attended ? 'in' : 'out'}`,
+      );
+      return { outcome: 'saved' as const, attended: input.attended, checkedInAt: input.attended ? now : null };
     }),
   );
 }

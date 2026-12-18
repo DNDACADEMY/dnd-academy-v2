@@ -95,6 +95,24 @@ export const onboardingRequest = z.discriminatedUnion('action', [
     memberIds: z.array(key).min(1).max(100),
     resend: z.boolean().optional(),
   }),
+  z.object({
+    action: z.literal('create-attendance-session'),
+    cohortId: key,
+    sessionDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, '날짜는 YYYY-MM-DD 형식이어야 합니다.'),
+    title: z.string().trim().min(1, '출석부 이름을 입력해 주세요.').max(80),
+  }),
+  z.object({
+    action: z.literal('delete-attendance-session'),
+    cohortId: key,
+    sessionId: key,
+  }),
+  z.object({
+    action: z.literal('toggle-attendance'),
+    cohortId: key,
+    sessionId: key,
+    memberId: key,
+    attended: z.boolean(),
+  }),
 ]);
 
 export type OnboardingRequest = z.infer<typeof onboardingRequest>;
@@ -155,10 +173,19 @@ export type OnboardingSummary = {
   };
 };
 
+export type OnboardingAttendanceSession = {
+  id: number;
+  cohortId: number;
+  sessionDate: string;
+  title: string;
+  checkedIn: Record<number, string>;
+};
+
 export type OnboardingWorkspace = {
   cohort: { id: number; ordinal: number };
   settings: OnboardingSettings;
   members: OnboardingMemberItem[];
+  attendanceSessions: OnboardingAttendanceSession[];
   summary: OnboardingSummary;
   mailConfigured: boolean;
   slackConfigured: boolean;

@@ -3,6 +3,8 @@ import { key } from '@/lib/cms/admissions-contract';
 import { DatabaseError } from '@/lib/cms/db';
 import {
   addInternalOnboardingMember,
+  createOnboardingAttendanceSession,
+  deleteOnboardingAttendanceSession,
   deleteOnboardingMember,
   demoteOnboardingMember,
   importInternalOnboardingMembers,
@@ -11,6 +13,7 @@ import {
   restoreOnboardingMember,
   saveOnboardingSettings,
   syncOnboardingFromEvent,
+  toggleOnboardingAttendance,
   updateInternalOnboardingMember,
   updateOnboardingMember,
   withdrawOnboardingMember,
@@ -79,6 +82,14 @@ export async function POST(request: Request) {
         return Response.json(await sendOnboardingTestEmail(actor, data), { headers });
       case 'send-emails':
         return Response.json(await sendOnboardingEmails(actor, data), { headers });
+      case 'create-attendance-session':
+        return Response.json(await createOnboardingAttendanceSession(actor, data), { headers });
+      case 'delete-attendance-session':
+        return Response.json(await deleteOnboardingAttendanceSession(actor, data.cohortId, data.sessionId), {
+          headers,
+        });
+      case 'toggle-attendance':
+        return Response.json(await toggleOnboardingAttendance(actor, data), { headers });
     }
   } catch (error) {
     return failure(error);
@@ -98,7 +109,7 @@ function failure(error: unknown) {
   const code = error instanceof DatabaseError ? error.code : '';
   if (code === '42501') return Response.json({ message: '모집 담당 권한이 필요합니다.' }, { status: 403, headers });
   if (code === '23505') {
-    return Response.json({ message: '이미 온보딩 명단에 등록된 인원입니다.' }, { status: 409, headers });
+    return Response.json({ message: '이미 등록된 인원 또는 출석부 회차입니다.' }, { status: 409, headers });
   }
   if (['P0002', '23503', '23514'].includes(code)) {
     return Response.json({ message: '대상 기수·이벤트·인원을 확인해 주세요.' }, { status: 422, headers });
