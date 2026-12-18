@@ -25,6 +25,8 @@ const workspaceFixture: OnboardingWorkspace = {
     slackInviteUrl: 'https://join.slack.com/t/dnd/shared_invite/test',
     initialPassSubject: '[DND {{기수}}] 최종 합격',
     initialPassBody: '{{이름}}님 {{슬랙초대링크}}',
+    waitlistNoticeSubject: '[DND {{기수}}] 예비 합격 안내',
+    waitlistNoticeBody: '{{이름}}님 {{예비순위}} 안내',
     waitlistPromotedSubject: '[DND {{기수}}] 추가 합격',
     waitlistPromotedBody: '{{이름}}님 추합 {{슬랙초대링크}}',
     updatedAt: null,
@@ -46,6 +48,7 @@ const workspaceFixture: OnboardingWorkspace = {
       otStatus: 'PENDING',
       memo: '',
       initialPassEmail: null,
+      waitlistNoticeEmail: null,
       waitlistPromotedEmail: null,
     },
     {
@@ -64,6 +67,7 @@ const workspaceFixture: OnboardingWorkspace = {
       otStatus: 'ATTENDING',
       memo: '내부 지원',
       initialPassEmail: null,
+      waitlistNoticeEmail: null,
       waitlistPromotedEmail: null,
     },
     {
@@ -82,6 +86,7 @@ const workspaceFixture: OnboardingWorkspace = {
       otStatus: 'PENDING',
       memo: '',
       initialPassEmail: null,
+      waitlistNoticeEmail: null,
       waitlistPromotedEmail: null,
     },
     {
@@ -100,6 +105,7 @@ const workspaceFixture: OnboardingWorkspace = {
       otStatus: 'ABSENT',
       memo: '슬랙 비활성화 필요',
       initialPassEmail: { status: 'SENT', sentAt: '2026-12-18T00:00:00Z', errorMessage: null },
+      waitlistNoticeEmail: null,
       waitlistPromotedEmail: null,
     },
   ],
@@ -220,6 +226,10 @@ describe('AdmissionsOnboarding', () => {
 
     fireEvent.click(screen.getByRole('button', { name: '+ 직군' }));
     expect(bodyInput.value).toContain('{{직군}}');
+
+    fireEvent.click(screen.getByRole('tab', { name: '예비 합격 안내' }));
+    expect((screen.getByLabelText('메일 제목') as HTMLInputElement).value).toBe('[DND {{기수}}] 예비 합격 안내');
+    expect((screen.getByLabelText('메일 본문') as HTMLTextAreaElement).value).toContain('{{예비순위}}');
 
     fireEvent.click(screen.getByRole('tab', { name: '예비 추합 안내' }));
     expect((screen.getByLabelText('메일 제목') as HTMLInputElement).value).toBe('[DND {{기수}}] 추가 합격');

@@ -6,7 +6,7 @@ export const onboardingStages = ['CONFIRMED', 'WAITLIST', 'WITHDRAWN'] as const;
 export const onboardingSources = ['INITIAL_PASS', 'WAITLIST', 'WAITLIST_PROMOTED', 'INTERNAL'] as const;
 export const slackStatuses = ['PENDING', 'JOINED', 'DEACTIVATE_NEEDED', 'DEACTIVATED'] as const;
 export const otStatuses = ['PENDING', 'ATTENDING', 'LATE', 'ABSENT'] as const;
-export const emailTemplateKinds = ['INITIAL_PASS', 'WAITLIST_PROMOTED'] as const;
+export const emailTemplateKinds = ['INITIAL_PASS', 'WAITLIST_NOTICE', 'WAITLIST_PROMOTED'] as const;
 
 export type OnboardingStage = (typeof onboardingStages)[number];
 export type OnboardingSource = (typeof onboardingSources)[number];
@@ -37,6 +37,8 @@ export const onboardingRequest = z.discriminatedUnion('action', [
     slackInviteUrl: optionalUrl,
     initialPassSubject: z.string().max(200),
     initialPassBody: z.string().max(10000),
+    waitlistNoticeSubject: z.string().max(200),
+    waitlistNoticeBody: z.string().max(10000),
     waitlistPromotedSubject: z.string().max(200),
     waitlistPromotedBody: z.string().max(10000),
   }),
@@ -122,6 +124,8 @@ export type OnboardingSettings = {
   slackInviteUrl: string;
   initialPassSubject: string;
   initialPassBody: string;
+  waitlistNoticeSubject: string;
+  waitlistNoticeBody: string;
   waitlistPromotedSubject: string;
   waitlistPromotedBody: string;
   updatedAt: string | null;
@@ -149,6 +153,7 @@ export type OnboardingMemberItem = {
   otStatus: OtStatus;
   memo: string;
   initialPassEmail: OnboardingEmailLogSummary | null;
+  waitlistNoticeEmail: OnboardingEmailLogSummary | null;
   waitlistPromotedEmail: OnboardingEmailLogSummary | null;
 };
 
