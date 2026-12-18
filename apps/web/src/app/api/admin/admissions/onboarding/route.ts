@@ -3,8 +3,6 @@ import { key } from '@/lib/cms/admissions-contract';
 import { DatabaseError } from '@/lib/cms/db';
 import {
   addInternalOnboardingMember,
-  createOnboardingAttendanceSession,
-  deleteOnboardingAttendanceSession,
   deleteOnboardingMember,
   demoteOnboardingMember,
   importInternalOnboardingMembers,
@@ -13,11 +11,15 @@ import {
   restoreOnboardingMember,
   saveOnboardingSettings,
   syncOnboardingFromEvent,
-  toggleOnboardingAttendance,
   updateInternalOnboardingMember,
   updateOnboardingMember,
   withdrawOnboardingMember,
 } from '@/lib/cms/onboarding';
+import {
+  createOnboardingAttendanceSession,
+  deleteOnboardingAttendanceSession,
+  toggleOnboardingAttendance,
+} from '@/lib/cms/onboarding-attendance';
 import { onboardingRequest, OnboardingValidationError } from '@/lib/cms/onboarding-contract';
 import { sendOnboardingEmails, sendOnboardingTestEmail } from '@/lib/cms/onboarding-mailer';
 import { syncOnboardingSlack } from '@/lib/cms/onboarding-slack';
