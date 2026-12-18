@@ -220,7 +220,7 @@ function toHtmlBody(substituted: string) {
   flushList();
 
   return [
-    "<div style=\"max-width:600px;margin:0 auto;padding:28px 24px;background:#ffffff;border:1px solid #e5e7eb;border-radius:12px;font-family:-apple-system,BlinkMacSystemFont,'Apple SD Gothic Neo','Malgun Gothic',sans-serif;\">",
+    "<div style=\"max-width:640px;margin:0 auto;padding:28px 28px;background:#ffffff;border:1px solid #e5e7eb;border-radius:12px;color:#1f2937;word-break:keep-all;overflow-wrap:break-word;font-family:-apple-system,BlinkMacSystemFont,'Apple SD Gothic Neo','Malgun Gothic',sans-serif;\">",
     blocks.join(''),
     '</div>',
   ].join('');
