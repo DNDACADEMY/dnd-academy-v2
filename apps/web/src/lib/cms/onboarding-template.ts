@@ -1,0 +1,218 @@
+import type { OnboardingSettings } from './onboarding-contract';
+
+const defaultInitialPassSubject = '[DND {{기수}}] 최종 합격을 축하합니다!';
+const defaultInitialPassBody = [
+  '안녕하세요. IT 연합 동아리 DND입니다.',
+  '**DND {{기수}} ({{직군}})**에 합격하신 걸 진심으로 축하드립니다!',
+  '',
+  '{{기수}} 참여와 관련하여 중요한 내용을 공유해드리오니 아래 내용을 반드시 확인해주세요!',
+  '',
+  'DND 커뮤니티 슬랙 참여: [슬랙 참여하기 클릭!]({{슬랙초대링크}})',
+  '저희는 대부분의 의사소통을 슬랙을 통해 진행하고 있습니다. 꼭! 가입해주세요.',
+  '*(반드시 지원서에 작성한 이메일로 가입해 주세요. 접속이 되지 않는 경우 본 메일로 회신 주시면 감사하겠습니다.)*',
+  '위 슬랙에 먼저 가입하여 공지사항 확인 부탁드리겠습니다!',
+  '',
+  '### DND {{기수}} 일정 안내',
+  '- OT (오프라인): (일시를 입력해 주세요)',
+  '- 활동 시작: (일자를 입력해 주세요)',
+  '- 최종 발표: (일자를 입력해 주세요)',
+  '',
+  '### OT 안내 — 여러분을 초대합니다!',
+  '드디어 DND {{기수}} 활동의 첫 시작을 함께할 오프라인 오리엔테이션이 다가왔습니다!',
+  '이번 OT는 여러분이 앞으로 함께할 팀, 그리고 동료 참여자분들을 처음으로 직접 만나는 자리입니다. 화면 너머가 아닌 같은 공간에서 인사를 나누는 첫 순간인 만큼, 꼭 참여하셔서 자리를 빛내주시면 감사하겠습니다.',
+  '',
+  '### OT 일시 및 장소',
+  '- 일시: (예: 1월 3일(토) 오후 1시)',
+  '- 장소: (장소를 입력해 주세요)',
+  '- 위치: (지도 링크를 입력해 주세요)',
+  '',
+  '운영진이 직접 들려드리는 생생한 이야기부터, 궁금했던 점을 바로 풀 수 있는 질의응답, 그리고 앞으로 두 달을 함께할 팀원들과 자연스럽게 친해질 수 있는 네트워킹까지 알차게 준비했습니다. 처음이라 낯설고 떨릴 수 있지만, 그 설렘을 함께 나눌 수 있는 자리이니 편한 마음으로 오셔서 즐겨주세요!',
+  '',
+  '### DND {{기수}} 합류가 어렵다면?',
+  '{{기수}} 참여가 어려우신 경우 본 메일로 회신 부탁드립니다.',
+  '(마감 일시)까지 슬랙에 참여하지 않을 경우, 불참으로 간주하여 합격이 취소되는 점 참고 부탁드립니다.',
+  '',
+  '### 기타 가이드',
+  '- [DND 온보딩 가이드](https://dnd.ac)',
+  '- [DND 활동 정책](https://dnd.ac)',
+  '- [DND 합격자가 자주 묻는 질문](https://dnd.ac)',
+  '',
+  '다시 한번 축하드린다는 말씀드리며, 슬랙과 OT에서 직접 뵙겠습니다!',
+  '감사합니다.',
+].join('\n');
+
+const defaultWaitlistPromotedSubject = '[DND {{기수}}] 추가 합격을 축하합니다!';
+const defaultWaitlistPromotedBody = [
+  '안녕하세요, {{이름}}님! IT 연합 동아리 DND입니다.',
+  '**DND {{기수}} ({{직군}})** 추가 합격을 진심으로 축하드립니다!',
+  '',
+  'DND 커뮤니티 슬랙 참여: [슬랙 참여하기 클릭!]({{슬랙초대링크}})',
+  '반드시 지원서에 작성한 이메일로 슬랙에 가입하신 뒤 공지사항을 확인해 주세요.',
+  '',
+  '### DND {{기수}} 합류가 어렵다면?',
+  '참여가 어려우신 경우 본 메일로 회신 부탁드립니다.',
+  '(마감 일시)까지 슬랙에 참여하지 않을 경우, 불참으로 간주하여 합격이 취소되는 점 참고 부탁드립니다.',
+  '',
+  '다시 한번 축하드린다는 말씀드리며, 슬랙과 OT에서 뵙겠습니다!',
+  '감사합니다.',
+].join('\n');
+
+export function defaultOnboardingSettings(cohortId: number): OnboardingSettings {
+  return {
+    cohortId,
+    slackInviteUrl: '',
+    initialPassSubject: defaultInitialPassSubject,
+    initialPassBody: defaultInitialPassBody,
+    waitlistPromotedSubject: defaultWaitlistPromotedSubject,
+    waitlistPromotedBody: defaultWaitlistPromotedBody,
+    updatedAt: null,
+  };
+}
+
+export type OnboardingTemplateVars = {
+  name: string;
+  position: string;
+  cohort: string;
+  slackInviteUrl: string;
+};
+
+function escapeHtml(value: string) {
+  return value
+    .replaceAll('&', '&amp;')
+    .replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;')
+    .replaceAll('"', '&quot;')
+    .replaceAll("'", '&#39;');
+}
+
+function replaceVariables(template: string, vars: OnboardingTemplateVars) {
+  const map: Record<string, string> = {
+    이름: vars.name,
+    name: vars.name,
+    직군: vars.position,
+    position: vars.position,
+    기수: vars.cohort,
+    cohort: vars.cohort,
+    슬랙초대링크: vars.slackInviteUrl,
+    slackInviteUrl: vars.slackInviteUrl,
+  };
+  return template.replace(/\{\{(이름|name|직군|position|기수|cohort|슬랙초대링크|slackInviteUrl)\}\}/g, (_, key) => {
+    return map[key] ?? '';
+  });
+}
+
+function isSafeHttpUrl(url: string) {
+  return /^https?:\/\/[^\s<>"')]+$/i.test(url);
+}
+
+function formatInlineHtml(rawLine: string) {
+  const tokens: string[] = [];
+  const stash = (html: string) => {
+    const id = `__DND_TOKEN_${tokens.length}__`;
+    tokens.push(html);
+    return id;
+  };
+
+  let escaped = escapeHtml(rawLine);
+
+  // Markdown links: [label](url)
+  escaped = escaped.replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, (_, label: string, url: string) => {
+    if (!isSafeHttpUrl(url)) return label;
+    return stash(
+      `<a href="${url}" target="_blank" rel="noopener noreferrer" style="color:#2563eb;font-weight:600;text-decoration:underline;">${label}</a>`,
+    );
+  });
+
+  // Bare http(s) URLs not already stashed
+  escaped = escaped.replace(/(https?:\/\/[^\s<>"')]+)/g, (url) => {
+    if (!isSafeHttpUrl(url)) return url;
+    return stash(
+      `<a href="${url}" target="_blank" rel="noopener noreferrer" style="color:#2563eb;text-decoration:underline;">${url}</a>`,
+    );
+  });
+
+  // Bold **text** and italic *text*
+  escaped = escaped.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
+  escaped = escaped.replace(/(^|[^*])\*([^*]+)\*/g, '$1<em>$2</em>');
+
+  return escaped.replace(/__DND_TOKEN_(\d+)__/g, (_, index) => tokens[Number(index)] ?? '');
+}
+
+function toPlainText(substituted: string) {
+  return substituted
+    .replace(/^#{1,3}\s+/gm, '')
+    .replace(/\[([^\]]+)\]\(([^)\s]+)\)/g, (_, label: string, url: string) =>
+      isSafeHttpUrl(url) ? `${label} (${url})` : label,
+    )
+    .replace(/\*\*([^*]+)\*\*/g, '$1')
+    .replace(/(^|[^*])\*([^*]+)\*/g, '$1$2');
+}
+
+function toHtmlBody(substituted: string) {
+  const lines = substituted.replace(/\r\n/g, '\n').split('\n');
+  const blocks: string[] = [];
+  let paragraph: string[] = [];
+  let listItems: string[] = [];
+
+  const flushParagraph = () => {
+    if (!paragraph.length) return;
+    blocks.push(
+      `<p style="margin:0 0 14px;color:#1f2937;font-size:15px;line-height:1.7;">${paragraph.join('<br />')}</p>`,
+    );
+    paragraph = [];
+  };
+
+  const flushList = () => {
+    if (!listItems.length) return;
+    blocks.push(
+      `<ul style="margin:0 0 16px;padding-left:20px;color:#1f2937;font-size:15px;line-height:1.7;">${listItems.join('')}</ul>`,
+    );
+    listItems = [];
+  };
+
+  for (const rawLine of lines) {
+    const trimmed = rawLine.trim();
+    if (!trimmed) {
+      flushParagraph();
+      flushList();
+      continue;
+    }
+
+    const headingMatch = /^#{1,3}\s+(.+)$/.exec(trimmed);
+    if (headingMatch) {
+      flushParagraph();
+      flushList();
+      blocks.push(
+        `<h3 style="margin:22px 0 8px;color:#111827;font-size:17px;font-weight:700;line-height:1.4;">${formatInlineHtml(headingMatch[1])}</h3>`,
+      );
+      continue;
+    }
+
+    const listMatch = /^[-*]\s+(.+)$/.exec(trimmed);
+    if (listMatch) {
+      flushParagraph();
+      listItems.push(`<li>${formatInlineHtml(listMatch[1])}</li>`);
+      continue;
+    }
+
+    flushList();
+    paragraph.push(formatInlineHtml(rawLine));
+  }
+
+  flushParagraph();
+  flushList();
+
+  return [
+    "<div style=\"max-width:600px;margin:0 auto;padding:28px 24px;background:#ffffff;border:1px solid #e5e7eb;border-radius:12px;font-family:-apple-system,BlinkMacSystemFont,'Apple SD Gothic Neo','Malgun Gothic',sans-serif;\">",
+    blocks.join(''),
+    '</div>',
+  ].join('');
+}
+
+export function renderOnboardingTemplate(template: string, vars: OnboardingTemplateVars) {
+  const substituted = replaceVariables(template, vars);
+  return {
+    text: toPlainText(substituted),
+    html: toHtmlBody(substituted),
+  };
+}

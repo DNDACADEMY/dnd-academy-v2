@@ -18,6 +18,7 @@ import {
   type OtStatus,
   type SlackStatus,
 } from './onboarding-contract';
+import { defaultOnboardingSettings } from './onboarding-template';
 import {
   admissionEvents,
   admissionOnboardingEmailLogs,
@@ -28,42 +29,6 @@ import {
   cohorts,
 } from './schema';
 import { slackBotConfigured } from './slack-bot';
-
-const defaultInitialPassSubject = '[DND {{기수}}] 최종 합격을 축하합니다!';
-const defaultInitialPassBody = [
-  '안녕하세요, {{이름}}님!',
-  'DND {{기수}} {{직군}} 최종 합격을 진심으로 축하드립니다.',
-  '',
-  '아래 슬랙 초대 링크로 합류해 주세요. (반드시 지원서에 작성한 이메일로 가입해 주세요.)',
-  '{{슬랙초대링크}}',
-  '',
-  '감사합니다.',
-  'DND 운영진 드림',
-].join('\n');
-
-const defaultWaitlistPromotedSubject = '[DND {{기수}}] 추가 합격을 축하합니다!';
-const defaultWaitlistPromotedBody = [
-  '안녕하세요, {{이름}}님!',
-  'DND {{기수}} {{직군}} 추가 합격을 축하드립니다.',
-  '',
-  '아래 슬랙 초대 링크로 합류해 주세요. (반드시 지원서에 작성한 이메일로 가입해 주세요.)',
-  '{{슬랙초대링크}}',
-  '',
-  '감사합니다.',
-  'DND 운영진 드림',
-].join('\n');
-
-export function defaultOnboardingSettings(cohortId: number): OnboardingSettings {
-  return {
-    cohortId,
-    slackInviteUrl: '',
-    initialPassSubject: defaultInitialPassSubject,
-    initialPassBody: defaultInitialPassBody,
-    waitlistPromotedSubject: defaultWaitlistPromotedSubject,
-    waitlistPromotedBody: defaultWaitlistPromotedBody,
-    updatedAt: null,
-  };
-}
 
 function emptyTrackSummary(): OnboardingTrackSummary {
   return { confirmed: 0, waitlist: 0, withdrawn: 0 };
