@@ -149,6 +149,8 @@
     font-weight: 450;
   }
   select {
+    -webkit-appearance: none;
+    -moz-appearance: none;
     appearance: none;
     padding-inline-end: 2rem;
     background: var(--paper)
@@ -1712,6 +1714,11 @@
   color-scheme: light;
 }
 
+.mailEditorSingle .mailPreviewFrame {
+  min-height: 620px;
+  height: 620px;
+}
+
 .mailTestBar {
   display: flex;
   flex-wrap: wrap;
@@ -1814,25 +1821,54 @@
   color: var(--blue) !important;
 }
 
+.onboardingOtSelect {
+  white-space: nowrap;
+  min-width: 112px;
+}
+
 .onboardingOtSelect[data-ot='ATTENDING'] {
-  background: #f0fdf4 !important;
+  background-color: #f0fdf4 !important;
   border-color: #bbf7d0 !important;
   color: #166534 !important;
   font-weight: 600;
 }
 
 .onboardingOtSelect[data-ot='ABSENT'] {
-  background: #fef2f2 !important;
+  background-color: #fef2f2 !important;
   border-color: #fecaca !important;
   color: #991b1b !important;
   font-weight: 600;
 }
 
 .onboardingOtSelect[data-ot='LATE'] {
-  background: #fffbeb !important;
+  background-color: #fffbeb !important;
   border-color: #fde68a !important;
   color: #92400e !important;
   font-weight: 600;
+}
+
+.onboardingSlackSelect {
+  white-space: nowrap;
+  min-width: 118px;
+  font-weight: 600;
+}
+
+.onboardingSlackSelect[data-slack='JOINED'] {
+  background-color: #f0fdf4 !important;
+  border-color: #bbf7d0 !important;
+  color: #166534 !important;
+}
+
+.onboardingSlackSelect[data-slack='DEACTIVATE_NEEDED'] {
+  background-color: #fef2f2 !important;
+  border-color: #fecaca !important;
+  color: #991b1b !important;
+}
+
+.onboardingSlackSelect[data-slack='PENDING'] {
+  background-color: #fffbeb !important;
+  border-color: #fde68a !important;
+  color: #92400e !important;
 }
 
 .attendanceCreateForm {
@@ -1949,9 +1985,53 @@
   color: #166534 !important;
 }
 
+.attendanceMobileList {
+  display: none;
+}
+
+.attendanceMobileCard {
+  display: grid;
+  gap: 0.65rem;
+  padding: 0.85rem;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--paper);
+}
+
+.attendanceMobileTop {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.attendanceMobileBtn {
+  width: 100%;
+  min-height: 44px !important;
+  font-size: 0.9rem !important;
+}
+
 @media (max-width: 768px) {
   .attendanceCreateForm {
     grid-template-columns: 1fr;
+  }
+
+  .attendanceDesktopTable {
+    display: none;
+  }
+
+  .attendanceMobileList {
+    display: grid;
+    gap: 0.65rem;
+  }
+
+  .onboardingChip {
+    min-height: 38px !important;
+  }
+
+  .onboardingSearch {
+    width: 100% !important;
+    max-width: none !important;
   }
 }
 
@@ -2052,12 +2132,21 @@
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 0.45rem;
+  gap: 0.5rem;
+
+  select {
+    width: auto !important;
+    min-height: 36px !important;
+    padding-block: 0.3rem !important;
+  }
 }
 
 .onboardingSearch {
-  min-width: 210px;
+  width: 220px !important;
+  min-width: 180px;
   max-width: 260px;
+  min-height: 36px !important;
+  padding-block: 0.3rem !important;
 }
 
 .onboardingBulkBar {
@@ -2073,8 +2162,7 @@
 }
 
 .onboardingTableWrap {
-  overflow: auto;
-  max-height: 68vh;
+  overflow-x: auto;
   border: 1px solid var(--line);
   border-radius: 12px;
   background: var(--paper);

@@ -30,13 +30,6 @@ const slackLabels: Record<SlackStatus, string> = {
   DEACTIVATED: '비활성화 완료',
 };
 
-const slackTones: Record<SlackStatus, 'neutral' | 'success' | 'danger' | 'warning'> = {
-  PENDING: 'warning',
-  JOINED: 'success',
-  DEACTIVATE_NEEDED: 'danger',
-  DEACTIVATED: 'neutral',
-};
-
 const otLabels: Record<OtStatus, string> = {
   PENDING: '미확인',
   ATTENDING: '참석 (O)',
@@ -66,6 +59,7 @@ function sourceBadge(member: OnboardingMemberItem): {
 }
 
 function memberEmailLog(member: OnboardingMemberItem) {
+  if (member.stage === 'WAITLIST') return { kind: 'WAITLIST_NOTICE' as const, log: member.waitlistNoticeEmail };
   if (member.entrySource === 'INITIAL_PASS') return { kind: 'INITIAL_PASS' as const, log: member.initialPassEmail };
   if (member.entrySource === 'WAITLIST_PROMOTED') {
     return { kind: 'WAITLIST_PROMOTED' as const, log: member.waitlistPromotedEmail };
@@ -224,6 +218,9 @@ export function AdmissionsOnboarding({
     if (!workspace) return [];
     return workspace.members
       .filter((member) => {
+        if (bulkTemplateKind === 'WAITLIST_NOTICE') {
+          return member.stage === 'WAITLIST' && member.waitlistNoticeEmail?.status !== 'SENT';
+        }
         if (member.stage !== 'CONFIRMED') return false;
         if (member.entrySource !== bulkTemplateKind) return false;
         const log = bulkTemplateKind === 'INITIAL_PASS' ? member.initialPassEmail : member.waitlistPromotedEmail;
@@ -236,10 +233,11 @@ export function AdmissionsOnboarding({
     if (!workspace || !selectedIds.length) return [];
     const selectedSet = new Set(selectedIds);
     return workspace.members
-      .filter(
-        (member) =>
-          selectedSet.has(member.id) && member.stage === 'CONFIRMED' && member.entrySource === bulkTemplateKind,
-      )
+      .filter((member) => {
+        if (!selectedSet.has(member.id)) return false;
+        if (bulkTemplateKind === 'WAITLIST_NOTICE') return member.stage === 'WAITLIST';
+        return member.stage === 'CONFIRMED' && member.entrySource === bulkTemplateKind;
+      })
       .map((member) => member.id);
   }, [workspace, selectedIds, bulkTemplateKind]);
 
@@ -307,7 +305,12 @@ export function AdmissionsOnboarding({
     const badge = sourceBadge(member);
     const memoValue = memoDrafts[member.id] ?? member.memo;
     const rankValue = rankDrafts[member.id] ?? (member.waitlistRank ? String(member.waitlistRank) : '');
-    const canCheck = member.stage === 'CONFIRMED' && member.entrySource === bulkTemplateKind;
+    const canCheck =
+      bulkTemplateKind === 'WAITLIST_NOTICE'
+        ? member.stage === 'WAITLIST'
+        : member.stage === 'CONFIRMED' && member.entrySource === bulkTemplateKind;
+    const showCheckboxCol =
+      sectionStage === 'CONFIRMED' || (sectionStage === 'WAITLIST' && bulkTemplateKind === 'WAITLIST_NOTICE');
     const canDemote =
       member.stage === 'CONFIRMED' &&
       member.entrySource === 'WAITLIST_PROMOTED' &&
@@ -319,7 +322,7 @@ export function AdmissionsOnboarding({
 
     return (
       <tr key={member.id}>
-        {sectionStage === 'CONFIRMED' && (
+        {showCheckboxCol && (
           <td>
             <input
               type="checkbox"
@@ -366,11 +369,10 @@ export function AdmissionsOnboarding({
         )}
         <td>
           <div className={styles.onboardingCellStack}>
-            <span className={styles.onboardingBadge} data-tone={slackTones[member.slackStatus]}>
-              {slackLabels[member.slackStatus]}
-            </span>
             <select
               aria-label={`${member.name} 슬랙 상태`}
+              className={styles.onboardingSlackSelect}
+              data-slack={member.slackStatus}
               value={member.slackStatus}
               disabled={busy}
               onChange={(event) => {
@@ -472,16 +474,22 @@ export function AdmissionsOnboarding({
                     ? '발송 실패'
                     : '미발송'}
               </span>
-              {member.stage === 'CONFIRMED' && (
+              {(member.stage === 'CONFIRMED' || member.stage === 'WAITLIST') && (
                 <button
                   type="button"
                   className={`${styles.secondary} ${styles.onboardingCompactBtn}`}
                   disabled={busy || !workspace?.mailConfigured}
                   onClick={() => {
                     const resend = emailInfo.log?.status === 'SENT';
+                    const mailTypeLabel =
+                      emailInfo.kind === 'WAITLIST_NOTICE'
+                        ? '예비 합격 안내 메일'
+                        : emailInfo.kind === 'WAITLIST_PROMOTED'
+                          ? '예비 추합 안내 메일'
+                          : '최초 합격 안내 메일';
                     if (
                       !window.confirm(
-                        `${member.name}(${member.email})님께 ${resend ? '재발송' : '안내 메일 발송'}할까요?`,
+                        `${member.name}(${member.email})님께 ${mailTypeLabel}을 ${resend ? '재발송' : '발송'}할까요?`,
                       )
                     ) {
                       return;
@@ -738,13 +746,6 @@ export function AdmissionsOnboarding({
                 }),
               );
             }}
-            onUpdateOtStatus={async (memberId, memberName, otStatus) =>
-              runOptimisticAction(
-                (prev) => patchMemberInWorkspace(prev, memberId, { otStatus }),
-                () => mutateOnboarding({ action: 'update-member', cohortId: cohort.id, memberId, otStatus }),
-                () => `${memberName} 지원서 OT 응답을 저장했습니다.`,
-              )
-            }
           />
         ) : !feedback ? (
           <p className={styles.empty}>출석부를 불러오는 중입니다...</p>
@@ -912,12 +913,15 @@ export function AdmissionsOnboarding({
                   }}
                 >
                   <option value="INITIAL_PASS">최초 합격 안내 메일</option>
+                  <option value="WAITLIST_NOTICE">예비 합격 안내 메일</option>
                   <option value="WAITLIST_PROMOTED">예비 추합 안내 메일</option>
                 </select>
                 <span className={styles.muted}>
                   {checkedEligibleIds.length
                     ? `선택한 ${checkedEligibleIds.length}명 대상`
-                    : `미발송 대상자 ${unsentIdsForBulk.length}명 (내부 지원자 자동 제외)`}
+                    : bulkTemplateKind === 'WAITLIST_NOTICE'
+                      ? `예비 미발송 대상자 ${unsentIdsForBulk.length}명`
+                      : `미발송 대상자 ${unsentIdsForBulk.length}명 (내부 지원자 자동 제외)`}
                 </span>
               </div>
               <button
@@ -925,7 +929,12 @@ export function AdmissionsOnboarding({
                 className={styles.primary}
                 disabled={busy || !workspace?.mailConfigured || !bulkTargetIds.length}
                 onClick={() => {
-                  const kindLabel = bulkTemplateKind === 'INITIAL_PASS' ? '최초 합격' : '예비 추합';
+                  const kindLabel =
+                    bulkTemplateKind === 'INITIAL_PASS'
+                      ? '최초 합격'
+                      : bulkTemplateKind === 'WAITLIST_NOTICE'
+                        ? '예비 합격'
+                        : '예비 추합';
                   const scopeLabel = checkedEligibleIds.length ? '선택한' : '미발송';
                   if (
                     !window.confirm(
@@ -1204,7 +1213,10 @@ export function AdmissionsOnboarding({
                     <table className={styles.onboardingTable}>
                       <thead>
                         <tr>
-                          {stage === 'CONFIRMED' && <th aria-label="선택">선택</th>}
+                          {(stage === 'CONFIRMED' ||
+                            (stage === 'WAITLIST' && bulkTemplateKind === 'WAITLIST_NOTICE')) && (
+                            <th aria-label="선택">선택</th>
+                          )}
                           <th>지원자</th>
                           <th>직군</th>
                           {stage === 'WAITLIST' && <th>예비순위</th>}

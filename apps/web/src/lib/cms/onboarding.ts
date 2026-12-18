@@ -177,6 +177,7 @@ export async function readOnboardingWorkspace(actor: string, cohortId: number): 
       otStatus: row.otStatus as OtStatus,
       memo: row.memo,
       initialPassEmail: latestLogs.get(`${row.id}:INITIAL_PASS`) ?? null,
+      waitlistNoticeEmail: latestLogs.get(`${row.id}:WAITLIST_NOTICE`) ?? null,
       waitlistPromotedEmail: latestLogs.get(`${row.id}:WAITLIST_PROMOTED`) ?? null,
     }));
 
@@ -188,6 +189,8 @@ export async function readOnboardingWorkspace(actor: string, cohortId: number): 
           slackInviteUrl: stored.slackInviteUrl,
           initialPassSubject: stored.initialPassSubject || defaults.initialPassSubject,
           initialPassBody: stored.initialPassBody || defaults.initialPassBody,
+          waitlistNoticeSubject: stored.waitlistNoticeSubject || defaults.waitlistNoticeSubject,
+          waitlistNoticeBody: stored.waitlistNoticeBody || defaults.waitlistNoticeBody,
           waitlistPromotedSubject: stored.waitlistPromotedSubject || defaults.waitlistPromotedSubject,
           waitlistPromotedBody: stored.waitlistPromotedBody || defaults.waitlistPromotedBody,
           updatedAt: stored.updatedAt,
@@ -296,6 +299,8 @@ export async function saveOnboardingSettings(
     slackInviteUrl: string;
     initialPassSubject: string;
     initialPassBody: string;
+    waitlistNoticeSubject: string;
+    waitlistNoticeBody: string;
     waitlistPromotedSubject: string;
     waitlistPromotedBody: string;
   },
@@ -313,6 +318,8 @@ export async function saveOnboardingSettings(
             slackInviteUrl: input.slackInviteUrl,
             initialPassSubject: input.initialPassSubject,
             initialPassBody: input.initialPassBody,
+            waitlistNoticeSubject: input.waitlistNoticeSubject,
+            waitlistNoticeBody: input.waitlistNoticeBody,
             waitlistPromotedSubject: input.waitlistPromotedSubject,
             waitlistPromotedBody: input.waitlistPromotedBody,
             updatedAt: now,

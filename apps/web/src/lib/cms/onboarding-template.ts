@@ -41,6 +41,29 @@ const defaultInitialPassBody = [
   '감사합니다.',
 ].join('\n');
 
+const defaultWaitlistNoticeSubject = '[DND {{기수}}] 예비 합격 안내드립니다.';
+const defaultWaitlistNoticeBody = [
+  '안녕하세요, {{이름}}님. IT 연합 동아리 DND입니다.',
+  '먼저 DND {{기수}} 모집에 관심 갖고 정성껏 지원해주셔서 진심으로 감사드립니다.',
+  '',
+  '{{이름}}님은 **DND {{기수}} {{직군}} 예비 합격자({{예비순위}})**로 선발되셨습니다.',
+  '',
+  '1️⃣ 🗓️ **추가 합격 안내 기간**',
+  '- **12월 20일(일) ~ 12월 25일(금)**',
+  '- 최종 합격자 중 결원이 발생할 경우, 예비 순위에 따라 개별적으로 추가 합격 안내 메일을 발송드릴 예정입니다.',
+  '',
+  '2️⃣ 📅 **DND {{기수}} 주요 일정 참고**',
+  '- 12/26(토) 오후 1시: {{기수}} OT (오프라인 · 마루180 이벤트홀)',
+  '- 1/4(월): 활동 시작',
+  '- 3/6(토): 최종 발표',
+  '',
+  '⚠️ **추후 추가 합격 시 참여가 어렵다면?**',
+  '일정 등의 사유로 추가 합격 시에도 참여가 어려우신 경우, 본 메일로 회신 부탁드립니다.',
+  '',
+  '기다려 주시는 동안 감사드리며, 좋은 소식으로 다시 연락드릴 수 있기를 바랍니다.',
+  '감사합니다.',
+].join('\n');
+
 const defaultWaitlistPromotedSubject = '[DND {{기수}}] 추가 합격을 축하합니다!';
 const defaultWaitlistPromotedBody = [
   '안녕하세요, {{이름}}님! IT 연합 동아리 DND입니다.',
@@ -69,6 +92,8 @@ export function defaultOnboardingSettings(cohortId: number): OnboardingSettings 
     slackInviteUrl: '',
     initialPassSubject: defaultInitialPassSubject,
     initialPassBody: defaultInitialPassBody,
+    waitlistNoticeSubject: defaultWaitlistNoticeSubject,
+    waitlistNoticeBody: defaultWaitlistNoticeBody,
     waitlistPromotedSubject: defaultWaitlistPromotedSubject,
     waitlistPromotedBody: defaultWaitlistPromotedBody,
     updatedAt: null,
@@ -80,6 +105,7 @@ export type OnboardingTemplateVars = {
   position: string;
   cohort: string;
   slackInviteUrl: string;
+  waitlistRank?: number | null;
 };
 
 function escapeHtml(value: string) {
@@ -92,6 +118,7 @@ function escapeHtml(value: string) {
 }
 
 function replaceVariables(template: string, vars: OnboardingTemplateVars) {
+  const rankLabel = vars.waitlistRank ? `예비 ${vars.waitlistRank}순위` : '예비';
   const map: Record<string, string> = {
     이름: vars.name,
     name: vars.name,
@@ -101,10 +128,15 @@ function replaceVariables(template: string, vars: OnboardingTemplateVars) {
     cohort: vars.cohort,
     슬랙초대링크: vars.slackInviteUrl,
     slackInviteUrl: vars.slackInviteUrl,
+    예비순위: rankLabel,
+    waitlistRank: rankLabel,
   };
-  return template.replace(/\{\{(이름|name|직군|position|기수|cohort|슬랙초대링크|slackInviteUrl)\}\}/g, (_, key) => {
-    return map[key] ?? '';
-  });
+  return template.replace(
+    /\{\{(이름|name|직군|position|기수|cohort|슬랙초대링크|slackInviteUrl|예비순위|waitlistRank)\}\}/g,
+    (_, key) => {
+      return map[key] ?? '';
+    },
+  );
 }
 
 function isSafeHttpUrl(url: string) {
