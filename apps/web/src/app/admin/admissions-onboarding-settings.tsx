@@ -3,7 +3,19 @@ import { useMemo, useRef, useState } from 'react';
 import type { EmailTemplateKind, OnboardingSettings } from '@/lib/cms/onboarding-contract';
 import { defaultOnboardingSettings, renderOnboardingTemplate } from '@/lib/cms/onboarding-template';
 
+import { templateKindShortLabels } from './admissions-onboarding-shared';
+
 import styles from './styles.module.scss';
+
+type TemplateDraftMap = Record<EmailTemplateKind, { subject: string; body: string }>;
+
+function toDraftMap(settings: OnboardingSettings): TemplateDraftMap {
+  return {
+    INITIAL_PASS: { subject: settings.initialPassSubject, body: settings.initialPassBody },
+    WAITLIST_NOTICE: { subject: settings.waitlistNoticeSubject, body: settings.waitlistNoticeBody },
+    WAITLIST_PROMOTED: { subject: settings.waitlistPromotedSubject, body: settings.waitlistPromotedBody },
+  };
+}
 
 const templateVariables = [
   ['{{이름}}', '이름'],
@@ -33,39 +45,22 @@ export function AdmissionsOnboardingSettings({
   const [activeTab, setActiveTab] = useState<EmailTemplateKind>('INITIAL_PASS');
   const [viewMode, setViewMode] = useState<EditorViewMode>('split');
   const [slackInviteUrl, setSlackInviteUrl] = useState(settings.slackInviteUrl);
-  const [initialPassSubject, setInitialPassSubject] = useState(settings.initialPassSubject);
-  const [initialPassBody, setInitialPassBody] = useState(settings.initialPassBody);
-  const [waitlistNoticeSubject, setWaitlistNoticeSubject] = useState(settings.waitlistNoticeSubject);
-  const [waitlistNoticeBody, setWaitlistNoticeBody] = useState(settings.waitlistNoticeBody);
-  const [waitlistPromotedSubject, setWaitlistPromotedSubject] = useState(settings.waitlistPromotedSubject);
-  const [waitlistPromotedBody, setWaitlistPromotedBody] = useState(settings.waitlistPromotedBody);
+  const [drafts, setDrafts] = useState<TemplateDraftMap>(() => toDraftMap(settings));
   const [testEmail, setTestEmail] = useState('');
   const textareaRef = useRef<HTMLTextAreaElement>(null);
 
-  const activeSubject =
-    activeTab === 'INITIAL_PASS'
-      ? initialPassSubject
-      : activeTab === 'WAITLIST_NOTICE'
-        ? waitlistNoticeSubject
-        : waitlistPromotedSubject;
-  const activeBody =
-    activeTab === 'INITIAL_PASS'
-      ? initialPassBody
-      : activeTab === 'WAITLIST_NOTICE'
-        ? waitlistNoticeBody
-        : waitlistPromotedBody;
-  const setActiveSubject =
-    activeTab === 'INITIAL_PASS'
-      ? setInitialPassSubject
-      : activeTab === 'WAITLIST_NOTICE'
-        ? setWaitlistNoticeSubject
-        : setWaitlistPromotedSubject;
-  const setActiveBody =
-    activeTab === 'INITIAL_PASS'
-      ? setInitialPassBody
-      : activeTab === 'WAITLIST_NOTICE'
-        ? setWaitlistNoticeBody
-        : setWaitlistPromotedBody;
+  const activeSubject = drafts[activeTab].subject;
+  const activeBody = drafts[activeTab].body;
+  const setActiveSubject = (subject: string) =>
+    setDrafts((prev) => ({ ...prev, [activeTab]: { ...prev[activeTab], subject } }));
+  const setActiveBody = (updater: string | ((prev: string) => string)) =>
+    setDrafts((prev) => ({
+      ...prev,
+      [activeTab]: {
+        ...prev[activeTab],
+        body: typeof updater === 'function' ? updater(prev[activeTab].body) : updater,
+      },
+    }));
 
   const preview = useMemo(() => {
     const vars = {
@@ -116,24 +111,10 @@ export function AdmissionsOnboardingSettings({
   }
 
   function restoreDefaultTemplate() {
-    const label =
-      activeTab === 'INITIAL_PASS'
-        ? '최초 합격 안내'
-        : activeTab === 'WAITLIST_NOTICE'
-          ? '예비 합격 안내'
-          : '예비 추합 안내';
+    const label = `${templateKindShortLabels[activeTab]} 안내`;
     if (!window.confirm(`${label} 본문을 DND 기본 양식으로 되돌릴까요?`)) return;
-    const defaults = defaultOnboardingSettings(settings.cohortId);
-    if (activeTab === 'INITIAL_PASS') {
-      setInitialPassSubject(defaults.initialPassSubject);
-      setInitialPassBody(defaults.initialPassBody);
-    } else if (activeTab === 'WAITLIST_NOTICE') {
-      setWaitlistNoticeSubject(defaults.waitlistNoticeSubject);
-      setWaitlistNoticeBody(defaults.waitlistNoticeBody);
-    } else {
-      setWaitlistPromotedSubject(defaults.waitlistPromotedSubject);
-      setWaitlistPromotedBody(defaults.waitlistPromotedBody);
-    }
+    const defaults = toDraftMap(defaultOnboardingSettings(settings.cohortId));
+    setDrafts((prev) => ({ ...prev, [activeTab]: defaults[activeTab] }));
   }
 
   return (
@@ -154,12 +135,12 @@ export function AdmissionsOnboardingSettings({
           event.preventDefault();
           await onSave({
             slackInviteUrl,
-            initialPassSubject,
-            initialPassBody,
-            waitlistNoticeSubject,
-            waitlistNoticeBody,
-            waitlistPromotedSubject,
-            waitlistPromotedBody,
+            initialPassSubject: drafts.INITIAL_PASS.subject,
+            initialPassBody: drafts.INITIAL_PASS.body,
+            waitlistNoticeSubject: drafts.WAITLIST_NOTICE.subject,
+            waitlistNoticeBody: drafts.WAITLIST_NOTICE.body,
+            waitlistPromotedSubject: drafts.WAITLIST_PROMOTED.subject,
+            waitlistPromotedBody: drafts.WAITLIST_PROMOTED.body,
           });
         }}
       >
@@ -339,9 +320,7 @@ export function AdmissionsOnboardingSettings({
         }}
       >
         <label className={styles.mailTestInput}>
-          현재 탭(
-          {activeTab === 'INITIAL_PASS' ? '최초 합격' : activeTab === 'WAITLIST_NOTICE' ? '예비 합격' : '예비 추합'})
-          테스트 메일 받기
+          현재 탭({templateKindShortLabels[activeTab]}) 테스트 메일 받기
           <input
             type="email"
             value={testEmail}
