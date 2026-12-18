@@ -100,6 +100,25 @@ export function defaultOnboardingSettings(cohortId: number): OnboardingSettings 
   };
 }
 
+export function resolveOnboardingSettings(
+  cohortId: number,
+  stored?: Partial<Omit<OnboardingSettings, 'cohortId'>> | null,
+): OnboardingSettings {
+  const defaults = defaultOnboardingSettings(cohortId);
+  if (!stored) return defaults;
+  return {
+    cohortId,
+    slackInviteUrl: stored.slackInviteUrl ?? defaults.slackInviteUrl,
+    initialPassSubject: stored.initialPassSubject || defaults.initialPassSubject,
+    initialPassBody: stored.initialPassBody || defaults.initialPassBody,
+    waitlistNoticeSubject: stored.waitlistNoticeSubject || defaults.waitlistNoticeSubject,
+    waitlistNoticeBody: stored.waitlistNoticeBody || defaults.waitlistNoticeBody,
+    waitlistPromotedSubject: stored.waitlistPromotedSubject || defaults.waitlistPromotedSubject,
+    waitlistPromotedBody: stored.waitlistPromotedBody || defaults.waitlistPromotedBody,
+    updatedAt: stored.updatedAt ?? null,
+  };
+}
+
 export type OnboardingTemplateVars = {
   name: string;
   position: string;
