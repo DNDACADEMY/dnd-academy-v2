@@ -245,12 +245,24 @@ export function AdmissionsOnboardingAttendance({
                 실출석 <strong>{presentCount}</strong> / {totalConfirmed}명 (
                 {totalConfirmed ? Math.round((presentCount / totalConfirmed) * 100) : 0}%)
               </span>
+              <div className={styles.attendanceProgressTrack} aria-hidden="true">
+                <div
+                  className={styles.attendanceProgressFill}
+                  style={{ width: `${totalConfirmed ? Math.round((presentCount / totalConfirmed) * 100) : 0}%` }}
+                />
+              </div>
             </div>
             <div className={styles.attendanceTrackStats}>
               {trackStats.map((item) => (
-                <span key={item.key} className={styles.onboardingBadge}>
+                <button
+                  key={item.key}
+                  type="button"
+                  className={styles.onboardingChip}
+                  data-active={trackFilter === item.key ? 'true' : undefined}
+                  onClick={() => setTrackFilter((prev) => (prev === item.key ? 'ALL' : item.key))}
+                >
                   {item.label} {item.present}/{item.total}
-                </span>
+                </button>
               ))}
             </div>
           </div>
@@ -324,9 +336,9 @@ export function AdmissionsOnboardingAttendance({
             />
           </div>
 
-          <div className={styles.tableWrap}>
+          <div className={styles.onboardingTableWrap}>
             {sheetMode === 'single' && activeSession ? (
-              <table className={styles.table}>
+              <table className={styles.onboardingTable}>
                 <thead>
                   <tr>
                     <th>이름</th>
@@ -348,7 +360,7 @@ export function AdmissionsOnboardingAttendance({
                           <td>
                             <div className={styles.onboardingNameCell}>
                               <strong>{member.name}</strong>
-                              <span className={styles.muted}>{member.email}</span>
+                              <span className={styles.onboardingEmail}>{member.email}</span>
                             </div>
                           </td>
                           <td>
@@ -367,6 +379,8 @@ export function AdmissionsOnboardingAttendance({
                           <td>
                             <select
                               aria-label={`${member.name} 지원서 OT 응답`}
+                              className={styles.onboardingOtSelect}
+                              data-ot={member.otStatus}
                               value={member.otStatus}
                               disabled={busy}
                               onChange={(event) =>
@@ -407,7 +421,7 @@ export function AdmissionsOnboardingAttendance({
                 </tbody>
               </table>
             ) : (
-              <table className={styles.table}>
+              <table className={styles.onboardingTable}>
                 <thead>
                   <tr>
                     <th>이름</th>

@@ -285,6 +285,15 @@ it('요약 집계에서 내부 지원자는 확정 인원에 포함하되 메일
           }),
         };
       }
+      if (selectStep === 6) {
+        return {
+          from: () => ({
+            innerJoin: () => ({
+              where: async () => [],
+            }),
+          }),
+        };
+      }
       return {
         from: () => ({
           where: () => ({
