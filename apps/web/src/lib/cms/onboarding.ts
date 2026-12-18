@@ -102,7 +102,7 @@ export async function readOnboardingWorkspace(actor: string, cohortId: number): 
     const cohort = cohortRows.at(0);
     if (!cohort) throw new DatabaseError('P0002');
 
-    const [settingsRows, memberRows, logRows, sessionRows] = await Promise.all([
+    const [settingsRows, memberRows, logRows, sessionRows, attendanceRows] = await Promise.all([
       db.select().from(admissionOnboardingSettings).where(eq(admissionOnboardingSettings.cohortId, cohortId)).limit(1),
       db
         .select()
@@ -119,15 +119,19 @@ export async function readOnboardingWorkspace(actor: string, cohortId: number): 
         .from(admissionOnboardingAttendanceSessions)
         .where(eq(admissionOnboardingAttendanceSessions.cohortId, cohortId))
         .orderBy(asc(admissionOnboardingAttendanceSessions.sessionDate), asc(admissionOnboardingAttendanceSessions.id)),
+      db
+        .select({
+          sessionId: admissionOnboardingAttendanceRecords.sessionId,
+          memberId: admissionOnboardingAttendanceRecords.memberId,
+          checkedInAt: admissionOnboardingAttendanceRecords.checkedInAt,
+        })
+        .from(admissionOnboardingAttendanceRecords)
+        .innerJoin(
+          admissionOnboardingAttendanceSessions,
+          eq(admissionOnboardingAttendanceRecords.sessionId, admissionOnboardingAttendanceSessions.id),
+        )
+        .where(eq(admissionOnboardingAttendanceSessions.cohortId, cohortId)),
     ]);
-
-    const sessionIds = sessionRows.map((row) => row.id);
-    const attendanceRows = sessionIds.length
-      ? await db
-          .select()
-          .from(admissionOnboardingAttendanceRecords)
-          .where(inArray(admissionOnboardingAttendanceRecords.sessionId, sessionIds))
-      : [];
 
     const checkedInBySession = new Map<number, Record<number, string>>();
     for (const record of attendanceRows) {
@@ -190,7 +194,6 @@ export async function readOnboardingWorkspace(actor: string, cohortId: number): 
         }
       : defaults;
 
-    await recordAudit(db, actor, 'onboarding.view', `${cohortId}:${members.length}`);
     return {
       cohort,
       settings,

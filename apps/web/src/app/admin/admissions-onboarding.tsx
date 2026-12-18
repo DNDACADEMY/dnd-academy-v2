@@ -99,6 +99,12 @@ export function AdmissionsOnboarding({
   const [memoDrafts, setMemoDrafts] = useState<Record<number, string>>({});
   const [rankDrafts, setRankDrafts] = useState<Record<number, string>>({});
 
+  useEffect(() => {
+    if (!feedback) return;
+    const timer = window.setTimeout(() => setFeedback(null), 3500);
+    return () => window.clearTimeout(timer);
+  }, [feedback]);
+
   const refreshWorkspace = useCallback(async () => {
     if (!cohort) return;
     const data = await readOnboarding(cohort.id);
@@ -138,6 +144,45 @@ export function AdmissionsOnboarding({
     } finally {
       setBusy(false);
     }
+  }
+
+  async function runOptimisticAction<T>(
+    applyOptimistic: (prev: OnboardingWorkspace) => OnboardingWorkspace,
+    task: () => Promise<T>,
+    successMessage: (result: T) => string,
+    applyConfirmed?: (prev: OnboardingWorkspace, result: T) => OnboardingWorkspace,
+  ) {
+    const snapshot = workspace;
+    if (snapshot) setWorkspace(applyOptimistic(snapshot));
+    try {
+      const result = await task();
+      if (applyConfirmed) {
+        setWorkspace((prev) => (prev ? applyConfirmed(prev, result) : prev));
+      }
+      setFeedback({ kind: 'success', message: successMessage(result) });
+    } catch (error) {
+      if (snapshot) setWorkspace(snapshot);
+      setFeedback({ kind: 'error', message: error instanceof Error ? error.message : '요청을 처리하지 못했습니다.' });
+    }
+  }
+
+  function patchMemberInWorkspace(
+    prev: OnboardingWorkspace,
+    memberId: number,
+    patch: Partial<OnboardingMemberItem>,
+  ): OnboardingWorkspace {
+    const members = prev.members.map((item) => (item.id === memberId ? { ...item, ...patch } : item));
+    let slackPending = 0;
+    let slackDeactivateNeeded = 0;
+    for (const item of members) {
+      if (item.stage === 'CONFIRMED' && item.slackStatus === 'PENDING') slackPending += 1;
+      if (item.slackStatus === 'DEACTIVATE_NEEDED') slackDeactivateNeeded += 1;
+    }
+    return {
+      ...prev,
+      members,
+      summary: { ...prev.summary, slackPending, slackDeactivateNeeded },
+    };
   }
 
   const normalizedQuery = query.trim().toLowerCase();
@@ -210,7 +255,13 @@ export function AdmissionsOnboarding({
 
   function saveMemo(member: OnboardingMemberItem, value: string) {
     if (value === member.memo) return;
-    void runAction(
+    setMemoDrafts((prev) => {
+      const next = { ...prev };
+      delete next[member.id];
+      return next;
+    });
+    void runOptimisticAction(
+      (prev) => patchMemberInWorkspace(prev, member.id, { memo: value }),
       () =>
         mutateOnboarding({
           action: 'update-member',
@@ -230,7 +281,13 @@ export function AdmissionsOnboarding({
       return;
     }
     if (nextRank === member.waitlistRank) return;
-    void runAction(
+    setRankDrafts((prev) => {
+      const next = { ...prev };
+      delete next[member.id];
+      return next;
+    });
+    void runOptimisticAction(
+      (prev) => patchMemberInWorkspace(prev, member.id, { waitlistRank: nextRank }),
       () =>
         mutateOnboarding({
           action: 'update-member',
@@ -316,19 +373,22 @@ export function AdmissionsOnboarding({
               aria-label={`${member.name} 슬랙 상태`}
               value={member.slackStatus}
               disabled={busy}
-              onChange={(event) =>
-                void runAction(
+              onChange={(event) => {
+                const nextStatus = event.target.value as SlackStatus;
+                void runOptimisticAction(
+                  (prev) =>
+                    patchMemberInWorkspace(prev, member.id, { slackStatus: nextStatus, slackManualOverride: true }),
                   () =>
                     mutateOnboarding({
                       action: 'update-member',
                       cohortId: cohort!.id,
                       memberId: member.id,
-                      slackStatus: event.target.value as SlackStatus,
+                      slackStatus: nextStatus,
                       slackManualOverride: true,
                     }),
                   () => `${member.name} 슬랙 상태를 변경했습니다.`,
-                )
-              }
+                );
+              }}
             >
               {slackStatuses.map((status) => (
                 <option key={status} value={status}>
@@ -343,7 +403,8 @@ export function AdmissionsOnboarding({
                 disabled={busy}
                 title="수동 지정 해제하고 슬랙 자동 판별로 복귀"
                 onClick={() =>
-                  void runAction(
+                  void runOptimisticAction(
+                    (prev) => patchMemberInWorkspace(prev, member.id, { slackManualOverride: false }),
                     () =>
                       mutateOnboarding({
                         action: 'update-member',
@@ -363,20 +424,24 @@ export function AdmissionsOnboarding({
         <td>
           <select
             aria-label={`${member.name} OT 참석`}
+            className={styles.onboardingOtSelect}
+            data-ot={member.otStatus}
             value={member.otStatus}
             disabled={busy}
-            onChange={(event) =>
-              void runAction(
+            onChange={(event) => {
+              const nextOt = event.target.value as OtStatus;
+              void runOptimisticAction(
+                (prev) => patchMemberInWorkspace(prev, member.id, { otStatus: nextOt }),
                 () =>
                   mutateOnboarding({
                     action: 'update-member',
                     cohortId: cohort!.id,
                     memberId: member.id,
-                    otStatus: event.target.value as OtStatus,
+                    otStatus: nextOt,
                   }),
                 () => `${member.name} OT 참석 여부를 저장했습니다.`,
-              )
-            }
+              );
+            }}
           >
             {otStatuses.map((status) => (
               <option key={status} value={status}>
@@ -596,12 +661,21 @@ export function AdmissionsOnboarding({
       </div>
 
       {feedback && (
-        <p
-          className={feedback.kind === 'error' ? styles.error : styles.status}
+        <div
+          className={styles.onboardingToast}
+          data-tone={feedback.kind}
           role={feedback.kind === 'error' ? 'alert' : 'status'}
         >
-          {feedback.message}
-        </p>
+          <span>{feedback.message}</span>
+          <button
+            type="button"
+            className={styles.onboardingToastClose}
+            aria-label="알림 닫기"
+            onClick={() => setFeedback(null)}
+          >
+            ×
+          </button>
+        </div>
       )}
 
       {activeView === 'attendance' ? (
@@ -624,8 +698,22 @@ export function AdmissionsOnboarding({
                 () => `${label} 출석부 회차를 삭제했습니다.`,
               )
             }
-            onToggleAttendance={async (sessionId, memberId, memberName, attended) =>
-              runAction(
+            onToggleAttendance={async (sessionId, memberId, memberName, attended) => {
+              const optimisticTime = new Date().toISOString();
+              await runOptimisticAction<{ outcome: 'saved'; attended: boolean; checkedInAt: string | null }>(
+                (prev) => ({
+                  ...prev,
+                  attendanceSessions: prev.attendanceSessions.map((session) => {
+                    if (session.id !== sessionId) return session;
+                    const nextCheckedIn = { ...session.checkedIn };
+                    if (attended) {
+                      nextCheckedIn[memberId] = optimisticTime;
+                    } else {
+                      delete nextCheckedIn[memberId];
+                    }
+                    return { ...session, checkedIn: nextCheckedIn };
+                  }),
+                }),
                 () =>
                   mutateOnboarding({
                     action: 'toggle-attendance',
@@ -635,10 +723,24 @@ export function AdmissionsOnboarding({
                     attended,
                   }),
                 () => `${memberName}님을 ${attended ? '출석 처리' : '미출석으로 변경'}했습니다.`,
-              )
-            }
+                (prev, result) => ({
+                  ...prev,
+                  attendanceSessions: prev.attendanceSessions.map((session) => {
+                    if (session.id !== sessionId) return session;
+                    const nextCheckedIn = { ...session.checkedIn };
+                    if (result.attended && result.checkedInAt) {
+                      nextCheckedIn[memberId] = result.checkedInAt;
+                    } else {
+                      delete nextCheckedIn[memberId];
+                    }
+                    return { ...session, checkedIn: nextCheckedIn };
+                  }),
+                }),
+              );
+            }}
             onUpdateOtStatus={async (memberId, memberName, otStatus) =>
-              runAction(
+              runOptimisticAction(
+                (prev) => patchMemberInWorkspace(prev, memberId, { otStatus }),
                 () => mutateOnboarding({ action: 'update-member', cohortId: cohort.id, memberId, otStatus }),
                 () => `${memberName} 지원서 OT 응답을 저장했습니다.`,
               )

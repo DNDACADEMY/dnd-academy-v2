@@ -138,7 +138,6 @@ describe('AdmissionsOnboarding', () => {
       .fn<typeof fetch>()
       .mockResolvedValueOnce(Response.json(workspaceFixture))
       .mockResolvedValueOnce(Response.json({ outcome: 'saved', id: 1 }))
-      .mockResolvedValueOnce(Response.json(workspaceFixture))
       .mockResolvedValueOnce(Response.json({ outcome: 'saved', id: 3 }))
       .mockResolvedValueOnce(Response.json(workspaceFixture))
       .mockResolvedValueOnce(
@@ -262,7 +261,6 @@ describe('AdmissionsOnboarding', () => {
       .mockResolvedValueOnce(
         Response.json({ outcome: 'saved', attended: true, checkedInAt: '2026-12-26T04:10:00.000Z' }),
       )
-      .mockResolvedValueOnce(Response.json(workspaceFixture))
       .mockResolvedValueOnce(Response.json({ outcome: 'saved', id: 11 }))
       .mockResolvedValueOnce(Response.json(workspaceFixture));
     vi.stubGlobal('fetch', fetchMock);
