@@ -63,5 +63,16 @@ it('기본 템플릿에 DND 합격 메일 구조와 이모지·16기 일정·슬
   expect(defaults.initialPassBody).toContain('3️⃣ 🎉');
   expect(defaults.initialPassBody).toContain('[[ 슬랙 참여하기 클릭! ]]({{슬랙초대링크}})');
   expect(defaults.initialPassBody).toContain('OT 안내');
+  expect(defaults.waitlistNoticeSubject).toContain('예비 합격');
+  expect(defaults.waitlistNoticeBody).toContain('{{예비순위}}');
   expect(defaults.waitlistPromotedBody).toContain('[[ 슬랙 참여하기 클릭! ]]({{슬랙초대링크}})');
+
+  const waitlistRendered = renderOnboardingTemplate('{{이름}}님 ({{예비순위}})', {
+    name: '박선린',
+    position: 'iOS',
+    cohort: '16기',
+    slackInviteUrl: '',
+    waitlistRank: 1,
+  });
+  expect(waitlistRendered.text).toBe('박선린님 (예비 1순위)');
 });

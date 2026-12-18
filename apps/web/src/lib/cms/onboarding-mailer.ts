@@ -168,8 +168,18 @@ async function sendViaGmailSmtp(message: OnboardingMailMessage): Promise<{ messa
 }
 
 function selectTemplate(settings: ReturnType<typeof defaultOnboardingSettings>, templateKind: EmailTemplateKind) {
-  const subject = templateKind === 'INITIAL_PASS' ? settings.initialPassSubject : settings.waitlistPromotedSubject;
-  const body = templateKind === 'INITIAL_PASS' ? settings.initialPassBody : settings.waitlistPromotedBody;
+  const subject =
+    templateKind === 'INITIAL_PASS'
+      ? settings.initialPassSubject
+      : templateKind === 'WAITLIST_NOTICE'
+        ? settings.waitlistNoticeSubject
+        : settings.waitlistPromotedSubject;
+  const body =
+    templateKind === 'INITIAL_PASS'
+      ? settings.initialPassBody
+      : templateKind === 'WAITLIST_NOTICE'
+        ? settings.waitlistNoticeBody
+        : settings.waitlistPromotedBody;
   if (!subject.trim() || !body.trim()) {
     throw new OnboardingValidationError('메일 제목과 본문 템플릿을 먼저 저장해 주세요.');
   }
@@ -200,6 +210,8 @@ async function loadCohortAndSettings(actor: string, cohortId: number) {
           slackInviteUrl: stored.slackInviteUrl,
           initialPassSubject: stored.initialPassSubject || defaults.initialPassSubject,
           initialPassBody: stored.initialPassBody || defaults.initialPassBody,
+          waitlistNoticeSubject: stored.waitlistNoticeSubject || defaults.waitlistNoticeSubject,
+          waitlistNoticeBody: stored.waitlistNoticeBody || defaults.waitlistNoticeBody,
           waitlistPromotedSubject: stored.waitlistPromotedSubject || defaults.waitlistPromotedSubject,
           waitlistPromotedBody: stored.waitlistPromotedBody || defaults.waitlistPromotedBody,
           updatedAt: stored.updatedAt,
@@ -226,6 +238,7 @@ export async function sendOnboardingTestEmail(
     position: '프론트엔드',
     cohort: `${cohort.ordinal}기`,
     slackInviteUrl: settings.slackInviteUrl.trim(),
+    waitlistRank: 1,
   };
   const subject = `[테스트] ${renderOnboardingTemplate(template.subject, vars).text}`;
   const rendered = renderOnboardingTemplate(template.body, vars);
@@ -267,6 +280,7 @@ export async function sendOnboardingEmails(
           emailCiphertext: admissionOnboardingMembers.emailCiphertext,
           stage: admissionOnboardingMembers.stage,
           entrySource: admissionOnboardingMembers.entrySource,
+          waitlistRank: admissionOnboardingMembers.waitlistRank,
         })
         .from(admissionOnboardingMembers)
         .where(
@@ -303,20 +317,28 @@ export async function sendOnboardingEmails(
       results.push({ memberId, outcome: 'skipped', reason: '대상 없음' });
       continue;
     }
-    if (member.stage !== 'CONFIRMED') {
-      skipped += 1;
-      results.push({ memberId, outcome: 'skipped', reason: '확정 합류자가 아님' });
-      continue;
-    }
     if (member.entrySource === 'INTERNAL') {
       skipped += 1;
       results.push({ memberId, outcome: 'skipped', reason: '내부 지원자는 자동 발송 제외' });
       continue;
     }
-    if (member.entrySource !== input.templateKind) {
-      skipped += 1;
-      results.push({ memberId, outcome: 'skipped', reason: '템플릿 유형 불일치' });
-      continue;
+    if (input.templateKind === 'WAITLIST_NOTICE') {
+      if (member.stage !== 'WAITLIST') {
+        skipped += 1;
+        results.push({ memberId, outcome: 'skipped', reason: '예비 대기 인원이 아님' });
+        continue;
+      }
+    } else {
+      if (member.stage !== 'CONFIRMED') {
+        skipped += 1;
+        results.push({ memberId, outcome: 'skipped', reason: '확정 합류자가 아님' });
+        continue;
+      }
+      if (member.entrySource !== input.templateKind) {
+        skipped += 1;
+        results.push({ memberId, outcome: 'skipped', reason: '템플릿 유형 불일치' });
+        continue;
+      }
     }
     if (!input.resend && alreadySentIds.has(member.id)) {
       skipped += 1;
@@ -331,6 +353,7 @@ export async function sendOnboardingEmails(
       position: positionKoreanLabels[member.position] ?? member.position,
       cohort: `${cohort.ordinal}기`,
       slackInviteUrl: settings.slackInviteUrl.trim(),
+      waitlistRank: member.waitlistRank ?? null,
     };
     const subject = renderOnboardingTemplate(template.subject, vars).text;
     const rendered = renderOnboardingTemplate(template.body, vars);

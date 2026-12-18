@@ -48,6 +48,8 @@ export const admissionOnboardingSettings = pgTable('admission_onboarding_setting
   slackInviteUrl: text('slack_invite_url').notNull().default(''),
   initialPassSubject: text('initial_pass_subject').notNull().default(''),
   initialPassBody: text('initial_pass_body').notNull().default(''),
+  waitlistNoticeSubject: text('waitlist_notice_subject').notNull().default(''),
+  waitlistNoticeBody: text('waitlist_notice_body').notNull().default(''),
   waitlistPromotedSubject: text('waitlist_promoted_subject').notNull().default(''),
   waitlistPromotedBody: text('waitlist_promoted_body').notNull().default(''),
   updatedAt: timestamp('updated_at', { withTimezone: true, mode: 'string' }).notNull().defaultNow(),
