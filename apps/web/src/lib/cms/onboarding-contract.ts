@@ -46,6 +46,20 @@ export const onboardingRequest = z.discriminatedUnion('action', [
     position: z.enum(positions),
     memo: z.string().max(500).optional(),
   }),
+  z.object({
+    action: z.literal('import-internals'),
+    cohortId: key,
+    rows: z
+      .array(
+        identity.extend({
+          position: z.enum(positions),
+          otStatus: z.enum(otStatuses).optional(),
+          memo: z.string().max(500).optional(),
+        }),
+      )
+      .min(1)
+      .max(200),
+  }),
   identity.extend({
     action: z.literal('update-internal'),
     cohortId: key,
