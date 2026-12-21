@@ -259,11 +259,13 @@ export async function saveNoticePeriods(
         .orderBy(asc(cohortWeekPeriods.week));
       if (JSON.stringify(current) !== JSON.stringify(input.expected)) throw new DatabaseError('40001');
 
-      if (input.periods.length < 1 || input.periods.length > 52) throw new DatabaseError('22023');
+      if (input.periods.length < 1 || input.periods.length > 53) throw new DatabaseError('22023');
       const sorted = [...input.periods].sort((a, b) => a.week - b.week);
+      const startWeek = sorted[0]?.week;
+      if (startWeek !== 0 && startWeek !== 1) throw new DatabaseError('22023');
       for (let i = 0; i < sorted.length; i++) {
         const period = sorted[i];
-        if (period.week !== i + 1 || period.starts_on > period.ends_on) throw new DatabaseError('22023');
+        if (period.week !== startWeek + i || period.starts_on > period.ends_on) throw new DatabaseError('22023');
         if (i > 0 && period.starts_on <= sorted[i - 1].ends_on) throw new DatabaseError('22023');
       }
 

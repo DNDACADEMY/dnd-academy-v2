@@ -217,3 +217,30 @@ it('발송 5분 이내에는 Slack을 호출하지 않고 취소를 차단한다
   expect(cancelScheduledSlackMessage).not.toHaveBeenCalled();
   expect(claimNoticeDelivery).not.toHaveBeenCalled();
 });
+
+it('0주차 공지 초안 저장을 허용한다', async () => {
+  const weekZeroNotice: WeeklyNotice = { ...notice, week: 0, title: '[Week 0] 사전 준비' };
+  vi.mocked(saveNoticeDraft).mockResolvedValueOnce(weekZeroNotice);
+
+  const response = await POST(
+    new Request(endpoint, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        action: 'save',
+        cohortId: 16,
+        week: 0,
+        revision: 0,
+        channelId: channel.id,
+        title: '[Week 0] 사전 준비',
+        body: '사전 준비 안내',
+      }),
+    }),
+  );
+
+  expect(response.status).toBe(200);
+  expect(saveNoticeDraft).toHaveBeenCalledWith(
+    'content-admin',
+    expect.objectContaining({ action: 'save', cohortId: 16, week: 0 }),
+  );
+});
