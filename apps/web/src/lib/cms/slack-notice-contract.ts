@@ -5,7 +5,7 @@ import { slackChannelId, type SlackChannel } from './slack-channel-contract';
 export const SLACK_CANCEL_BUFFER_MS = 5 * 60_000;
 
 const cohortId = z.number().int().positive().safe();
-const week = z.number().int().min(1).max(52);
+const week = z.number().int().min(0).max(52);
 const revision = z.number().int().min(0).max(2_147_483_646);
 
 function noticeActions<T extends z.ZodRawShape>(key: z.ZodObject<T>) {
@@ -41,8 +41,8 @@ const period = z.object({
 export const weeklyPeriodsRequest = z.object({
   action: z.literal('save-periods'),
   cohortId: z.number().int().positive(),
-  expected: z.array(period).max(52),
-  periods: z.array(period).min(1).max(52),
+  expected: z.array(period).max(53),
+  periods: z.array(period).min(1).max(53),
 });
 
 export type WeeklyPeriod = z.infer<typeof period>;

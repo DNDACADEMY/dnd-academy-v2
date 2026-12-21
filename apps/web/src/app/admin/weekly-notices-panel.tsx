@@ -67,7 +67,7 @@ export default function WeeklyNoticesPanel({ cohortId, initialWeek }: { cohortId
     });
   }, []);
   useWeeklyNoticeReceipt(notice, now, updateReceipt);
-  const otherWeeks = Array.from({ length: 52 }, (_, index) => index + 1).filter(
+  const otherWeeks = Array.from({ length: 53 }, (_, index) => index).filter(
     (value) => !periodsByWeek.has(value) && !noticesByWeek.has(value),
   );
   const previousChannel = notices
