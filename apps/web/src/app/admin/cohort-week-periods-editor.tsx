@@ -29,8 +29,9 @@ export default function CohortWeekPeriodsEditor({
   onSave: (periods: WeeklyPeriod[]) => Promise<void>;
   onClose: () => void;
 }) {
-  const [start, setStart] = useState(initial[0]?.starts_on ?? '');
-  const [count, setCount] = useState(initial.length || 8);
+  const [includeWeekZero, setIncludeWeekZero] = useState(initial.some((row) => row.week === 0));
+  const [start, setStart] = useState(initial.find((row) => row.week === 1)?.starts_on ?? initial[0]?.starts_on ?? '');
+  const [count, setCount] = useState(initial.filter((row) => row.week >= 1).length || 8);
   const [rows, setRows] = useState(initial);
   const headingId = useId();
   const dialog = useRef<HTMLDialogElement>(null);
@@ -40,14 +41,32 @@ export default function CohortWeekPeriodsEditor({
 
   function generate() {
     if (!canGenerate) return;
+    const base = Array.from({ length: count }, (_, index) => ({
+      week: index + 1,
+      starts_on: dateOffset(start, index * 7),
+      ends_on: dateOffset(start, index * 7 + 6),
+    }));
     setRows(
-      Array.from({ length: count }, (_, index) => ({
-        week: index + 1,
-        starts_on: dateOffset(start, index * 7),
-        ends_on: dateOffset(start, index * 7 + 6),
-      })),
+      includeWeekZero ? [{ week: 0, starts_on: dateOffset(start, -7), ends_on: dateOffset(start, -1) }, ...base] : base,
     );
     setError('');
+  }
+
+  function toggleWeekZero(checked: boolean) {
+    setIncludeWeekZero(checked);
+    setError('');
+    setRows((current) => {
+      if (!current.length) return current;
+      if (checked) {
+        if (current.some((row) => row.week === 0)) return current;
+        const first = current[0];
+        return [
+          { week: 0, starts_on: dateOffset(first.starts_on, -7), ends_on: dateOffset(first.starts_on, -1) },
+          ...current,
+        ];
+      }
+      return current.filter((row) => row.week !== 0);
+    });
   }
 
   function changeDate(week: number, field: 'starts_on' | 'ends_on', value: string) {
@@ -126,6 +145,14 @@ export default function CohortWeekPeriodsEditor({
                 max={52}
                 onChange={(event) => setCount(Number(event.target.value))}
               />
+            </label>
+            <label>
+              <input
+                type="checkbox"
+                checked={includeWeekZero}
+                onChange={(event) => toggleWeekZero(event.target.checked)}
+              />
+              0주차(사전 준비) 포함
             </label>
             <button type="button" disabled={!canGenerate} onClick={generate}>
               7일씩 채우기
