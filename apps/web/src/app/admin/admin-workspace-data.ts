@@ -69,7 +69,7 @@ export async function loadAdminWorkspace(query: AdminQuery, session: { id: strin
   const organizerHistory =
     showSubmissions && submissionView === 'organizers' ? readOrganizerHistoryFilter(query) : undefined;
   const cohortNumber = selected?.ordinal;
-  const week = showWeeklyNotices ? adminInteger(query.week, 1, 52) : undefined;
+  const week = showWeeklyNotices ? adminInteger(query.week, 0, 52) : undefined;
   const section = query.section === undefined && !query.tab ? undefined : route.section;
   const scoped = query.cohortNumber !== undefined || query.cohort !== undefined || Boolean(related);
   const announcementsFragment = showCohorts && route.tab === 'announcements' ? '#announcements' : '';
