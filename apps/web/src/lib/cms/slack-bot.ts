@@ -3,6 +3,7 @@ import { z } from 'zod';
 
 import { slackMemberId, type SlackMeetingMember } from './regular-meeting-contract';
 import { slackChannelId, type SlackChannel } from './slack-channel-contract';
+import { escapeSlackNoticeMrkdwn } from './slack-notice-contract';
 
 const channelPage = z.object({
   channels: z.array(
@@ -283,7 +284,7 @@ const historyPage = z.object({
 });
 
 export async function scheduleSlackMessage(channel: string, text: string, postAt: number, receiptId: string) {
-  const escaped = text.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
+  const escaped = escapeSlackNoticeMrkdwn(text);
   const data = await slackRequest('chat.scheduleMessage', {
     body: {
       channel,
