@@ -256,11 +256,6 @@ export default function SlackNoticeEditor<T extends SlackNotice>({
                 <p>
                   DND {cohort.ordinal}기 · {label}
                 </p>
-                {period && (
-                  <p>
-                    활동 기간 {period.starts_on} ~ {period.ends_on} (KST)
-                  </p>
-                )}
                 <p>{title.trim() || '공지 제목'}</p>
                 <p className={editorStyles.body} data-empty={!body.trim()}>
                   {body.trim() ? formatPreviewMentions(body.trim(), memberNames) : '입력한 본문이 여기에 표시됩니다.'}
