@@ -2,8 +2,10 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
 import {
   findScheduledSlackReceipt,
+  listSlackChannels,
   listSlackMeetingMembers,
   readSlackMeetingMember,
+  resetSlackBotCache,
   scheduleSlackMessage,
 } from './slack-bot';
 
@@ -15,6 +17,7 @@ const due = 1796358660000;
 const fetcher = vi.fn<typeof fetch>();
 
 beforeEach(() => {
+  resetSlackBotCache();
   fetcher.mockReset();
   vi.stubGlobal('fetch', fetcher);
   vi.stubEnv('SLACK_BOT_TOKEN', 'test-token');
@@ -128,4 +131,21 @@ it('keeps an absent message unconfirmed and propagates service rate limits', asy
     .mockResolvedValueOnce(new Response(null, { status: 429, headers: { 'Retry-After': '90' } }));
   await expect(findScheduledSlackReceipt(channel, due, receipt, due + 9000)).resolves.toBeNull();
   await expect(findScheduledSlackReceipt(channel, due, receipt, due + 9000)).rejects.toMatchObject({ retryAfter: 90 });
+});
+
+it('caches channel and member lists within TTL and coalesces concurrent calls', async () => {
+  fetcher.mockResolvedValueOnce(
+    Response.json({
+      ok: true,
+      channels: [{ id: 'CJZ1XPDPX', name: '_공지게시판', is_private: false }],
+    }),
+  );
+
+  const [first, second] = await Promise.all([listSlackChannels({ cached: true }), listSlackChannels({ cached: true })]);
+  const third = await listSlackChannels({ cached: true });
+
+  expect(first).toEqual([{ id: 'CJZ1XPDPX', name: '_공지게시판', isPrivate: false }]);
+  expect(second).toEqual(first);
+  expect(third).toEqual(first);
+  expect(fetcher).toHaveBeenCalledTimes(1);
 });

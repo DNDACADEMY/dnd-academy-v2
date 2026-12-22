@@ -423,6 +423,18 @@ export async function claimNoticeResend(
   title: string,
   body: string,
 ): Promise<Notice> {
+  const resetFields = {
+    channelId,
+    title,
+    body,
+    state: 'sending' as const,
+    slackTs: null,
+    sentAt: null,
+    scheduledAt: null,
+    slackScheduledId: null,
+    deliveryRef: null,
+    deliveryCheckedAt: null,
+  };
   return withDbError(() =>
     cmsDb().transaction(async (tx) => {
       await requireAdmin(tx, actor, 'content');
@@ -430,16 +442,7 @@ export async function claimNoticeResend(
         const rows = await tx
           .update(weeklySlackNotices)
           .set({
-            channelId,
-            title,
-            body,
-            state: 'sending',
-            slackTs: null,
-            sentAt: null,
-            scheduledAt: null,
-            slackScheduledId: null,
-            deliveryRef: null,
-            deliveryCheckedAt: null,
+            ...resetFields,
             revision: sql`${weeklySlackNotices.revision} + 1`,
             updatedAt: sql`now()`,
           })
@@ -460,16 +463,7 @@ export async function claimNoticeResend(
       const rows = await tx
         .update(standaloneSlackNotices)
         .set({
-          channelId,
-          title,
-          body,
-          state: 'sending',
-          slackTs: null,
-          sentAt: null,
-          scheduledAt: null,
-          slackScheduledId: null,
-          deliveryRef: null,
-          deliveryCheckedAt: null,
+          ...resetFields,
           revision: sql`${standaloneSlackNotices.revision} + 1`,
         })
         .where(

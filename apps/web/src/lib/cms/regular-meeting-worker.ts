@@ -92,8 +92,13 @@ export async function runRegularMeeting(selectedDay?: string) {
     );
     await finish('sent', pageUrl, ts);
     return 'sent';
-  } catch {
+  } catch (error) {
     // A remote write may already have succeeded. Leave the row for operator review.
+    console.error('Regular meeting worker failed', {
+      day,
+      state,
+      reason: error instanceof Error ? error.message : 'unexpected_error',
+    });
     await finish('needs_review');
     return 'needs_review';
   }

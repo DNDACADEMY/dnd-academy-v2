@@ -45,7 +45,7 @@ export class SlackNoticeDeliveryError extends Error {
 }
 
 export function readNoticeChannels() {
-  return slackBotConfigured() ? listSlackChannels().catch(() => null) : Promise.resolve(null);
+  return slackBotConfigured() ? listSlackChannels({ cached: true }).catch(() => null) : Promise.resolve(null);
 }
 
 export function readNoticeMembers() {
