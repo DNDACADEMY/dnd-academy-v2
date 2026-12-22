@@ -114,7 +114,6 @@ it('선점한 버전만 선택한 채널로 발송하고 Slack 영수증을 저�
   expect(postSlackMessage).toHaveBeenCalledExactlyOnceWith(
     channel.id,
     'DND 16기 · 1주차 공지\n주간 공지 테스트\n\n팀별 일정 확인 부탁드립니다.',
-    { plainText: true },
   );
   expect(finishNoticeDelivery).toHaveBeenCalledWith(expect.objectContaining(target), 'send', 2, {
     outcome: 'sent',

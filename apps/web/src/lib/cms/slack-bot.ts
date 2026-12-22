@@ -283,13 +283,13 @@ const historyPage = z.object({
 });
 
 export async function scheduleSlackMessage(channel: string, text: string, postAt: number, receiptId: string) {
+  const escaped = text.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;');
   const data = await slackRequest('chat.scheduleMessage', {
     body: {
       channel,
-      text: text.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;'),
-      blocks: [{ type: 'section', block_id: receiptId, text: { type: 'plain_text', text } }],
+      text: escaped,
+      blocks: [{ type: 'section', block_id: receiptId, text: { type: 'mrkdwn', text: escaped } }],
       post_at: postAt,
-      parse: 'full',
       unfurl_links: false,
       unfurl_media: false,
     },
