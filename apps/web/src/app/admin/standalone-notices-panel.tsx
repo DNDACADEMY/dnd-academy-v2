@@ -149,6 +149,7 @@ export default function StandaloneNoticesPanel({ cohortId }: { cohortId?: number
                 target={{ noticeId: targetId }}
                 notice={notice}
                 channels={workspace.channels}
+                members={workspace.members}
                 busy={busy}
                 setBusy={setBusy}
                 onUnsavedChange={setUnsaved}

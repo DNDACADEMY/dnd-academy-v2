@@ -5,6 +5,7 @@ import { canAdmin } from '@/lib/cms/permissions';
 import {
   cancelScheduledSlackMessage,
   listSlackChannels,
+  listSlackMeetingMembers,
   postSlackMessage,
   scheduleSlackMessage,
   SlackBotError,
@@ -29,6 +30,7 @@ vi.mock('@/lib/cms/permissions', () => ({ canAdmin: vi.fn<typeof canAdmin>() }))
 vi.mock('@/lib/cms/slack-bot', async (original) => ({
   ...(await original<typeof import('@/lib/cms/slack-bot')>()),
   listSlackChannels: vi.fn<typeof listSlackChannels>(),
+  listSlackMeetingMembers: vi.fn<typeof listSlackMeetingMembers>(),
   postSlackMessage: vi.fn<typeof postSlackMessage>(),
   scheduleSlackMessage: vi.fn<typeof scheduleSlackMessage>(),
   cancelScheduledSlackMessage: vi.fn<typeof cancelScheduledSlackMessage>(),
