@@ -63,10 +63,15 @@ it('rejects a deactivated Slack member when validating a new approver', async ()
   await expect(readSlackMeetingMember('UGONE')).resolves.toBeNull();
 });
 
-it('places the receipt in an escaped mrkdwn block while preserving user mentions', async () => {
+it('places the receipt in an escaped mrkdwn block while preserving user and channel mentions', async () => {
   fetcher.mockResolvedValueOnce(Response.json({ ok: true, scheduled_message_id: 'slack-reservation' }));
   await expect(
-    scheduleSlackMessage(channel, '*notice* <@U07L723NNSC> <!channel> <@someone>', due / 1000, receipt),
+    scheduleSlackMessage(
+      channel,
+      '@channel *notice* <@U07L723NNSC> <!here> <!everyone> <@someone> test@channel.com',
+      due / 1000,
+      receipt,
+    ),
   ).resolves.toBe('slack-reservation');
   const body = JSON.parse(fetcher.mock.calls[0][1]!.body as string);
   expect(body).toMatchObject({
@@ -75,7 +80,10 @@ it('places the receipt in an escaped mrkdwn block while preserving user mentions
     blocks: [
       {
         block_id: receipt,
-        text: { type: 'mrkdwn', text: '*notice* <@U07L723NNSC> &lt;!channel&gt; &lt;@someone&gt;' },
+        text: {
+          type: 'mrkdwn',
+          text: '<!channel> *notice* <@U07L723NNSC> <!here> &lt;!everyone&gt; &lt;@someone&gt; test@channel.com',
+        },
       },
     ],
   });

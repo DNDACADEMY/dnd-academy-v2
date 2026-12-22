@@ -1,7 +1,7 @@
 import { acceptsJsonMutation } from '@/app/api/request-guards';
 import { canAdmin } from '@/lib/cms/permissions';
 import { weeklyNoticeRequest, weeklyPeriodsRequest, type WeeklyNoticeWorkspace } from '@/lib/cms/slack-notice-contract';
-import { deliverNotice, readNoticeChannels } from '@/lib/cms/slack-notice-delivery';
+import { deliverNotice, readNoticeChannels, readNoticeMembers } from '@/lib/cms/slack-notice-delivery';
 import { readWeeklyNoticeWorkspace, saveNoticeDraft, saveNoticePeriods } from '@/lib/cms/slack-notice-repository';
 
 import {
@@ -14,13 +14,17 @@ import {
 export async function GET(request: Request) {
   if (!(await canAdmin('content'))) return noticeForbidden();
   const selected = Number(new URL(request.url).searchParams.get('cohort'));
-  const [workspace, channels] = await Promise.all([readWeeklyNoticeWorkspace(selected), readNoticeChannels()]);
+  const [workspace, channels, members] = await Promise.all([
+    readWeeklyNoticeWorkspace(selected),
+    readNoticeChannels(),
+    readNoticeMembers(),
+  ]);
   if (workspace.error) {
     const message =
       workspace.error === 'cohorts' ? '기수 목록을 불러오지 못했습니다.' : '주차 공지를 불러오지 못했습니다.';
     return noticeResponse({ message }, 503);
   }
-  return noticeResponse({ ...workspace, channels } satisfies WeeklyNoticeWorkspace);
+  return noticeResponse({ ...workspace, channels, members } satisfies WeeklyNoticeWorkspace);
 }
 
 export async function POST(request: Request) {

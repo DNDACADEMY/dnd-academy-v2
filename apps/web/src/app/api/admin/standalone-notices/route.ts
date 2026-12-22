@@ -3,7 +3,12 @@ import { z } from 'zod';
 import { acceptsJsonMutation } from '@/app/api/request-guards';
 import { canAdmin } from '@/lib/cms/permissions';
 import { standaloneNoticeRequest, type StandaloneNoticeWorkspace } from '@/lib/cms/slack-notice-contract';
-import { deliverNotice, readNoticeChannels, requireNoticeChannel } from '@/lib/cms/slack-notice-delivery';
+import {
+  deliverNotice,
+  readNoticeChannels,
+  readNoticeMembers,
+  requireNoticeChannel,
+} from '@/lib/cms/slack-notice-delivery';
 import { readStandaloneNoticeWorkspace, saveNoticeDraft } from '@/lib/cms/slack-notice-repository';
 
 import {
@@ -19,9 +24,13 @@ export async function GET(request: Request) {
   if (!input.success) return noticeResponse({ message: '조회 기수를 확인해 주세요.' }, 422);
 
   try {
-    const [workspace, channels] = await Promise.all([readStandaloneNoticeWorkspace(input.data), readNoticeChannels()]);
+    const [workspace, channels, members] = await Promise.all([
+      readStandaloneNoticeWorkspace(input.data),
+      readNoticeChannels(),
+      readNoticeMembers(),
+    ]);
     if (!workspace) return noticeResponse({ message: '조회 기수를 확인해 주세요.' }, 404);
-    return noticeResponse({ ...workspace, channels } satisfies StandaloneNoticeWorkspace);
+    return noticeResponse({ ...workspace, channels, members } satisfies StandaloneNoticeWorkspace);
   } catch {
     return noticeResponse({ message: '별도 공지를 불러오지 못했습니다.' }, 503);
   }

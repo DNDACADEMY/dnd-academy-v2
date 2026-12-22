@@ -1,5 +1,6 @@
 import { z } from 'zod';
 
+import type { SlackMeetingMember } from './regular-meeting-contract';
 import { slackChannelId, type SlackChannel } from './slack-channel-contract';
 
 export const SLACK_CANCEL_BUFFER_MS = 5 * 60_000;
@@ -93,6 +94,7 @@ export type StandaloneNoticeWorkspace = {
   cohort: { id: number; ordinal: number };
   notices: StandaloneNotice[];
   channels: SlackChannel[] | null;
+  members?: SlackMeetingMember[] | null;
 };
 
 export type WeeklyNoticeWorkspace = {
@@ -100,6 +102,7 @@ export type WeeklyNoticeWorkspace = {
   notices: WeeklyNotice[];
   periods: WeeklyPeriod[];
   channels: SlackChannel[] | null;
+  members?: SlackMeetingMember[] | null;
 };
 
 export function escapeSlackNoticeMrkdwn(value: string) {
@@ -107,7 +110,8 @@ export function escapeSlackNoticeMrkdwn(value: string) {
     .replaceAll('&', '&amp;')
     .replaceAll('<', '&lt;')
     .replaceAll('>', '&gt;')
-    .replace(/&lt;(@[UW][A-Z0-9]{8,20})&gt;/g, '<$1>');
+    .replace(/&lt;(@[UW][A-Z0-9]{8,20}|!channel|!here)&gt;/g, '<$1>')
+    .replace(/(^|[\s([{"'•-])@(channel|here)(?=$|[\s.,!?:;)\]}"'])/g, '$1<!$2>');
 }
 
 export function formatSlackNotice(
