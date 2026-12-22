@@ -63,16 +63,16 @@ it('rejects a deactivated Slack member when validating a new approver', async ()
   await expect(readSlackMeetingMember('UGONE')).resolves.toBeNull();
 });
 
-it('places the receipt in a plain-text block and avoids Slack scheduled metadata', async () => {
+it('places the receipt in an escaped mrkdwn block and avoids Slack scheduled metadata', async () => {
   fetcher.mockResolvedValueOnce(Response.json({ ok: true, scheduled_message_id: 'slack-reservation' }));
-  await expect(scheduleSlackMessage(channel, 'notice <@someone>', due / 1000, receipt)).resolves.toBe(
+  await expect(scheduleSlackMessage(channel, '*notice* <@someone>', due / 1000, receipt)).resolves.toBe(
     'slack-reservation',
   );
   const body = JSON.parse(fetcher.mock.calls[0][1]!.body as string);
   expect(body).toMatchObject({
     channel,
     post_at: due / 1000,
-    blocks: [{ block_id: receipt, text: { type: 'plain_text', text: 'notice <@someone>' } }],
+    blocks: [{ block_id: receipt, text: { type: 'mrkdwn', text: '*notice* &lt;@someone&gt;' } }],
   });
   expect(body).not.toHaveProperty('metadata');
 });
