@@ -7,6 +7,7 @@ import {
   scheduleSlackMessage,
   SlackBotError,
   slackBotConfigured,
+  updateSlackMessage,
 } from './slack-bot';
 import {
   formatSlackNotice,
@@ -20,13 +21,17 @@ import {
 import {
   claimNoticeDelivery,
   claimNoticeReceiptCheck,
+  claimNoticeResend,
   finishNoticeDelivery,
   readNoticeForDelivery,
   recordNoticeReceipt,
+  updateSentNoticeContent,
 } from './slack-notice-repository';
 
 type DeliveryCommand = SlackNoticeTarget & { revision: number } & (
     | { action: 'schedule'; scheduledLocal: string }
+    | { action: 'update-sent'; title: string; body: string }
+    | { action: 'resend'; channelId: string; title: string; body: string }
     | { action: 'send' | 'cancel' }
   );
 
@@ -59,7 +64,12 @@ export async function deliverNotice(actor: string, command: DeliveryCommand) {
   const saved = await readNoticeForDelivery(command).catch(() => {
     throw new SlackNoticeDeliveryError('load_failed');
   });
-  const states = action === 'cancel' ? ['scheduled'] : ['draft', 'failed'];
+  const states =
+    action === 'cancel'
+      ? ['scheduled']
+      : action === 'update-sent' || action === 'resend'
+        ? ['sent']
+        : ['draft', 'failed'];
   if (!saved || saved.notice.revision !== revision || !states.includes(saved.notice.state))
     throw new SlackNoticeDeliveryError('conflict');
   if (
@@ -67,6 +77,25 @@ export async function deliverNotice(actor: string, command: DeliveryCommand) {
     (!saved.notice.scheduled_at || Date.parse(saved.notice.scheduled_at) <= Date.now() + SLACK_CANCEL_BUFFER_MS)
   )
     throw new SlackNoticeDeliveryError('cancel_deadline');
+
+  const week = 'week' in command ? command.week : undefined;
+  if (action === 'update-sent') {
+    if (!saved.notice.slack_ts) throw new SlackNoticeDeliveryError('conflict');
+    await requireNoticeChannel(saved.notice.channel_id);
+    const text = formatSlackNotice(saved.ordinal, week, command.title, command.body, saved.period);
+    await updateSlackMessage(saved.notice.channel_id, saved.notice.slack_ts, text);
+    const notice = await updateSentNoticeContent(command, actor, revision, command.title, command.body);
+    return { notice };
+  }
+
+  if (action === 'resend') {
+    await requireNoticeChannel(command.channelId);
+    const claimed = await claimNoticeResend(command, actor, revision, command.channelId, command.title, command.body);
+    const result = await sendToSlack(claimed, 'send', null, saved.ordinal, week, saved.period);
+    const notice = await finishNoticeDelivery(command, 'resend', claimed.revision, result);
+    return { notice };
+  }
+
   await requireNoticeChannel(saved.notice.channel_id);
 
   const claimed = await claimNoticeDelivery(
@@ -77,14 +106,7 @@ export async function deliverNotice(actor: string, command: DeliveryCommand) {
     saved.notice.channel_id,
     scheduledAt === null ? null : new Date(scheduledAt).toISOString(),
   );
-  const result = await sendToSlack(
-    claimed,
-    action,
-    scheduledAt,
-    saved.ordinal,
-    'week' in command ? command.week : undefined,
-    saved.period,
-  );
+  const result = await sendToSlack(claimed, action, scheduledAt, saved.ordinal, week, saved.period);
   const notice = await finishNoticeDelivery(command, action, claimed.revision, result);
   return {
     notice,

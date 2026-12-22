@@ -65,30 +65,36 @@ export default function SlackNoticeEditor<T extends SlackNotice>({
   const [channelId, setChannelId] = useState(notice?.channel_id ?? defaultChannelId ?? '');
   const [delivery, setDelivery] = useState<'send' | 'schedule'>('send');
   const [error, setError] = useState('');
-  const [saved, setSaved] = useState(false);
+  const [savedMessage, setSavedMessage] = useState('');
+  const [editingSent, setEditingSent] = useState(false);
   const [pendingAction, setPendingAction] = useState<WeeklyNoticeRequest['action']>();
   const [scheduledLocal, setScheduledLocal] = useState('');
   const channel = channels?.find(({ id }) => id === channelId);
-  const editable = !notice || notice.state === 'draft' || notice.state === 'failed';
+  const isSent = notice?.state === 'sent';
+  const draftEditable = !notice || notice.state === 'draft' || notice.state === 'failed';
+  const editable = draftEditable || (isSent && editingSent);
   const dirty =
     !notice || title.trim() !== notice.title || body.trim() !== notice.body || channelId !== notice.channel_id;
   const unsaved = notice ? dirty : Boolean(title || body || channelId !== (defaultChannelId ?? ''));
   const valid = Boolean(channel && title.trim() && body.trim());
+  const channelChanged = Boolean(isSent && notice && channelId !== notice.channel_id);
 
   useEffect(() => onUnsavedChange(unsaved), [onUnsavedChange, unsaved]);
 
   async function mutate(action: WeeklyNoticeRequest['action']) {
     const key = { cohortId: cohort.id, ...target, revision: notice?.revision ?? 0 };
     const payload =
-      action === 'save'
+      action === 'save' || action === 'resend'
         ? { action, ...key, title, body, channelId }
-        : action === 'schedule'
-          ? { action, ...key, scheduledLocal }
-          : { action, ...key };
+        : action === 'update-sent'
+          ? { action, ...key, title, body }
+          : action === 'schedule'
+            ? { action, ...key, scheduledLocal }
+            : { action, ...key };
     setBusy(true);
     setPendingAction(action);
     setError('');
-    setSaved(false);
+    setSavedMessage('');
     try {
       const response = await fetch(endpoint, {
         method: 'POST',
@@ -97,10 +103,18 @@ export default function SlackNoticeEditor<T extends SlackNotice>({
       });
       const { notice: updated, error: failed } = await noticeResult<{ notice: T; error?: string }>(response);
       onChange(updated);
-      if (action === 'save') {
+      if (action === 'save' || action === 'update-sent' || action === 'resend') {
         setTitle(updated.title);
         setBody(updated.body);
-        setSaved(true);
+        setChannelId(updated.channel_id);
+        setEditingSent(false);
+        setSavedMessage(
+          action === 'update-sent'
+            ? '기존 Slack 메시지를 수정했습니다.'
+            : action === 'resend'
+              ? 'Slack에 새 메시지로 다시 발송했습니다.'
+              : '초안을 저장했습니다.',
+        );
       }
       if (failed) setError(failed);
     } catch (cause) {
@@ -113,7 +127,7 @@ export default function SlackNoticeEditor<T extends SlackNotice>({
 
   function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (editable && valid && dirty && !busy) void mutate('save');
+    if (draftEditable && valid && dirty && !busy) void mutate('save');
   }
 
   const scheduledAt = notice?.scheduled_at ? Date.parse(notice.scheduled_at) : null;
@@ -186,7 +200,7 @@ export default function SlackNoticeEditor<T extends SlackNotice>({
                 onSelect={setChannelId}
               />
             </fieldset>
-            {editable && (
+            {draftEditable && (
               <fieldset disabled={busy} className={editorStyles.deliveryFields}>
                 <legend>발송 방법</legend>
                 <div className={editorStyles.deliveryModes}>
@@ -251,7 +265,7 @@ export default function SlackNoticeEditor<T extends SlackNotice>({
         <EditorActionBar
           className={editorStyles.deliveryActions}
           status={
-            editable
+            draftEditable
               ? busy
                 ? editorStatuses.busy
                 : unsaved
@@ -259,16 +273,24 @@ export default function SlackNoticeEditor<T extends SlackNotice>({
                   : notice
                     ? { label: '발송 대기 중인 초안', tone: 'warning' }
                     : editorStatuses.fresh
-              : undefined
+              : isSent && editingSent
+                ? busy
+                  ? editorStatuses.busy
+                  : { label: '발송된 공지 수정 중', tone: 'warning' }
+                : undefined
           }
           extraStatus={
-            editable && !valid ? <p className={editorStyles.hint}>제목, 본문, 발송 채널을 입력해 주세요.</p> : undefined
+            editable && !valid ? (
+              <p className={editorStyles.hint}>제목, 본문, 발송 채널을 입력해 주세요.</p>
+            ) : isSent && editingSent && channelChanged ? (
+              <p className={editorStyles.hint}>채널을 변경한 경우 새 메시지로 다시 발송해 주세요.</p>
+            ) : undefined
           }
           feedback={
-            error ? { message: error, error: true } : saved && !dirty ? { message: '초안을 저장했습니다.' } : undefined
+            error ? { message: error, error: true } : savedMessage && !dirty ? { message: savedMessage } : undefined
           }
         >
-          {editable ? (
+          {draftEditable ? (
             <>
               <button type="submit" disabled={busy || !dirty || !valid}>
                 {pendingAction === 'save' ? '저장 중…' : '초안 저장'}
@@ -286,6 +308,45 @@ export default function SlackNoticeEditor<T extends SlackNotice>({
                     : notice?.state === 'failed'
                       ? 'Slack 다시 발송'
                       : 'Slack에 발송'}
+              </button>
+            </>
+          ) : isSent && editingSent ? (
+            <>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => {
+                  if (notice) {
+                    setTitle(notice.title);
+                    setBody(notice.body);
+                    setChannelId(notice.channel_id);
+                  }
+                  setEditingSent(false);
+                  setError('');
+                }}
+              >
+                취소
+              </button>
+              <button
+                type="button"
+                disabled={busy || !valid || channelChanged || !notice?.slack_ts}
+                onClick={() => {
+                  if (channel && window.confirm(`#${channel.name}의 기존 Slack 메시지를 수정할까요?`))
+                    void mutate('update-sent');
+                }}
+              >
+                {pendingAction === 'update-sent' ? '수정 중…' : '기존 메시지 수정 반영'}
+              </button>
+              <button
+                type="button"
+                className={styles.primary}
+                disabled={busy || !valid}
+                onClick={() => {
+                  if (channel && window.confirm(`#${channel.name}에 새 메시지로 다시 발송할까요?`))
+                    void mutate('resend');
+                }}
+              >
+                {pendingAction === 'resend' ? '재발송 중…' : '새 메시지로 다시 발송'}
               </button>
             </>
           ) : (
@@ -309,6 +370,19 @@ export default function SlackNoticeEditor<T extends SlackNotice>({
                     {pendingAction === 'cancel' ? '취소 중…' : '예약 취소'}
                   </button>
                 </>
+              )}
+              {notice?.state === 'sent' && (
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => {
+                    setEditingSent(true);
+                    setError('');
+                    setSavedMessage('');
+                  }}
+                >
+                  수정 / 재발송
+                </button>
               )}
               {notice?.state === 'sent' && notice.slack_ts && (
                 <a

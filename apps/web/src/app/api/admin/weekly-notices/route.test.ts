@@ -8,15 +8,18 @@ import {
   postSlackMessage,
   scheduleSlackMessage,
   SlackBotError,
+  updateSlackMessage,
 } from '@/lib/cms/slack-bot';
 import type { WeeklyNotice } from '@/lib/cms/slack-notice-contract';
 import {
   claimNoticeDelivery,
+  claimNoticeResend,
   finishNoticeDelivery,
   readNoticeForDelivery,
   readWeeklyNoticeWorkspace,
   saveNoticeDraft,
   saveNoticePeriods,
+  updateSentNoticeContent,
 } from '@/lib/cms/slack-notice-repository';
 
 import { GET, POST } from './route';
@@ -29,14 +32,17 @@ vi.mock('@/lib/cms/slack-bot', async (original) => ({
   postSlackMessage: vi.fn<typeof postSlackMessage>(),
   scheduleSlackMessage: vi.fn<typeof scheduleSlackMessage>(),
   cancelScheduledSlackMessage: vi.fn<typeof cancelScheduledSlackMessage>(),
+  updateSlackMessage: vi.fn<typeof updateSlackMessage>(),
 }));
 vi.mock('@/lib/cms/slack-notice-repository', () => ({
   claimNoticeDelivery: vi.fn<typeof claimNoticeDelivery>(),
+  claimNoticeResend: vi.fn<typeof claimNoticeResend>(),
   finishNoticeDelivery: vi.fn<typeof finishNoticeDelivery>(),
   readNoticeForDelivery: vi.fn<typeof readNoticeForDelivery>(),
   readWeeklyNoticeWorkspace: vi.fn<typeof readWeeklyNoticeWorkspace>(),
   saveNoticeDraft: vi.fn<typeof saveNoticeDraft>(),
   saveNoticePeriods: vi.fn<typeof saveNoticePeriods>(),
+  updateSentNoticeContent: vi.fn<typeof updateSentNoticeContent>(),
 }));
 
 const channel = { id: 'CTEST01', name: 'dnd-bot-테스트', isPrivate: true };
@@ -242,4 +248,106 @@ it('0주차 공지 초안 저장을 허용한다', async () => {
     'content-admin',
     expect.objectContaining({ action: 'save', cohortId: 16, week: 0 }),
   );
+});
+
+it('발송된 공지의 기존 Slack 메시지를 수정하고 내용을 저장한다', async () => {
+  const sent: WeeklyNotice = {
+    ...notice,
+    state: 'sent',
+    slack_ts: '1797917715.291519',
+    sent_at: '2026-12-22T05:35:15.000Z',
+  };
+  const updated: WeeklyNotice = { ...sent, revision: 2, title: '수정된 공지', body: '*볼드* 본문' };
+  vi.mocked(readNoticeForDelivery).mockResolvedValue({ notice: sent, ordinal: 16, period: undefined });
+  vi.mocked(updateSentNoticeContent).mockResolvedValueOnce(updated);
+
+  const response = await POST(
+    new Request(endpoint, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        action: 'update-sent',
+        ...target,
+        revision: 1,
+        title: '수정된 공지',
+        body: '*볼드* 본문',
+      }),
+    }),
+  );
+
+  expect(response.status).toBe(200);
+  expect(updateSlackMessage).toHaveBeenCalledExactlyOnceWith(
+    channel.id,
+    sent.slack_ts,
+    'DND 16기 · 1주차 공지\n수정된 공지\n\n*볼드* 본문',
+  );
+  expect(updateSentNoticeContent).toHaveBeenCalledExactlyOnceWith(
+    expect.objectContaining(target),
+    'content-admin',
+    1,
+    '수정된 공지',
+    '*볼드* 본문',
+  );
+});
+
+it('발송된 공지를 새 메시지로 다시 발송한다', async () => {
+  const sent: WeeklyNotice = {
+    ...notice,
+    state: 'sent',
+    slack_ts: '1797917715.291519',
+    sent_at: '2026-12-22T05:35:15.000Z',
+  };
+  const claimed: WeeklyNotice = {
+    ...sent,
+    revision: 2,
+    state: 'sending',
+    slack_ts: null,
+    sent_at: null,
+    title: '재발송 공지',
+    body: '*다시* 발송',
+  };
+  const resent: WeeklyNotice = {
+    ...claimed,
+    revision: 3,
+    state: 'sent',
+    slack_ts: '1797920000.123456',
+    sent_at: '2026-12-22T06:00:00.000Z',
+  };
+  vi.mocked(readNoticeForDelivery).mockResolvedValue({ notice: sent, ordinal: 16, period: undefined });
+  vi.mocked(claimNoticeResend).mockResolvedValueOnce(claimed);
+  vi.mocked(postSlackMessage).mockResolvedValueOnce('1797920000.123456');
+  vi.mocked(finishNoticeDelivery).mockResolvedValueOnce(resent);
+
+  const response = await POST(
+    new Request(endpoint, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        action: 'resend',
+        ...target,
+        revision: 1,
+        channelId: channel.id,
+        title: '재발송 공지',
+        body: '*다시* 발송',
+      }),
+    }),
+  );
+
+  expect(response.status).toBe(200);
+  expect(claimNoticeResend).toHaveBeenCalledExactlyOnceWith(
+    expect.objectContaining(target),
+    'content-admin',
+    1,
+    channel.id,
+    '재발송 공지',
+    '*다시* 발송',
+  );
+  expect(postSlackMessage).toHaveBeenCalledExactlyOnceWith(
+    channel.id,
+    'DND 16기 · 1주차 공지\n재발송 공지\n\n*다시* 발송',
+  );
+  expect(finishNoticeDelivery).toHaveBeenCalledExactlyOnceWith(expect.objectContaining(target), 'resend', 2, {
+    outcome: 'sent',
+    slackId: '1797920000.123456',
+  });
 });
