@@ -18,6 +18,17 @@ function noticeActions<T extends z.ZodRawShape>(key: z.ZodObject<T>) {
     }),
     key.extend({ action: z.literal('send') }),
     key.extend({
+      action: z.literal('update-sent'),
+      title: z.string().trim().min(1).max(120),
+      body: z.string().trim().min(1).max(2800),
+    }),
+    key.extend({
+      action: z.literal('resend'),
+      channelId: slackChannelId,
+      title: z.string().trim().min(1).max(120),
+      body: z.string().trim().min(1).max(2800),
+    }),
+    key.extend({
       action: z.literal('schedule'),
       scheduledLocal: z.string().regex(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/),
     }),
@@ -55,7 +66,7 @@ export function noticeTimeInSeoul(local: string) {
 export type WeeklyNoticeRequest = z.infer<typeof weeklyNoticeRequest>;
 export type StandaloneNoticeRequest = z.infer<typeof standaloneNoticeRequest>;
 
-export type NoticeDeliveryAction = 'send' | 'schedule' | 'cancel';
+export type NoticeDeliveryAction = 'send' | 'schedule' | 'cancel' | 'resend';
 export type NoticeDeliveryOutcome =
   | { outcome: 'sent' | 'scheduled'; slackId: string }
   | { outcome: 'draft' | 'failed' | 'scheduled' | 'unknown'; slackId: null };
