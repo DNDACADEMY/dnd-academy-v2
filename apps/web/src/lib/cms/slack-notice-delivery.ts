@@ -113,7 +113,7 @@ async function sendToSlack(
       const slackId = await scheduleSlackMessage(notice.channel_id, text, scheduledAt / 1000, notice.delivery_ref);
       return { outcome: 'scheduled', slackId };
     }
-    const slackId = await postSlackMessage(notice.channel_id, text, { plainText: true });
+    const slackId = await postSlackMessage(notice.channel_id, text);
     return { outcome: 'sent', slackId };
   } catch (error) {
     const knownFailure = error instanceof SlackBotError && !error.uncertain;
