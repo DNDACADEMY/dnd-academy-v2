@@ -10,10 +10,12 @@ import {
 import type { StandaloneNotice } from '@/lib/cms/slack-notice-contract';
 import {
   claimNoticeDelivery,
+  claimNoticeResend,
   finishNoticeDelivery,
   readNoticeForDelivery,
   readStandaloneNoticeWorkspace,
   saveNoticeDraft,
+  updateSentNoticeContent,
 } from '@/lib/cms/slack-notice-repository';
 
 import { GET, POST } from './route';
@@ -28,10 +30,12 @@ vi.mock('@/lib/cms/slack-bot', async (original) => ({
 }));
 vi.mock('@/lib/cms/slack-notice-repository', () => ({
   claimNoticeDelivery: vi.fn<typeof claimNoticeDelivery>(),
+  claimNoticeResend: vi.fn<typeof claimNoticeResend>(),
   finishNoticeDelivery: vi.fn<typeof finishNoticeDelivery>(),
   readNoticeForDelivery: vi.fn<typeof readNoticeForDelivery>(),
   readStandaloneNoticeWorkspace: vi.fn<typeof readStandaloneNoticeWorkspace>(),
   saveNoticeDraft: vi.fn<typeof saveNoticeDraft>(),
+  updateSentNoticeContent: vi.fn<typeof updateSentNoticeContent>(),
 }));
 
 const url = 'https://dnd.ac/api/admin/standalone-notices?cohort=42';
