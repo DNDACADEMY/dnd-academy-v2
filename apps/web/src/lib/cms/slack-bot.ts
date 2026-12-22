@@ -90,29 +90,81 @@ async function slackRequest(
   return data;
 }
 
-export async function listSlackChannels(): Promise<SlackChannel[]> {
-  const channels = new Map<string, SlackChannel>();
-  let cursor = '';
-  const seenCursors = new Set<string>();
-  do {
-    const params = new URLSearchParams({
-      types: 'public_channel,private_channel',
-      exclude_archived: 'true',
-      limit: '200',
-    });
-    if (cursor) params.set('cursor', cursor);
-    const page = channelPage.safeParse(await slackRequest('users.conversations', { params }));
-    if (!page.success) throw new SlackBotError('invalid_channel_list');
-    for (const channel of page.data.channels) {
-      if (channel.is_ext_shared) continue;
-      channels.set(channel.id, { id: channel.id, name: channel.name, isPrivate: channel.is_private ?? false });
-    }
-    cursor = page.data.response_metadata?.next_cursor ?? '';
-    if (cursor && (seenCursors.has(cursor) || seenCursors.size >= 19)) throw new SlackBotError('channel_list_limit');
-    seenCursors.add(cursor);
-  } while (cursor);
+const SLACK_LIST_CACHE_TTL_MS = 60_000;
 
-  return [...channels.values()].sort((a, b) => a.name.localeCompare(b.name));
+type TimedCacheEntry<T> = {
+  token: string;
+  expiresAt: number;
+  value?: T;
+  pending?: Promise<T>;
+};
+
+let channelsCache: TimedCacheEntry<SlackChannel[]> | null = null;
+let membersCache: TimedCacheEntry<SlackMeetingMember[]> | null = null;
+
+export function resetSlackBotCache() {
+  channelsCache = null;
+  membersCache = null;
+}
+
+async function cachedSlackList<T>(
+  getCache: () => TimedCacheEntry<T> | null,
+  setCache: (entry: TimedCacheEntry<T> | null) => void,
+  loader: () => Promise<T>,
+): Promise<T> {
+  const token = process.env.SLACK_BOT_TOKEN ?? '';
+  const now = Date.now();
+  const current = getCache();
+  if (current && current.token === token) {
+    if (current.value && current.expiresAt > now) return current.value;
+    if (current.pending) return current.pending;
+  }
+  const pending = loader()
+    .then((value) => {
+      setCache({ token, value, expiresAt: Date.now() + SLACK_LIST_CACHE_TTL_MS });
+      return value;
+    })
+    .catch((error) => {
+      if (getCache()?.pending === pending) setCache(null);
+      throw error;
+    });
+  setCache({ token, expiresAt: now + SLACK_LIST_CACHE_TTL_MS, pending });
+  return pending;
+}
+
+export async function listSlackChannels(options?: { cached?: boolean }): Promise<SlackChannel[]> {
+  const load = async () => {
+    const channels = new Map<string, SlackChannel>();
+    let cursor = '';
+    const seenCursors = new Set<string>();
+    do {
+      const params = new URLSearchParams({
+        types: 'public_channel,private_channel',
+        exclude_archived: 'true',
+        limit: '200',
+      });
+      if (cursor) params.set('cursor', cursor);
+      const page = channelPage.safeParse(await slackRequest('users.conversations', { params }));
+      if (!page.success) throw new SlackBotError('invalid_channel_list');
+      for (const channel of page.data.channels) {
+        if (channel.is_ext_shared) continue;
+        channels.set(channel.id, { id: channel.id, name: channel.name, isPrivate: channel.is_private ?? false });
+      }
+      cursor = page.data.response_metadata?.next_cursor ?? '';
+      if (cursor && (seenCursors.has(cursor) || seenCursors.size >= 19)) throw new SlackBotError('channel_list_limit');
+      seenCursors.add(cursor);
+    } while (cursor);
+
+    return [...channels.values()].sort((a, b) => a.name.localeCompare(b.name));
+  };
+  if (!options?.cached) return load();
+  return cachedSlackList(
+    () => channelsCache,
+    (entry) => {
+      channelsCache = entry;
+    },
+    load,
+  );
 }
 
 const workspaceMember = z.object({
@@ -156,24 +208,34 @@ function meetingMember(member: z.infer<typeof workspaceMember>): SlackMeetingMem
 }
 
 export async function listSlackMeetingMembers(): Promise<SlackMeetingMember[]> {
-  const members = new Map<string, SlackMeetingMember>();
-  const seenCursors = new Set<string>();
-  let cursor = '';
-  do {
-    const params = new URLSearchParams({ limit: '200' });
-    if (cursor) params.set('cursor', cursor);
-    const page = memberPage.safeParse(await slackRequest('users.list', { params }));
-    if (!page.success) throw new SlackBotError('invalid_member_list');
-    for (const item of page.data.members) {
-      const member = meetingMember(item);
-      if (member) members.set(member.id, member);
-    }
-    cursor = page.data.response_metadata?.next_cursor ?? '';
-    if (cursor && (seenCursors.has(cursor) || seenCursors.size >= 19)) throw new SlackBotError('member_list_limit');
-    seenCursors.add(cursor);
-  } while (cursor);
+  return cachedSlackList(
+    () => membersCache,
+    (entry) => {
+      membersCache = entry;
+    },
+    async () => {
+      const members = new Map<string, SlackMeetingMember>();
+      const seenCursors = new Set<string>();
+      let cursor = '';
+      do {
+        const params = new URLSearchParams({ limit: '200' });
+        if (cursor) params.set('cursor', cursor);
+        const page = memberPage.safeParse(await slackRequest('users.list', { params }));
+        if (!page.success) throw new SlackBotError('invalid_member_list');
+        for (const item of page.data.members) {
+          const member = meetingMember(item);
+          if (member) members.set(member.id, member);
+        }
+        cursor = page.data.response_metadata?.next_cursor ?? '';
+        if (cursor && (seenCursors.has(cursor) || seenCursors.size >= 19)) throw new SlackBotError('member_list_limit');
+        seenCursors.add(cursor);
+      } while (cursor);
 
-  return [...members.values()].sort((a, b) => a.name.localeCompare(b.name, 'ko') || a.handle.localeCompare(b.handle));
+      return [...members.values()].sort(
+        (a, b) => a.name.localeCompare(b.name, 'ko') || a.handle.localeCompare(b.handle),
+      );
+    },
+  );
 }
 
 export type SlackWorkspaceUser = {
