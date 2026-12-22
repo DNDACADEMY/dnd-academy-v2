@@ -121,6 +121,7 @@ export async function readNoticeForDelivery(target: SlackNoticeTarget) {
               revision: weeklySlackNotices.revision,
               state: weeklySlackNotices.state,
               scheduled_at: weeklySlackNotices.scheduledAt,
+              slack_ts: weeklySlackNotices.slackTs,
             })
             .from(weeklySlackNotices)
             .where(and(eq(weeklySlackNotices.cohortId, target.cohortId), eq(weeklySlackNotices.week, target.week)))
@@ -131,6 +132,7 @@ export async function readNoticeForDelivery(target: SlackNoticeTarget) {
               revision: standaloneSlackNotices.revision,
               state: standaloneSlackNotices.state,
               scheduled_at: standaloneSlackNotices.scheduledAt,
+              slack_ts: standaloneSlackNotices.slackTs,
             })
             .from(standaloneSlackNotices)
             .where(
@@ -151,7 +153,7 @@ export async function readNoticeForDelivery(target: SlackNoticeTarget) {
   const cohort = cohortRows.at(0);
   if (!notice || !cohort) return null;
   return {
-    notice: notice as Pick<SlackNotice, 'channel_id' | 'revision' | 'state' | 'scheduled_at'>,
+    notice: notice as Pick<SlackNotice, 'channel_id' | 'revision' | 'state' | 'scheduled_at' | 'slack_ts'>,
     ordinal: cohort.ordinal,
     period: (periodRows.at(0) as WeeklyPeriod | undefined) ?? undefined,
   };
@@ -347,6 +349,135 @@ export async function claimNoticeDelivery(
             action === 'cancel'
               ? sql`${standaloneSlackNotices.state} = 'scheduled' and ${standaloneSlackNotices.scheduledAt} > now() + interval '5 minutes'`
               : sql`${standaloneSlackNotices.state} in ('draft', 'failed')`,
+          ),
+        )
+        .returning(standaloneSelection);
+      const claimed = rows.at(0);
+      if (!claimed) throw new DatabaseError('40001');
+      return claimed as StandaloneNotice;
+    }),
+  );
+}
+
+export async function updateSentNoticeContent(
+  target: SlackNoticeTarget,
+  actor: string,
+  revision: number,
+  title: string,
+  body: string,
+): Promise<Notice> {
+  return withDbError(() =>
+    cmsDb().transaction(async (tx) => {
+      await requireAdmin(tx, actor, 'content');
+      if ('week' in target) {
+        const rows = await tx
+          .update(weeklySlackNotices)
+          .set({
+            title,
+            body,
+            revision: sql`${weeklySlackNotices.revision} + 1`,
+            updatedAt: sql`now()`,
+          })
+          .where(
+            and(
+              eq(weeklySlackNotices.cohortId, target.cohortId),
+              eq(weeklySlackNotices.week, target.week),
+              eq(weeklySlackNotices.revision, revision),
+              eq(weeklySlackNotices.state, 'sent'),
+            ),
+          )
+          .returning(weeklySelection);
+        const updated = rows.at(0);
+        if (!updated) throw new DatabaseError('40001');
+        return updated as WeeklyNotice;
+      }
+
+      const rows = await tx
+        .update(standaloneSlackNotices)
+        .set({
+          title,
+          body,
+          revision: sql`${standaloneSlackNotices.revision} + 1`,
+        })
+        .where(
+          and(
+            eq(standaloneSlackNotices.id, target.noticeId),
+            eq(standaloneSlackNotices.cohortId, target.cohortId),
+            eq(standaloneSlackNotices.revision, revision),
+            eq(standaloneSlackNotices.state, 'sent'),
+          ),
+        )
+        .returning(standaloneSelection);
+      const updated = rows.at(0);
+      if (!updated) throw new DatabaseError('40001');
+      return updated as StandaloneNotice;
+    }),
+  );
+}
+
+export async function claimNoticeResend(
+  target: SlackNoticeTarget,
+  actor: string,
+  revision: number,
+  channelId: string,
+  title: string,
+  body: string,
+): Promise<Notice> {
+  return withDbError(() =>
+    cmsDb().transaction(async (tx) => {
+      await requireAdmin(tx, actor, 'content');
+      if ('week' in target) {
+        const rows = await tx
+          .update(weeklySlackNotices)
+          .set({
+            channelId,
+            title,
+            body,
+            state: 'sending',
+            slackTs: null,
+            sentAt: null,
+            scheduledAt: null,
+            slackScheduledId: null,
+            deliveryRef: null,
+            deliveryCheckedAt: null,
+            revision: sql`${weeklySlackNotices.revision} + 1`,
+            updatedAt: sql`now()`,
+          })
+          .where(
+            and(
+              eq(weeklySlackNotices.cohortId, target.cohortId),
+              eq(weeklySlackNotices.week, target.week),
+              eq(weeklySlackNotices.revision, revision),
+              eq(weeklySlackNotices.state, 'sent'),
+            ),
+          )
+          .returning(weeklySelection);
+        const claimed = rows.at(0);
+        if (!claimed) throw new DatabaseError('40001');
+        return claimed as WeeklyNotice;
+      }
+
+      const rows = await tx
+        .update(standaloneSlackNotices)
+        .set({
+          channelId,
+          title,
+          body,
+          state: 'sending',
+          slackTs: null,
+          sentAt: null,
+          scheduledAt: null,
+          slackScheduledId: null,
+          deliveryRef: null,
+          deliveryCheckedAt: null,
+          revision: sql`${standaloneSlackNotices.revision} + 1`,
+        })
+        .where(
+          and(
+            eq(standaloneSlackNotices.id, target.noticeId),
+            eq(standaloneSlackNotices.cohortId, target.cohortId),
+            eq(standaloneSlackNotices.revision, revision),
+            eq(standaloneSlackNotices.state, 'sent'),
           ),
         )
         .returning(standaloneSelection);
