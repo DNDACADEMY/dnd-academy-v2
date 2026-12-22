@@ -119,11 +119,10 @@ export function formatSlackNotice(
   week: number | undefined,
   title: string,
   body: string,
-  period?: WeeklyPeriod,
+  _period?: WeeklyPeriod,
   plainText = false,
 ) {
   const safe = (value: string) => (plainText ? value : escapeSlackNoticeMrkdwn(value));
-  const dates = period ? `\n활동 기간 ${period.starts_on} ~ ${period.ends_on} (KST)` : '';
   const label = week === undefined ? '별도 공지' : `${week}주차 공지`;
-  return `DND ${ordinal}기 · ${label}${dates}\n${safe(title)}\n\n${safe(body)}`;
+  return `DND ${ordinal}기 · ${label}\n${safe(title)}\n\n${safe(body)}`;
 }
