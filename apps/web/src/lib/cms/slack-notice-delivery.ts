@@ -3,6 +3,7 @@ import {
   cancelScheduledSlackMessage,
   findScheduledSlackReceipt,
   listSlackChannels,
+  listSlackMeetingMembers,
   postSlackMessage,
   scheduleSlackMessage,
   SlackBotError,
@@ -45,6 +46,10 @@ export class SlackNoticeDeliveryError extends Error {
 
 export function readNoticeChannels() {
   return slackBotConfigured() ? listSlackChannels().catch(() => null) : Promise.resolve(null);
+}
+
+export function readNoticeMembers() {
+  return slackBotConfigured() ? listSlackMeetingMembers().catch(() => null) : Promise.resolve(null);
 }
 
 export async function requireNoticeChannel(channelId: string) {

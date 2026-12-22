@@ -189,6 +189,7 @@ export default function WeeklyNoticesPanel({ cohortId, initialWeek }: { cohortId
                 target={{ week }}
                 notice={notice}
                 channels={workspace.channels}
+                members={workspace.members}
                 period={periodsByWeek.get(week)}
                 defaultChannelId={defaultChannelId}
                 busy={busy}
