@@ -13,7 +13,7 @@ import {
 } from './admissions-contract';
 import { cmsDb, withDbError } from './db';
 import { DatabaseError } from './db';
-import { recordAudit, requireAdmin } from './db-helpers';
+import { recordAudit, requireAdmin, requireAdminRead } from './db-helpers';
 import { blindIndex, decryptIdentity, encryptIdentity } from './identity';
 import { admissionEvents, applicationResults, applications, cohorts } from './schema';
 
@@ -39,7 +39,7 @@ export async function readAdmissions(
   const indexed = identity && hashes(identity);
   return withDbError(async () => {
     const db = cmsDb();
-    await requireAdmin(db, actor, 'admissions');
+    await requireAdminRead(db, actor, 'admissions');
     const [cohortRows, eventRows, matchRows] = await Promise.all([
       db.select({ id: cohorts.id, ordinal: cohorts.ordinal }).from(cohorts).orderBy(desc(cohorts.ordinal)),
       db.select(eventSelection).from(admissionEvents).orderBy(desc(admissionEvents.id)),
@@ -93,7 +93,7 @@ export async function readAdmissionsSelection(
 ): Promise<AdmissionsState['cohorts'] | AdmissionsEventSelection | AdmissionsState['match'] | AdmissionsApplicantList> {
   return withDbError(async () => {
     const db = cmsDb();
-    await requireAdmin(db, actor, 'admissions');
+    await requireAdminRead(db, actor, 'admissions');
     if (selection.scope === 'cohorts') {
       return db.select({ id: cohorts.id, ordinal: cohorts.ordinal }).from(cohorts).orderBy(desc(cohorts.ordinal));
     }

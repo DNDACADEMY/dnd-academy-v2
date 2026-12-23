@@ -6,7 +6,7 @@ import { and, eq, inArray } from 'drizzle-orm';
 
 import type { positions } from './admissions-contract';
 import { cmsDb, DatabaseError, withDbError } from './db';
-import { recordAudit, requireAdmin } from './db-helpers';
+import { recordAudit, requireAdminRead } from './db-helpers';
 import { decryptIdentity } from './identity';
 import { onboardingMailConfigured } from './onboarding';
 import { type EmailTemplateKind, OnboardingValidationError } from './onboarding-contract';
@@ -195,7 +195,7 @@ function selectTemplate(settings: ReturnType<typeof resolveOnboardingSettings>, 
 async function loadCohortAndSettings(actor: string, cohortId: number) {
   return withDbError(async () => {
     const db = cmsDb();
-    await requireAdmin(db, actor, 'admissions');
+    await requireAdminRead(db, actor, 'admissions');
     const [cohortRows, settingsRows] = await Promise.all([
       db.select({ id: cohorts.id, ordinal: cohorts.ordinal }).from(cohorts).where(eq(cohorts.id, cohortId)).limit(1),
       db.select().from(admissionOnboardingSettings).where(eq(admissionOnboardingSettings.cohortId, cohortId)).limit(1),

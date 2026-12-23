@@ -1,7 +1,7 @@
 import { beforeEach, expect, it, vi } from 'vitest';
 
 import { cmsDb } from './db';
-import { recordAudit, requireAdmin } from './db-helpers';
+import { recordAudit, requireAdminRead } from './db-helpers';
 import { encryptIdentity } from './identity';
 import { OnboardingValidationError } from './onboarding-contract';
 import { renderOnboardingTemplate, sendOnboardingEmails, type OnboardingMailSender } from './onboarding-mailer';
@@ -12,7 +12,7 @@ vi.mock('./db', async (importOriginal) => {
   return { ...actual, cmsDb: vi.fn<typeof cmsDb>() };
 });
 vi.mock('./db-helpers', () => ({
-  requireAdmin: vi.fn<typeof requireAdmin>(),
+  requireAdminRead: vi.fn<typeof requireAdminRead>(),
   recordAudit: vi.fn<typeof recordAudit>(),
 }));
 
