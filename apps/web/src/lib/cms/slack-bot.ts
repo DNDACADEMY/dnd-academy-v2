@@ -1,4 +1,7 @@
 import 'server-only';
+import { createHash } from 'node:crypto';
+
+import { unstable_cache } from 'next/cache';
 import { z } from 'zod';
 
 import { slackMemberId, type SlackMeetingMember } from './regular-meeting-contract';
@@ -92,6 +95,7 @@ async function slackRequest(
 }
 
 const SLACK_LIST_CACHE_TTL_MS = 60_000;
+const SLACK_LIST_CACHE_TTL_SECONDS = 60;
 
 type TimedCacheEntry<T> = {
   token: string;
@@ -108,7 +112,25 @@ export function resetSlackBotCache() {
   membersCache = null;
 }
 
+function tokenFingerprint(token: string) {
+  return createHash('sha256').update(token).digest('hex').slice(0, 12);
+}
+
+async function loadWithSharedCache<T>(cacheKey: string, token: string, loader: () => Promise<T>): Promise<T> {
+  if (process.env.VITEST) return loader();
+  const cachedLoader = unstable_cache(loader, ['slack-bot', cacheKey, tokenFingerprint(token)], {
+    revalidate: SLACK_LIST_CACHE_TTL_SECONDS,
+  });
+  try {
+    return await cachedLoader();
+  } catch (error) {
+    if (error instanceof SlackBotError) throw error;
+    return loader();
+  }
+}
+
 async function cachedSlackList<T>(
+  cacheKey: string,
   getCache: () => TimedCacheEntry<T> | null,
   setCache: (entry: TimedCacheEntry<T> | null) => void,
   loader: () => Promise<T>,
@@ -120,7 +142,7 @@ async function cachedSlackList<T>(
     if (current.value && current.expiresAt > now) return current.value;
     if (current.pending) return current.pending;
   }
-  const pending = loader()
+  const pending = loadWithSharedCache(cacheKey, token, loader)
     .then((value) => {
       setCache({ token, value, expiresAt: Date.now() + SLACK_LIST_CACHE_TTL_MS });
       return value;
@@ -160,6 +182,7 @@ export async function listSlackChannels(options?: { cached?: boolean }): Promise
   };
   if (!options?.cached) return load();
   return cachedSlackList(
+    'channels',
     () => channelsCache,
     (entry) => {
       channelsCache = entry;
@@ -210,6 +233,7 @@ function meetingMember(member: z.infer<typeof workspaceMember>): SlackMeetingMem
 
 export async function listSlackMeetingMembers(): Promise<SlackMeetingMember[]> {
   return cachedSlackList(
+    'members',
     () => membersCache,
     (entry) => {
       membersCache = entry;
