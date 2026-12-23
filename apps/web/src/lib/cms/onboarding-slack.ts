@@ -6,7 +6,15 @@ import { recordAudit, requireAdmin } from './db-helpers';
 import { decryptIdentity } from './identity';
 import { OnboardingValidationError, type SlackStatus } from './onboarding-contract';
 import { admissionOnboardingMembers } from './schema';
-import { listSlackWorkspaceUsers, SlackBotError, type SlackWorkspaceUser } from './slack-bot';
+import {
+  listSlackChannelMemberIds,
+  listSlackMeetingMembers,
+  listSlackWorkspaceUsers,
+  postSlackDirectMessage,
+  SlackBotError,
+  type SlackWorkspaceUser,
+} from './slack-bot';
+import { escapeSlackNoticeMrkdwn } from './slack-notice-contract';
 
 export type SlackSyncSummary = {
   checked: number;
@@ -112,4 +120,100 @@ export async function syncOnboardingSlack(actor: string, cohortId: number): Prom
       return summary;
     }),
   );
+}
+
+export type SlackDmDeliveryResult = {
+  name: string;
+  userId: string | null;
+  displayName: string | null;
+  dmChannel: string | null;
+  ts: string | null;
+  ok: boolean;
+  error?: string;
+};
+
+export type SlackDmSummary = {
+  sent: number;
+  failed: number;
+  results: SlackDmDeliveryResult[];
+};
+
+export async function sendOnboardingSlackDm(
+  actor: string,
+  input: { cohortId: number; channelId: string; names: string[]; template: string },
+): Promise<SlackDmSummary> {
+  await withDbError(() =>
+    cmsDb().transaction(async (tx) => {
+      await requireAdmin(tx, actor, 'admissions');
+    }),
+  );
+
+  const [channelMemberIds, members] = await Promise.all([
+    listSlackChannelMemberIds(input.channelId),
+    listSlackMeetingMembers(),
+  ]);
+  const inChannel = new Set(channelMemberIds);
+  const channelMembers = members.filter((member) => inChannel.has(member.id));
+
+  const results: SlackDmDeliveryResult[] = [];
+  let sent = 0;
+  let failed = 0;
+
+  for (const name of input.names) {
+    const matches = channelMembers.filter(
+      (member) =>
+        member.name.trim() === name ||
+        member.realName.trim() === name ||
+        member.name.trim().endsWith(` ${name}`) ||
+        member.name.trim().endsWith(`]${name}`),
+    );
+    if (matches.length !== 1) {
+      failed += 1;
+      results.push({
+        name,
+        userId: null,
+        displayName: null,
+        dmChannel: null,
+        ts: null,
+        ok: false,
+        error: matches.length === 0 ? '채널에서 멤버를 찾을 수 없습니다.' : '채널 내 동명이인이 여러 명입니다.',
+      });
+      continue;
+    }
+
+    const target = matches[0];
+    const text = escapeSlackNoticeMrkdwn(input.template.replaceAll('{{이름}}', name));
+    try {
+      const delivered = await postSlackDirectMessage(target.id, text);
+      sent += 1;
+      results.push({
+        name,
+        userId: target.id,
+        displayName: target.name,
+        dmChannel: delivered.channel,
+        ts: delivered.ts,
+        ok: true,
+      });
+    } catch (error) {
+      failed += 1;
+      results.push({
+        name,
+        userId: target.id,
+        displayName: target.name,
+        dmChannel: null,
+        ts: null,
+        ok: false,
+        error: error instanceof SlackBotError ? error.code : 'unexpected_error',
+      });
+    }
+  }
+
+  await withDbError(() =>
+    cmsDb().transaction(async (tx) => {
+      await requireAdmin(tx, actor, 'admissions');
+      await recordAudit(tx, actor, 'onboarding.send-slack-dm', `${input.cohortId}:${sent}/${input.names.length}`);
+    }),
+  );
+
+  return { sent, failed, results };
 }
