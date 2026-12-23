@@ -23,6 +23,7 @@ import {
   templateKindShortLabels,
   type TrackFilter,
 } from './admissions-onboarding-shared';
+import { AdmissionsOnboardingSlackDmPanel } from './admissions-onboarding-slack-dm';
 
 import styles from './styles.module.scss';
 
@@ -45,6 +46,7 @@ export function AdmissionsOnboarding({
   );
   const [showSyncPanel, setShowSyncPanel] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
+  const [showSlackDm, setShowSlackDm] = useState(false);
   const [showAddInternal, setShowAddInternal] = useState(false);
   const [editingInternal, setEditingInternal] = useState<OnboardingMemberItem | null>(null);
   const [bulkTemplateKind, setBulkTemplateKind] = useState<EmailTemplateKind>('INITIAL_PASS');
@@ -474,7 +476,20 @@ export function AdmissionsOnboarding({
                   type="button"
                   className={styles.secondary}
                   onClick={() => {
+                    setShowSlackDm((prev) => !prev);
+                    setShowSettings(false);
+                    setShowAddInternal(false);
+                    setShowSyncPanel(false);
+                  }}
+                >
+                  {showSlackDm ? '디디 DM 닫기' : '디디 DM 발송'}
+                </button>
+                <button
+                  type="button"
+                  className={styles.secondary}
+                  onClick={() => {
                     setShowSettings((prev) => !prev);
+                    setShowSlackDm(false);
                     setShowAddInternal(false);
                     setShowSyncPanel(false);
                   }}
@@ -593,6 +608,10 @@ export function AdmissionsOnboarding({
                 </button>
               </div>
             </section>
+          )}
+
+          {showSlackDm && (
+            <AdmissionsOnboardingSlackDmPanel cohortId={cohort.id} cohortOrdinal={cohort.ordinal} busy={busy} />
           )}
 
           {showSettings && workspace && (
