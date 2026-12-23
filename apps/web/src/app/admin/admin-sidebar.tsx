@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { type ReactNode, useId, useRef } from 'react';
+import { type ReactNode, Suspense, use, useId, useRef } from 'react';
 
 import { DNDLogo } from '@/lib/assets/logos';
 
@@ -10,8 +10,24 @@ import AdminLinkStatus from './link-status';
 
 import styles from './styles.module.scss';
 
-export type AdminNavItem = { label: string; href: AdminHref; current?: boolean; count?: number };
+export type AdminNavItem = {
+  label: string;
+  href: AdminHref;
+  current?: boolean;
+  count?: number;
+  countPromise?: Promise<number | null>;
+};
 export type AdminNavGroup = { label: string; items: AdminNavItem[] };
+
+function DeferredCountPill({ promise }: { promise: Promise<number | null> }) {
+  const count = use(promise);
+  if (!count || count <= 0) return null;
+  return (
+    <span className={styles.pill} data-tone="warning" aria-label={`승인 대기 ${count}건`}>
+      {count}
+    </span>
+  );
+}
 
 function AdminNavigation({ groups, onNavigate }: { groups: AdminNavGroup[]; onNavigate?: () => void }) {
   return (
@@ -29,11 +45,15 @@ function AdminNavigation({ groups, onNavigate }: { groups: AdminNavGroup[]; onNa
                 onNavigate={onNavigate}
               >
                 {item.label}
-                {Boolean(item.count && item.count > 0) && (
+                {item.count && item.count > 0 ? (
                   <span className={styles.pill} data-tone="warning" aria-label={`승인 대기 ${item.count}건`}>
                     {item.count}
                   </span>
-                )}
+                ) : item.countPromise ? (
+                  <Suspense fallback={null}>
+                    <DeferredCountPill promise={item.countPromise} />
+                  </Suspense>
+                ) : null}
                 <AdminLinkStatus />
               </Link>
             ))}

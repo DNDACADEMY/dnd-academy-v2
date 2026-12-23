@@ -1,14 +1,26 @@
+import dynamic from 'next/dynamic';
 import Link from 'next/link';
 
+import type { MeetingPanelData } from '@/lib/cms/regular-meeting-contract';
+import type { SlackAdmissionView } from '@/lib/cms/slack-admissions-contract';
+import type { StandaloneNoticeWorkspace, WeeklyNoticeWorkspace } from '@/lib/cms/slack-notice-contract';
+
 import { adminHref, type adminRoute } from './admin-route';
-import RegularMeetingsPanel from './regular-meetings-panel';
-import { SlackAdmissionsPanel } from './slack-admissions-panel';
-import StandaloneNoticesPanel from './standalone-notices-panel';
-import WeeklyNoticesPanel from './weekly-notices-panel';
 
 import styles from './styles.module.scss';
 
+const RegularMeetingsPanel = dynamic(() => import('./regular-meetings-panel'));
+const SlackAdmissionsPanel = dynamic(() => import('./slack-admissions-panel').then((mod) => mod.SlackAdmissionsPanel));
+const StandaloneNoticesPanel = dynamic(() => import('./standalone-notices-panel'));
+const WeeklyNoticesPanel = dynamic(() => import('./weekly-notices-panel'));
+
 type SlackTab = Extract<ReturnType<typeof adminRoute>, { section: 'weekly-notices' }>['tab'];
+
+export type AdminSlackInitialData =
+  | { tab: 'weekly'; workspace: WeeklyNoticeWorkspace }
+  | { tab: 'standalone'; workspace: StandaloneNoticeWorkspace }
+  | { tab: 'regular-meetings'; data: MeetingPanelData }
+  | { tab: 'recruitment-alerts'; view: SlackAdmissionView };
 
 export default function AdminSlackWorkspace({
   tab,
@@ -17,6 +29,7 @@ export default function AdminSlackWorkspace({
   week,
   hasAdmissions,
   hasContent,
+  initialData,
 }: {
   tab: SlackTab;
   cohortId?: number;
@@ -24,6 +37,7 @@ export default function AdminSlackWorkspace({
   week?: number;
   hasAdmissions: boolean;
   hasContent: boolean;
+  initialData?: AdminSlackInitialData;
 }) {
   const showWeeklyNotices = tab === 'weekly';
   const showStandaloneNotices = tab === 'standalone';
@@ -61,13 +75,22 @@ export default function AdminSlackWorkspace({
         </nav>
       )}
       {showWeeklyNotices ? (
-        <WeeklyNoticesPanel key={`${cohortId}:${week}`} cohortId={cohortId} initialWeek={week} />
+        <WeeklyNoticesPanel
+          key={`${cohortId}:${week}`}
+          cohortId={cohortId}
+          initialWeek={week}
+          initialWorkspace={initialData?.tab === 'weekly' ? initialData.workspace : undefined}
+        />
       ) : showStandaloneNotices ? (
-        <StandaloneNoticesPanel key={cohortId} cohortId={cohortId} />
+        <StandaloneNoticesPanel
+          key={cohortId}
+          cohortId={cohortId}
+          initialWorkspace={initialData?.tab === 'standalone' ? initialData.workspace : undefined}
+        />
       ) : tab === 'regular-meetings' ? (
-        <RegularMeetingsPanel />
+        <RegularMeetingsPanel initialData={initialData?.tab === 'regular-meetings' ? initialData.data : undefined} />
       ) : (
-        <SlackAdmissionsPanel />
+        <SlackAdmissionsPanel initialView={initialData?.tab === 'recruitment-alerts' ? initialData.view : undefined} />
       )}
     </section>
   );

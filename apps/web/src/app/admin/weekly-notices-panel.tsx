@@ -16,8 +16,16 @@ import editorStyles from './weekly-notices.module.scss';
 
 const endpoint = '/api/admin/weekly-notices';
 
-export default function WeeklyNoticesPanel({ cohortId, initialWeek }: { cohortId?: number; initialWeek?: number }) {
-  const [workspace, setWorkspace] = useState<WeeklyNoticeWorkspace>();
+export default function WeeklyNoticesPanel({
+  cohortId,
+  initialWeek,
+  initialWorkspace,
+}: {
+  cohortId?: number;
+  initialWeek?: number;
+  initialWorkspace?: WeeklyNoticeWorkspace;
+}) {
+  const [workspace, setWorkspace] = useState<WeeklyNoticeWorkspace | undefined>(initialWorkspace);
   const [chosenWeek, setChosenWeek] = useState<number>();
   const [refresh, setRefresh] = useState(0);
   const [unsaved, setUnsaved] = useState(false);
@@ -26,7 +34,7 @@ export default function WeeklyNoticesPanel({ cohortId, initialWeek }: { cohortId
   useUnsavedChanges(unsaved);
 
   useEffect(() => {
-    if (!cohortId) return;
+    if (!cohortId || (refresh === 0 && initialWorkspace !== undefined)) return;
     const aborter = new AbortController();
     fetch(`${endpoint}?cohort=${cohortId}`, { cache: 'no-store', signal: aborter.signal })
       .then(noticeResult<WeeklyNoticeWorkspace>)
@@ -40,7 +48,7 @@ export default function WeeklyNoticesPanel({ cohortId, initialWeek }: { cohortId
           setError(cause instanceof Error ? cause.message : '주차 공지를 불러오지 못했습니다.');
       });
     return () => aborter.abort();
-  }, [cohortId, refresh]);
+  }, [cohortId, refresh, initialWorkspace]);
 
   const cohort = workspace?.cohorts.find(({ id }) => id === cohortId);
   const periods = workspace?.periods ?? [];

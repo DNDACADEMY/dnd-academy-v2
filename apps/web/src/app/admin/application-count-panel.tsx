@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react';
 
 import {
+  type ApplicationCountHistoryRow,
   type ApplicationCounts,
   type ApplicationTrack,
   applicationTracks,
@@ -28,28 +29,59 @@ const time = new Intl.DateTimeFormat('ko-KR', {
 });
 const tracks = Object.entries(applicationTracks) as [ApplicationTrack, string][];
 
-export function ApplicationCountPanel({ cohortNumber }: { cohortNumber?: number }) {
+export function ApplicationCountPanel({
+  cohortNumber,
+  initialData,
+  initialDailyHistory,
+}: {
+  cohortNumber?: number;
+  initialData?: ApplicationCounts;
+  initialDailyHistory?: { through: string; rows: ApplicationCountHistoryRow[] };
+}) {
   return (
     <section className={adminStyles.card} aria-labelledby="application-count-heading">
       <div className={styles.heading}>
         <h2 id="application-count-heading">접수 현황</h2>
         {cohortNumber && <span className={adminStyles.muted}>{cohortNumber}기</span>}
       </div>
-      {cohortNumber ? <Counts key={cohortNumber} ordinal={cohortNumber} /> : <p>등록된 기수가 없습니다.</p>}
+      {cohortNumber ? (
+        <Counts
+          key={cohortNumber}
+          ordinal={cohortNumber}
+          initialData={initialData}
+          initialDailyHistory={initialDailyHistory}
+        />
+      ) : (
+        <p>등록된 기수가 없습니다.</p>
+      )}
     </section>
   );
 }
 
-function Counts({ ordinal }: { ordinal: number }) {
-  const [data, setData] = useState<ApplicationCounts>();
+function Counts({
+  ordinal,
+  initialData,
+  initialDailyHistory,
+}: {
+  ordinal: number;
+  initialData?: ApplicationCounts;
+  initialDailyHistory?: { through: string; rows: ApplicationCountHistoryRow[] };
+}) {
+  const [data, setData] = useState<ApplicationCounts | undefined>(initialData);
   const [error, setError] = useState('');
   const [permissionDenied, setPermissionDenied] = useState(false);
-  const [busy, setBusy] = useState(true);
+  const [busy, setBusy] = useState(initialData === undefined);
   const [refresh, setRefresh] = useState(0);
 
   useEffect(() => {
     const controller = new AbortController();
     let timer: ReturnType<typeof setTimeout>;
+    function scheduleNext() {
+      // Query the stored snapshot after the hourly collector has had time to write it.
+      const now = Date.now();
+      const next = (Math.floor((now - refreshOffsetMs) / hourMs) + 1) * hourMs + refreshOffsetMs;
+      timer = setTimeout(load, next - now);
+    }
     async function load() {
       setBusy(true);
       try {
@@ -78,20 +110,21 @@ function Counts({ ordinal }: { ordinal: number }) {
       } finally {
         if (!controller.signal.aborted) {
           setBusy(false);
-          // Query the stored snapshot after the hourly collector has had time to write it.
-          const now = Date.now();
-          const next = (Math.floor((now - refreshOffsetMs) / hourMs) + 1) * hourMs + refreshOffsetMs;
-          timer = setTimeout(load, next - now);
+          scheduleNext();
         }
       }
     }
 
-    void load();
+    if (refresh === 0 && initialData !== undefined) {
+      scheduleNext();
+    } else {
+      void load();
+    }
     return () => {
       controller.abort();
       clearTimeout(timer);
     };
-  }, [ordinal, refresh]);
+  }, [ordinal, refresh, initialData]);
 
   const { complete, total } = summarizeApplicationCounts(data);
   const unclassified = data?.development?.unclassified ?? 0;
@@ -178,7 +211,14 @@ function Counts({ ordinal }: { ordinal: number }) {
           '모집 기간 중 매시 정각에 집계합니다.'
         )}
       </p>
-      {data?.hourAt && <ApplicationCountHistory ordinal={ordinal} latestHour={data.hourAt} refresh={refresh} />}
+      {data?.hourAt && (
+        <ApplicationCountHistory
+          ordinal={ordinal}
+          latestHour={data.hourAt}
+          refresh={refresh}
+          initialDaily={initialDailyHistory}
+        />
+      )}
       {!permissionDenied && <RecruitmentAnalyticsPanel ordinal={ordinal} />}
     </>
   );

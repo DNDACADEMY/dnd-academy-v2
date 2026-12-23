@@ -1,3 +1,5 @@
+import { memo, useState } from 'react';
+
 import {
   type EmailTemplateKind,
   type OnboardingMemberItem,
@@ -19,30 +21,30 @@ import {
 
 import styles from './styles.module.scss';
 
-export function AdmissionsOnboardingMemberRow({
+export type OnboardingMemberRowActions = {
+  toggleSelect: (memberId: number) => void;
+  saveMemo: (member: OnboardingMemberItem, value: string) => void;
+  saveRank: (member: OnboardingMemberItem, rawValue: string) => void;
+  changeSlack: (member: OnboardingMemberItem, status: SlackStatus) => void;
+  resetSlackAuto: (member: OnboardingMemberItem) => void;
+  changeOt: (member: OnboardingMemberItem, status: OtStatus) => void;
+  sendEmail: (member: OnboardingMemberItem, kind: EmailTemplateKind, resend: boolean) => void;
+  promote: (member: OnboardingMemberItem) => void;
+  demote: (member: OnboardingMemberItem) => void;
+  withdraw: (member: OnboardingMemberItem) => void;
+  restore: (member: OnboardingMemberItem) => void;
+  editInternal: (member: OnboardingMemberItem) => void;
+  deleteInternal: (member: OnboardingMemberItem) => void;
+};
+
+export const AdmissionsOnboardingMemberRow = memo(function AdmissionsOnboardingMemberRow({
   member,
   sectionStage,
   bulkTemplateKind,
   selected,
   busy,
   mailConfigured,
-  memoDraft,
-  rankDraft,
-  onToggleSelect,
-  onMemoDraftChange,
-  onSaveMemo,
-  onRankDraftChange,
-  onSaveRank,
-  onSlackChange,
-  onSlackAutoReset,
-  onOtChange,
-  onSendEmail,
-  onPromote,
-  onDemote,
-  onWithdraw,
-  onRestore,
-  onEditInternal,
-  onDeleteInternal,
+  actions,
 }: {
   member: OnboardingMemberItem;
   sectionStage: 'CONFIRMED' | 'INTERNAL' | 'WAITLIST' | 'WITHDRAWN';
@@ -50,24 +52,22 @@ export function AdmissionsOnboardingMemberRow({
   selected: boolean;
   busy: boolean;
   mailConfigured: boolean;
-  memoDraft: string | undefined;
-  rankDraft: string | undefined;
-  onToggleSelect: () => void;
-  onMemoDraftChange: (value: string) => void;
-  onSaveMemo: (value: string) => void;
-  onRankDraftChange: (value: string) => void;
-  onSaveRank: (value: string) => void;
-  onSlackChange: (status: SlackStatus) => void;
-  onSlackAutoReset: () => void;
-  onOtChange: (status: OtStatus) => void;
-  onSendEmail: (kind: EmailTemplateKind, resend: boolean) => void;
-  onPromote: () => void;
-  onDemote: () => void;
-  onWithdraw: () => void;
-  onRestore: () => void;
-  onEditInternal: () => void;
-  onDeleteInternal: () => void;
+  actions: OnboardingMemberRowActions;
 }) {
+  const [memoDraft, setMemoDraft] = useState<string | null>(null);
+  const [prevMemo, setPrevMemo] = useState(member.memo);
+  if (prevMemo !== member.memo) {
+    setPrevMemo(member.memo);
+    setMemoDraft(null);
+  }
+
+  const [rankDraft, setRankDraft] = useState<string | null>(null);
+  const [prevRank, setPrevRank] = useState(member.waitlistRank);
+  if (prevRank !== member.waitlistRank) {
+    setPrevRank(member.waitlistRank);
+    setRankDraft(null);
+  }
+
   const emailInfo = memberEmailLog(member);
   const badge = entrySourceBadge(member);
   const memoValue = memoDraft ?? member.memo;
@@ -84,6 +84,20 @@ export function AdmissionsOnboardingMemberRow({
     member.initialPassEmail?.status !== 'SENT' &&
     member.waitlistPromotedEmail?.status !== 'SENT';
 
+  function commitMemo() {
+    if (memoValue === member.memo) {
+      setMemoDraft(null);
+      return;
+    }
+    setMemoDraft(null);
+    actions.saveMemo(member, memoValue);
+  }
+
+  function commitRank() {
+    setRankDraft(null);
+    actions.saveRank(member, rankValue);
+  }
+
   return (
     <tr>
       {showCheckboxCol && (
@@ -93,7 +107,7 @@ export function AdmissionsOnboardingMemberRow({
             aria-label={`${member.name} 선택`}
             checked={selected}
             disabled={!canCheck || busy}
-            onChange={onToggleSelect}
+            onChange={() => actions.toggleSelect(member.id)}
           />
         </td>
       )}
@@ -120,12 +134,12 @@ export function AdmissionsOnboardingMemberRow({
             value={rankValue}
             disabled={busy}
             placeholder="-"
-            onChange={(event) => onRankDraftChange(event.target.value)}
-            onBlur={() => onSaveRank(rankValue)}
+            onChange={(event) => setRankDraft(event.target.value)}
+            onBlur={commitRank}
             onKeyDown={(event) => {
               if (event.key === 'Enter') {
                 event.preventDefault();
-                onSaveRank(rankValue);
+                commitRank();
               }
             }}
           />
@@ -139,7 +153,7 @@ export function AdmissionsOnboardingMemberRow({
             data-slack={member.slackStatus}
             value={member.slackStatus}
             disabled={busy}
-            onChange={(event) => onSlackChange(event.target.value as SlackStatus)}
+            onChange={(event) => actions.changeSlack(member, event.target.value as SlackStatus)}
           >
             {slackStatuses.map((status) => (
               <option key={status} value={status}>
@@ -153,7 +167,7 @@ export function AdmissionsOnboardingMemberRow({
               className={`${styles.secondary} ${styles.onboardingCompactBtn}`}
               disabled={busy}
               title="수동 지정 해제하고 슬랙 자동 판별로 복귀"
-              onClick={onSlackAutoReset}
+              onClick={() => actions.resetSlackAuto(member)}
             >
               자동
             </button>
@@ -167,7 +181,7 @@ export function AdmissionsOnboardingMemberRow({
           data-ot={member.otStatus}
           value={member.otStatus}
           disabled={busy}
-          onChange={(event) => onOtChange(event.target.value as OtStatus)}
+          onChange={(event) => actions.changeOt(member, event.target.value as OtStatus)}
         >
           {otStatuses.map((status) => (
             <option key={status} value={status}>
@@ -209,7 +223,7 @@ export function AdmissionsOnboardingMemberRow({
                   ) {
                     return;
                   }
-                  onSendEmail(emailInfo.kind, resend);
+                  actions.sendEmail(member, emailInfo.kind, resend);
                 }}
               >
                 {emailInfo.log?.status === 'SENT' ? '재발송' : '발송'}
@@ -227,12 +241,12 @@ export function AdmissionsOnboardingMemberRow({
           className={styles.onboardingMemoInput}
           value={memoValue}
           disabled={busy}
-          onChange={(event) => onMemoDraftChange(event.target.value)}
-          onBlur={() => onSaveMemo(memoValue)}
+          onChange={(event) => setMemoDraft(event.target.value)}
+          onBlur={commitMemo}
           onKeyDown={(event) => {
             if (event.key === 'Enter') {
               event.preventDefault();
-              onSaveMemo(memoValue);
+              commitMemo();
             }
           }}
           placeholder="메모 입력 후 Enter"
@@ -245,7 +259,7 @@ export function AdmissionsOnboardingMemberRow({
               type="button"
               className={`${styles.primary} ${styles.onboardingCompactBtn}`}
               disabled={busy}
-              onClick={onPromote}
+              onClick={() => actions.promote(member)}
             >
               추합 승격
             </button>
@@ -255,7 +269,7 @@ export function AdmissionsOnboardingMemberRow({
               type="button"
               className={`${styles.secondary} ${styles.onboardingCompactBtn}`}
               disabled={busy}
-              onClick={onDemote}
+              onClick={() => actions.demote(member)}
             >
               추합 취소
             </button>
@@ -267,7 +281,7 @@ export function AdmissionsOnboardingMemberRow({
               disabled={busy}
               onClick={() => {
                 if (!window.confirm(`${member.name}님을 포기 처리할까요?`)) return;
-                onWithdraw();
+                actions.withdraw(member);
               }}
             >
               포기
@@ -277,7 +291,7 @@ export function AdmissionsOnboardingMemberRow({
               type="button"
               className={`${styles.secondary} ${styles.onboardingCompactBtn}`}
               disabled={busy}
-              onClick={onRestore}
+              onClick={() => actions.restore(member)}
             >
               복구
             </button>
@@ -287,7 +301,7 @@ export function AdmissionsOnboardingMemberRow({
               type="button"
               className={`${styles.secondary} ${styles.onboardingCompactBtn}`}
               disabled={busy}
-              onClick={onEditInternal}
+              onClick={() => actions.editInternal(member)}
             >
               수정
             </button>
@@ -299,7 +313,7 @@ export function AdmissionsOnboardingMemberRow({
               disabled={busy}
               onClick={() => {
                 if (!window.confirm(`내부 지원자 ${member.name}님을 삭제할까요?`)) return;
-                onDeleteInternal();
+                actions.deleteInternal(member);
               }}
             >
               삭제
@@ -309,4 +323,4 @@ export function AdmissionsOnboardingMemberRow({
       </td>
     </tr>
   );
-}
+});

@@ -2283,3 +2283,66 @@
   align-items: center;
   gap: 0.35rem;
 }
+
+.panelSkeleton {
+  display: grid;
+  gap: 1rem;
+  padding: 0.25rem 0;
+}
+
+.skeletonHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+}
+
+.skeletonLine {
+  height: 1.1rem;
+  border-radius: 6px;
+  background: linear-gradient(
+    90deg,
+    var(--surface-muted, #f1f5f9) 25%,
+    var(--line, #e2e8f0) 50%,
+    var(--surface-muted, #f1f5f9) 75%
+  );
+  background-size: 200% 100%;
+  animation: admin-skeleton-shimmer 1.4s ease-in-out infinite;
+}
+
+.skeletonTitle {
+  width: 14rem;
+  height: 1.75rem;
+}
+
+.skeletonGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 0.85rem;
+}
+
+.skeletonCard {
+  min-height: 7.5rem;
+  padding: 1rem;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface, #fff);
+  display: grid;
+  gap: 0.65rem;
+  align-content: start;
+}
+
+@keyframes admin-skeleton-shimmer {
+  0% {
+    background-position: 200% 0;
+  }
+  100% {
+    background-position: -200% 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .skeletonLine {
+    animation: none;
+  }
+}
