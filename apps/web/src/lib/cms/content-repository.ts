@@ -5,7 +5,7 @@ import { alias } from 'drizzle-orm/pg-core';
 import type { ContentKind, ContentRecord, ContentSummary } from './content-contract';
 import { cmsDb, type CmsExecutor, withDbError } from './db';
 import { DatabaseError } from './db';
-import { recordAudit, requireAdmin } from './db-helpers';
+import { recordAudit, requireAdmin, requireAdminRead } from './db-helpers';
 import {
   cohorts,
   mediaAssetsTable,
@@ -271,7 +271,7 @@ export async function readEditableContentInTx(
 export async function readEditableContent(actor: string, kind: ContentKind, id?: number): Promise<ContentRecord[]> {
   return withDbError(async () => {
     const db = cmsDb();
-    await requireAdmin(db, actor, 'content');
+    await requireAdminRead(db, actor, 'content');
     return readEditableContentInTx(db, kind, id);
   });
 }
@@ -365,7 +365,7 @@ export async function readContentWorkspace(
 ): Promise<{ rows: ContentSummary[]; initial: ContentRecord | null }> {
   return withDbError(async () => {
     const db = cmsDb();
-    await requireAdmin(db, actor, 'content');
+    await requireAdminRead(db, actor, 'content');
     const [rows, initialRows] = await Promise.all([
       readWorkspaceSummaries(db, kind),
       selectedId !== null ? readEditableContentInTx(db, kind, selectedId) : Promise.resolve([]),
