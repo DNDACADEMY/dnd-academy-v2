@@ -38,6 +38,7 @@ async function slackRequest(
     | 'users.info'
     | 'auth.test'
     | 'conversations.history'
+    | 'conversations.members'
     | 'chat.postMessage'
     | 'chat.update'
     | 'views.open'
@@ -321,6 +322,43 @@ export async function postSlackMessage(
   );
   if (!result.success) throw new SlackBotError('message_status_unknown', undefined, true);
   return result.data.ts;
+}
+
+const channelMembersPage = z.object({
+  members: z.array(z.string()),
+  response_metadata: z.object({ next_cursor: z.string().optional() }).optional(),
+});
+
+export async function listSlackChannelMemberIds(channel: string): Promise<string[]> {
+  const ids = new Set<string>();
+  const seenCursors = new Set<string>();
+  let cursor = '';
+  do {
+    const params = new URLSearchParams({ channel, limit: '200' });
+    if (cursor) params.set('cursor', cursor);
+    const page = channelMembersPage.safeParse(await slackRequest('conversations.members', { params }));
+    if (!page.success) throw new SlackBotError('invalid_channel_members');
+    for (const id of page.data.members) ids.add(id);
+    cursor = page.data.response_metadata?.next_cursor ?? '';
+    if (cursor && (seenCursors.has(cursor) || seenCursors.size >= 19)) throw new SlackBotError('channel_members_limit');
+    seenCursors.add(cursor);
+  } while (cursor);
+  return [...ids];
+}
+
+export async function postSlackDirectMessage(userId: string, text: string): Promise<{ channel: string; ts: string }> {
+  const result = z.object({ channel: z.string().min(1), ts: z.string().regex(/^\d+\.\d+$/) }).safeParse(
+    await slackRequest('chat.postMessage', {
+      body: {
+        channel: userId,
+        text,
+        unfurl_links: false,
+        unfurl_media: false,
+      },
+    }),
+  );
+  if (!result.success) throw new SlackBotError('message_status_unknown', undefined, true);
+  return result.data;
 }
 
 export async function updateSlackMessage(channel: string, ts: string, text: string) {
