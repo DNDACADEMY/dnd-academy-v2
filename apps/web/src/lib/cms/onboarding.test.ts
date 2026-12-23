@@ -1,7 +1,7 @@
 import { beforeEach, expect, it, vi } from 'vitest';
 
 import { cmsDb } from './db';
-import { recordAudit, requireAdmin } from './db-helpers';
+import { recordAudit, requireAdmin, requireAdminRead } from './db-helpers';
 import { blindIndex, encryptIdentity } from './identity';
 import {
   deleteOnboardingMember,
@@ -20,6 +20,7 @@ vi.mock('./db', async (importOriginal) => {
 });
 vi.mock('./db-helpers', () => ({
   requireAdmin: vi.fn<typeof requireAdmin>(),
+  requireAdminRead: vi.fn<typeof requireAdminRead>(),
   recordAudit: vi.fn<typeof recordAudit>(),
 }));
 

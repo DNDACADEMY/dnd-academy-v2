@@ -4,7 +4,7 @@ import { and, desc, eq, sql } from 'drizzle-orm';
 import type { ApplicationCountHistoryRow, ApplicationCounts, CountResult } from './application-count-contract';
 import type { collectApplicationCounts } from './application-counts';
 import { cmsDb, withDbError } from './db';
-import { requireAdmin } from './db-helpers';
+import { requireAdminRead } from './db-helpers';
 import { admissionApplicationCountSnapshots, cohorts, recruitmentControls } from './schema';
 
 type Snapshot = {
@@ -106,7 +106,7 @@ export async function saveApplicationCountSnapshot(input: {
 export async function readApplicationCounts(actor: string, ordinal: number): Promise<ApplicationCounts> {
   const snapshot = await withDbError(async (): Promise<Snapshot | null> => {
     const db = cmsDb();
-    await requireAdmin(db, actor, 'admissions');
+    await requireAdminRead(db, actor, 'admissions');
     const rows = await db
       .select({
         hourAt: admissionApplicationCountSnapshots.hourAt,
@@ -177,7 +177,7 @@ export async function readApplicationCountHistory(
 ): Promise<ApplicationCountHistoryRow[]> {
   return withDbError(async () => {
     const db = cmsDb();
-    await requireAdmin(db, actor, 'admissions');
+    await requireAdminRead(db, actor, 'admissions');
     const rows = await db
       .select({
         hourAt: admissionApplicationCountSnapshots.hourAt,
@@ -218,7 +218,7 @@ export async function readApplicationCountDailyHistory(
 ): Promise<ApplicationCountHistoryRow[]> {
   return withDbError(async () => {
     const db = cmsDb();
-    await requireAdmin(db, actor, 'admissions');
+    await requireAdminRead(db, actor, 'admissions');
     const rows = (await db.execute(sql`
       select
         s.hour_at as "hourAt",

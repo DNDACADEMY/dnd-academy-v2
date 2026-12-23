@@ -25,10 +25,19 @@ const dayMs = 24 * hourMs;
 type Period = '일별' | '시간별';
 type HistoryState = { query: string; rows?: ApplicationCountHistoryRow[]; error?: string };
 
-function useHistory(ordinal: number, query: string | undefined, latestHour: string, refresh: number) {
-  const [state, setState] = useState<HistoryState>();
+function useHistory(
+  ordinal: number,
+  query: string | undefined,
+  latestHour: string,
+  refresh: number,
+  initial?: { query: string; rows: ApplicationCountHistoryRow[] },
+) {
+  const matchesInitial = refresh === 0 && Boolean(initial && query && initial.query === query);
+  const [state, setState] = useState<HistoryState | undefined>(() =>
+    matchesInitial && initial ? { query: initial.query, rows: initial.rows } : undefined,
+  );
   useEffect(() => {
-    if (!query) return;
+    if (!query || matchesInitial) return;
     const requestedQuery = query;
     const controller = new AbortController();
     async function load() {
@@ -47,7 +56,8 @@ function useHistory(ordinal: number, query: string | undefined, latestHour: stri
     }
     void load();
     return () => controller.abort();
-  }, [ordinal, query, latestHour, refresh]);
+  }, [ordinal, query, latestHour, refresh, matchesInitial]);
+  if (matchesInitial && initial) return { query: initial.query, rows: initial.rows };
   return state?.query === query ? state : undefined;
 }
 
@@ -75,17 +85,25 @@ export function ApplicationCountHistory({
   ordinal,
   latestHour,
   refresh,
+  initialDaily,
 }: {
   ordinal: number;
   latestHour: string;
   refresh: number;
+  initialDaily?: { through: string; rows: ApplicationCountHistoryRow[] };
 }) {
   const latestDay = kstDay.format(new Date(latestHour));
   const [chosen, setChosen] = useState('');
   const [period, setPeriod] = useState<Period>('일별');
   const [detailsOpen, setDetailsOpen] = useState(false);
   const day = chosen && chosen <= latestDay ? chosen : latestDay;
-  const daily = useHistory(ordinal, period === '일별' ? 'through=' + day : undefined, latestHour, refresh);
+  const daily = useHistory(
+    ordinal,
+    period === '일별' ? 'through=' + day : undefined,
+    latestHour,
+    refresh,
+    initialDaily ? { query: 'through=' + initialDaily.through, rows: initialDaily.rows } : undefined,
+  );
   const hourly = useHistory(
     ordinal,
     period === '시간별' || detailsOpen ? 'day=' + day : undefined,

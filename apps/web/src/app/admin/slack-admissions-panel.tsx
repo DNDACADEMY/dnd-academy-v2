@@ -135,11 +135,12 @@ function SummaryForm({
   );
 }
 
-export function SlackAdmissionsPanel() {
-  const [view, setView] = useState<SlackAdmissionView>();
+export function SlackAdmissionsPanel({ initialView }: { initialView?: SlackAdmissionView }) {
+  const [view, setView] = useState<SlackAdmissionView | undefined>(initialView);
   const [error, setError] = useState('');
   const [refresh, setRefresh] = useState(0);
   useEffect(() => {
+    if (refresh === 0 && initialView !== undefined) return;
     const controller = new AbortController();
     void fetch(route, { cache: 'no-store', signal: controller.signal })
       .then(readResponse<SlackAdmissionView>)
@@ -150,7 +151,7 @@ export function SlackAdmissionsPanel() {
         if (!controller.signal.aborted) setError(reason instanceof Error ? reason.message : 'Slack 설정 조회 실패');
       });
     return () => controller.abort();
-  }, [refresh]);
+  }, [refresh, initialView]);
 
   const deliveries = view?.deliveries.filter(({ event }) => event === 'summary') ?? [];
 

@@ -4,6 +4,8 @@ import { useEffect, useState } from 'react';
 
 import type { RecruitmentAnalytics } from '@/lib/cms/recruitment-analytics-contract';
 
+import { adminGet, AdminRequestError } from './admin-request';
+
 import styles from './application-count-panel.module.scss';
 import adminStyles from './styles.module.scss';
 
@@ -24,18 +26,20 @@ export function RecruitmentAnalyticsPanel({ ordinal }: { ordinal: number }) {
     const controller = new AbortController();
     async function load() {
       try {
-        const response = await fetch(`/api/admin/admissions/analytics?cohort=${ordinal}`, {
+        const result = await adminGet<RecruitmentAnalytics>(`/api/admin/admissions/analytics?cohort=${ordinal}`, {
           signal: controller.signal,
+          fallbackMessage: 'GA4 집계를 가져오지 못했습니다.',
         });
-        if (!response.ok) {
-          throw new Error(response.status === 403 ? '모집 담당 권한이 필요합니다.' : 'GA4 집계를 가져오지 못했습니다.');
-        }
-        const result: RecruitmentAnalytics = await response.json();
         if (!controller.signal.aborted) setData(result);
       } catch (failure) {
-        if (!controller.signal.aborted) {
-          setError(failure instanceof Error ? failure.message : 'GA4 집계를 가져오지 못했습니다.');
-        }
+        if (controller.signal.aborted) return;
+        setError(
+          failure instanceof AdminRequestError && failure.status === 403
+            ? '모집 담당 권한이 필요합니다.'
+            : failure instanceof Error
+              ? failure.message
+              : 'GA4 집계를 가져오지 못했습니다.',
+        );
       }
     }
     void load();

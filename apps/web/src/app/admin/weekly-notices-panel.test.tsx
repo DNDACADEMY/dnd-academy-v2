@@ -228,4 +228,13 @@ describe('WeeklyNoticesPanel', () => {
       week: 17,
     });
   });
+
+  it('skips initial client fetch when server initialWorkspace is provided', () => {
+    const fetcher = vi.fn<typeof fetch>();
+    vi.stubGlobal('fetch', fetcher);
+    render(<WeeklyNoticesPanel cohortId={16} initialWorkspace={{ ...workspace, notices: [draft] }} />);
+
+    expect(screen.getByRole('heading', { name: '16기 1주차 공지' })).toBeVisible();
+    expect(fetcher).not.toHaveBeenCalled();
+  });
 });
