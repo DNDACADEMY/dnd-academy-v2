@@ -13,6 +13,7 @@ type NavigationContext = {
   kind: ContentKind;
   cohortNumber?: number;
   waitingCount?: number;
+  waitingCountPromise?: Promise<number | null>;
 };
 
 export function adminNavigation({
@@ -23,6 +24,7 @@ export function adminNavigation({
   kind,
   cohortNumber,
   waitingCount,
+  waitingCountPromise,
 }: NavigationContext) {
   const overviewHref = adminHref({ cohortNumber });
   const showOverview = route.section === 'overview';
@@ -76,6 +78,7 @@ export function adminNavigation({
                     href: adminHref({ section: 'submissions', cohortNumber }),
                     current: showSubmissions,
                     count: waitingCount,
+                    countPromise: waitingCountPromise,
                   },
                 ]
               : []),

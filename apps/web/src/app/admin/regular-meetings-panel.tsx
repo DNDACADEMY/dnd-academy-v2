@@ -9,6 +9,7 @@ import {
   meetingLabels,
 } from '@/lib/cms/regular-meeting-contract';
 
+import { adminGet } from './admin-request';
 import SlackChannelPicker from './slack-channel-picker';
 import SlackPicker from './slack-picker';
 
@@ -22,20 +23,22 @@ const initialSettings = {
   next_meeting_date: null,
 } satisfies MeetingSettings;
 
-export default function RegularMeetingsPanel() {
-  const [data, setData] = useState<MeetingPanelData>();
-  const [settings, setSettings] = useState<MeetingSettings>(initialSettings);
+export default function RegularMeetingsPanel({ initialData }: { initialData?: MeetingPanelData }) {
+  const [data, setData] = useState<MeetingPanelData | undefined>(initialData);
+  const [settings, setSettings] = useState<MeetingSettings>(initialData?.settings ?? initialSettings);
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState('');
   const [conflict, setConflict] = useState<{ settings: MeetingSettings | null }>();
 
   useEffect(() => {
+    if (initialData !== undefined) return;
     const controller = new AbortController();
     async function load() {
       try {
-        const response = await fetch('/api/admin/regular-meetings', { cache: 'no-store', signal: controller.signal });
-        if (!response.ok) throw new Error('회의 정보를 읽을 수 없습니다.');
-        const result: MeetingPanelData = await response.json();
+        const result = await adminGet<MeetingPanelData>('/api/admin/regular-meetings', {
+          signal: controller.signal,
+          fallbackMessage: '정기회의 설정을 불러오지 못했습니다.',
+        });
         if (controller.signal.aborted) return;
         setData(result);
         setSettings(result.settings ?? initialSettings);
@@ -45,7 +48,7 @@ export default function RegularMeetingsPanel() {
     }
     void load();
     return () => controller.abort();
-  }, []);
+  }, [initialData]);
 
   async function save() {
     if (saving || conflict) return;

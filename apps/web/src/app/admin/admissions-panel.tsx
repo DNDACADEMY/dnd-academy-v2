@@ -4,6 +4,8 @@ import Link from 'next/link';
 import { useState } from 'react';
 
 import type { AdmissionsState } from '@/lib/cms/admissions-contract';
+import type { ApplicationCountHistoryRow, ApplicationCounts } from '@/lib/cms/application-count-contract';
+import type { OnboardingWorkspace } from '@/lib/cms/onboarding-contract';
 
 import { adminHref, type AdminCohort } from './admin-route';
 import { AdmissionsOnboarding } from './admissions-onboarding';
@@ -27,12 +29,14 @@ const resultTabs = [
 ] as const;
 type AdmissionsTab = (typeof analysisTabs)[number][0] | (typeof resultTabs)[number][0];
 
+const kstDateFormatter = new Intl.DateTimeFormat('ko-KR', {
+  timeZone: 'Asia/Seoul',
+  dateStyle: 'medium',
+  timeStyle: 'short',
+});
+
 function kstDate(iso: string) {
-  return new Intl.DateTimeFormat('ko-KR', {
-    timeZone: 'Asia/Seoul',
-    dateStyle: 'medium',
-    timeStyle: 'short',
-  }).format(new Date(iso));
+  return kstDateFormatter.format(new Date(iso));
 }
 
 export default function AdmissionsPanel({
@@ -40,11 +44,17 @@ export default function AdmissionsPanel({
   cohort,
   initialTab: active = 'counts',
   initialEventId,
+  initialCounts,
+  initialDailyHistory,
+  initialOnboarding,
 }: {
   events?: AdmissionsState['events'];
   cohort?: AdminCohort;
   initialTab?: AdmissionsTab;
   initialEventId?: number;
+  initialCounts?: ApplicationCounts;
+  initialDailyHistory?: { through: string; rows: ApplicationCountHistoryRow[] };
+  initialOnboarding?: OnboardingWorkspace | null;
 }) {
   const resultsView = active === 'results' || active === 'applicants' || active === 'onboarding';
   const title = resultsView ? '지원자 & 합격 발표' : '모집 현황 & 분석';
@@ -125,7 +135,13 @@ export default function AdmissionsPanel({
           </p>
         ))}
 
-      {active === 'counts' && <ApplicationCountPanel cohortNumber={cohortNumber} />}
+      {active === 'counts' && (
+        <ApplicationCountPanel
+          cohortNumber={cohortNumber}
+          initialData={initialCounts}
+          initialDailyHistory={initialDailyHistory}
+        />
+      )}
       {active === 'organizer-applications' && <OrganizerApplicationPanel />}
       {active === 'results' && (
         <>
@@ -156,7 +172,9 @@ export default function AdmissionsPanel({
         </>
       )}
       {active === 'applicants' && <AdmissionsApplicants cohort={cohort} events={events} requests={requests} />}
-      {active === 'onboarding' && <AdmissionsOnboarding cohort={cohort} events={events} />}
+      {active === 'onboarding' && (
+        <AdmissionsOnboarding cohort={cohort} events={events} initialWorkspace={initialOnboarding} />
+      )}
     </>
   );
 }

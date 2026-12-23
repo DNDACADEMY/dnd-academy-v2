@@ -12,8 +12,14 @@ import { weeklyNoticeStatus } from './weekly-notice-status';
 import styles from './styles.module.scss';
 import editorStyles from './weekly-notices.module.scss';
 
-export default function StandaloneNoticesPanel({ cohortId }: { cohortId?: number }) {
-  const [workspace, setWorkspace] = useState<StandaloneNoticeWorkspace>();
+export default function StandaloneNoticesPanel({
+  cohortId,
+  initialWorkspace,
+}: {
+  cohortId?: number;
+  initialWorkspace?: StandaloneNoticeWorkspace;
+}) {
+  const [workspace, setWorkspace] = useState<StandaloneNoticeWorkspace | undefined>(initialWorkspace);
   const [chosenId, setChosenId] = useState<string>();
   const [draftId, setDraftId] = useState<string>();
   const [busy, setBusy] = useState(false);
@@ -23,7 +29,7 @@ export default function StandaloneNoticesPanel({ cohortId }: { cohortId?: number
   useUnsavedChanges(unsaved);
 
   useEffect(() => {
-    if (!cohortId) return;
+    if (!cohortId || (reload === 0 && initialWorkspace !== undefined)) return;
     const controller = new AbortController();
     fetch(`/api/admin/standalone-notices?cohort=${cohortId}`, { cache: 'no-store', signal: controller.signal })
       .then(noticeResult<StandaloneNoticeWorkspace>)
@@ -35,7 +41,7 @@ export default function StandaloneNoticesPanel({ cohortId }: { cohortId?: number
           setError(cause instanceof Error ? cause.message : '별도 공지를 불러오지 못했습니다.');
       });
     return () => controller.abort();
-  }, [cohortId, reload]);
+  }, [cohortId, reload, initialWorkspace]);
 
   const notices = workspace?.notices ?? [];
   const selected = chosenId ?? (draftId ? undefined : notices[0]?.id);

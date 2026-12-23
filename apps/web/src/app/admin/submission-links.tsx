@@ -1,8 +1,8 @@
 'use client';
 
-import { useMemo, useState } from 'react';
+import { useCallback, useDeferredValue, useMemo, useState } from 'react';
 
-import { type ContentKind, organizerPositions, reviewPositions } from '@/lib/cms/content-contract';
+import { type ContentKind, organizerPositions } from '@/lib/cms/content-contract';
 import {
   defaultDeadline,
   formatSubmissionTime,
@@ -19,6 +19,7 @@ import { adminRequest } from './admin-request';
 import OrganizerHistoryControls from './organizer-history-controls';
 import SubmissionContentPicker from './submission-content-picker';
 import { planMissingTeamLinks } from './submission-link-plan';
+import { IssuedLinkReceipts, SubmissionTeamMembersCard } from './submission-link-receipts';
 import {
   type Expiry,
   type IssuedLink,
@@ -97,8 +98,6 @@ export function LinkManagement({
   const deadline = teamDeadline ?? organizerDeadline;
   const setDeadline = onTeamDeadlineChange ?? setOrganizerDeadline;
   const [memberId, setMemberId] = useState('');
-  const [memberName, setMemberName] = useState('');
-  const [reviewPosition, setReviewPosition] = useState<(typeof reviewPositions)[number]>(reviewPositions[0]);
   const [organizerPosition, setOrganizerPosition] = useState<(typeof organizerPositions)[number]>(
     organizerPositions[0],
   );
@@ -112,7 +111,7 @@ export function LinkManagement({
   const [extension, setExtension] = useState<Extension | null>(null);
 
   const [historyQuery, setHistoryQuery] = useState('');
-  const [copied, setCopied] = useState<string>();
+  const deferredHistoryQuery = useDeferredValue(historyQuery);
   const conflictingTarget =
     operationKind === 'project' && team?.projectId != null && selected !== null && selected.id !== team.projectId;
   const canIssue = Boolean(
@@ -123,21 +122,39 @@ export function LinkManagement({
     (targetMode === 'new' || selected || (operationKind === 'project' && team?.projectId != null)),
   );
 
-  const historyTerm = historyQuery.normalize('NFC').toLocaleLowerCase('ko').trim();
-  const history = organizerHistory
-    ? scopedLinks
-    : scopedLinks.filter(
-        ({ label, state }) =>
-          (historyFilter === 'all' || historyFilter === state) &&
-          label.normalize('NFC').toLocaleLowerCase('ko').includes(historyTerm),
-      );
-  function editDeadline(scope: Expiry, title: string, expiresAt?: string) {
-    setError('');
-    const value = expiresAt
-      ? new Date(Math.max(Date.now(), Date.parse(expiresAt)) + (24 + 9) * 60 * 60 * 1000).toISOString().slice(0, 16)
-      : defaultDeadline();
-    setExtension({ ...scope, label: title, value });
-  }
+  const history = useMemo(() => {
+    if (organizerHistory) return scopedLinks;
+    const historyTerm = deferredHistoryQuery.normalize('NFC').toLocaleLowerCase('ko').trim();
+    return scopedLinks.filter(
+      ({ label, state }) =>
+        (historyFilter === 'all' || historyFilter === state) &&
+        label.normalize('NFC').toLocaleLowerCase('ko').includes(historyTerm),
+    );
+  }, [organizerHistory, scopedLinks, historyFilter, deferredHistoryQuery]);
+
+  const editDeadline = useCallback(
+    (scope: Expiry, title: string, expiresAt?: string) => {
+      setError('');
+      const value = expiresAt
+        ? new Date(Math.max(Date.now(), Date.parse(expiresAt)) + (24 + 9) * 60 * 60 * 1000).toISOString().slice(0, 16)
+        : defaultDeadline();
+      setExtension({ ...scope, label: title, value });
+    },
+    [setError],
+  );
+
+  const handleCopySuccess = useCallback(
+    (message: string) => {
+      setError('');
+      setNotice(message);
+    },
+    [setError, setNotice],
+  );
+
+  const handleMemberAdded = useCallback(() => {
+    router.refresh();
+    setNotice('팀원을 추가했습니다.');
+  }, [router, setNotice]);
   const cohortTeams = context?.teams;
   const cohortLinks = context?.links;
   const toIssue = useMemo(() => planMissingTeamLinks(cohortTeams ?? [], cohortLinks ?? []), [cohortTeams, cohortLinks]);
@@ -247,42 +264,7 @@ export function LinkManagement({
   return (
     <>
       <SubmissionFeedback busy={busy} error={error} notice={notice} />
-      {latestLinks.length > 0 && (
-        <div className={`${styles.box} ${styles.receipts}`}>
-          <header className={styles.cardHeading}>
-            <div>
-              <h2>이번에 발급한 링크</h2>
-              <p>이 작업 중 발급한 주소를 복사해 작성자에게 전달하세요. 새로고침하면 주소를 다시 볼 수 없습니다.</p>
-            </div>
-          </header>
-          <ul>
-            {latestLinks.map(({ id, label: name, url }) => (
-              <li className={styles.copyRow} key={id}>
-                <label>
-                  {name}
-                  <input readOnly value={url} onFocus={(event) => event.target.select()} />
-                </label>
-                <button
-                  type="button"
-                  aria-label={`${name} 링크 복사`}
-                  onClick={() =>
-                    void navigator.clipboard
-                      .writeText(url)
-                      .then(() => {
-                        setCopied(id);
-                        setError('');
-                        setNotice('링크를 복사했습니다.');
-                      })
-                      .catch(() => setError('주소를 선택해 직접 복사해 주세요.'))
-                  }
-                >
-                  {copied === id ? '복사 완료' : '복사'}
-                </button>
-              </li>
-            ))}
-          </ul>
-        </div>
-      )}
+      <IssuedLinkReceipts links={latestLinks} onCopySuccess={handleCopySuccess} onCopyError={setError} />
       <div className={styles.columns}>
         <section
           className={`${styles.box} ${styles.issueBox}`}
@@ -451,74 +433,13 @@ export function LinkManagement({
         </section>
         <div className={styles.stack}>
           {team && (
-            <section className={styles.box}>
-              <header className={styles.cardHeading}>
-                <h2>팀원 {team.members.length}명</h2>
-                <button
-                  type="button"
-                  disabled={busy}
-                  onClick={() => editDeadline({ scope: 'team', id: team.id }, `${team.number}조 전체`)}
-                >
-                  이 조 기한 연장
-                </button>
-              </header>
-              {team.members.length > 0 ? (
-                <ul className={styles.members}>
-                  {team.members.map((member) => (
-                    <li key={member.id}>
-                      <strong>{member.name}</strong>
-                      <small>{member.position}</small>
-                    </li>
-                  ))}
-                </ul>
-              ) : (
-                <p className={styles.muted}>팀원을 추가하면 개인 후기 링크를 발급할 수 있습니다.</p>
-              )}
-              <details>
-                <summary>팀원 추가</summary>
-                <form
-                  className={styles.stack}
-                  onSubmit={(event) => {
-                    event.preventDefault();
-                    void run(async () => {
-                      await adminRequest('submissions', {
-                        action: 'member',
-                        teamId: team.id,
-                        name: memberName,
-                        position: reviewPosition,
-                      });
-                      setMemberName('');
-                      router.refresh();
-                      setNotice('팀원을 추가했습니다.');
-                    });
-                  }}
-                >
-                  <label>
-                    팀원 이름
-                    <input
-                      value={memberName}
-                      maxLength={160}
-                      required
-                      onChange={(event) => setMemberName(event.target.value)}
-                    />
-                  </label>
-                  <label>
-                    직군
-                    <select
-                      value={reviewPosition}
-                      onChange={(event) => setReviewPosition(event.target.value as typeof reviewPosition)}
-                    >
-                      {reviewPositions.map((position) => (
-                        <option key={position}>{position}</option>
-                      ))}
-                    </select>
-                  </label>
-                  <button type="submit" disabled={busy || !memberName.trim()}>
-                    팀원 저장
-                  </button>
-                </form>
-              </details>
-            </section>
+            <SubmissionTeamMembersCard
+              team={team}
+              busy={busy}
+              onEditTeamDeadline={editDeadline}
+              onRun={run}
+              onMemberAdded={handleMemberAdded}
+            />
           )}
           <section className={styles.box}>
             <header className={styles.cardHeading}>
