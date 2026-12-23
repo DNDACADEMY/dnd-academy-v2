@@ -22,7 +22,7 @@ import {
 } from '@/lib/cms/onboarding-attendance';
 import { onboardingRequest, OnboardingValidationError } from '@/lib/cms/onboarding-contract';
 import { sendOnboardingEmails, sendOnboardingTestEmail } from '@/lib/cms/onboarding-mailer';
-import { syncOnboardingSlack } from '@/lib/cms/onboarding-slack';
+import { sendOnboardingSlackDm, syncOnboardingSlack } from '@/lib/cms/onboarding-slack';
 import { canAdmin } from '@/lib/cms/permissions';
 import { SlackBotError } from '@/lib/cms/slack-bot';
 
@@ -92,6 +92,8 @@ export async function POST(request: Request) {
         });
       case 'toggle-attendance':
         return Response.json(await toggleOnboardingAttendance(actor, data), { headers });
+      case 'send-slack-dm':
+        return Response.json(await sendOnboardingSlackDm(actor, data), { headers });
     }
   } catch (error) {
     return failure(error);

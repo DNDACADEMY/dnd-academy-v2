@@ -115,6 +115,13 @@ export const onboardingRequest = z.discriminatedUnion('action', [
     memberId: key,
     attended: z.boolean(),
   }),
+  z.object({
+    action: z.literal('send-slack-dm'),
+    cohortId: key,
+    channelId: z.string().regex(/^[CG][A-Z0-9]{2,49}$/),
+    names: z.array(z.string().trim().min(1).max(40)).min(1).max(30),
+    template: z.string().trim().min(1).max(2000),
+  }),
 ]);
 
 export type OnboardingRequest = z.infer<typeof onboardingRequest>;
