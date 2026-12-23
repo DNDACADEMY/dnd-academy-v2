@@ -16,6 +16,18 @@ export async function readAdminPermissions(actor: string, executor: CmsExecutor 
   return rows.map(({ permission }) => permission);
 }
 
+export async function requireAdminRead(executor: CmsExecutor, actor: string, permission: AdminPermission) {
+  const rows = await executor
+    .select({ userId: adminAccounts.userId })
+    .from(adminAccounts)
+    .innerJoin(adminPermissions, eq(adminPermissions.userId, adminAccounts.userId))
+    .where(
+      and(eq(adminAccounts.userId, actor), eq(adminAccounts.active, true), eq(adminPermissions.permission, permission)),
+    )
+    .limit(1);
+  if (!rows.length) throw new DatabaseError('42501');
+}
+
 export async function requireAdmin(executor: CmsExecutor, actor: string, permission: AdminPermission) {
   const rows = await executor
     .select({ userId: adminAccounts.userId })

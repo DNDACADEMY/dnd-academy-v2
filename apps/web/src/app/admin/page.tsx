@@ -1,5 +1,7 @@
 import type { Metadata } from 'next';
+import nextDynamic from 'next/dynamic';
 import Link from 'next/link';
+import { Suspense } from 'react';
 
 import { DNDLogo } from '@/lib/assets/logos';
 import { adminSession, type Permission } from '@/lib/cms/permissions';
@@ -10,17 +12,18 @@ import { adminNavigation } from './admin-navigation';
 import { adminHref, adminQueryParams, type AdminQuery } from './admin-route';
 import { AdminMobileMenu, AdminSidebar } from './admin-sidebar';
 import AdminSlackWorkspace from './admin-slack-workspace';
-import { loadAdminWorkspace } from './admin-workspace-data';
-import AdmissionsPanel from './admissions-panel';
+import { loadAdminPanelData, loadAdminPendingCount, loadAdminShell, type AdminShell } from './admin-workspace-data';
 import CohortManagement from './cohort-management';
-import { CohortRegistration } from './cohort-registration';
-import ContentPanel from './content-panel';
-import HomePanel from './home-panel';
 import LoginForm from './login-form';
 import OverviewPanel from './overview-panel';
-import SubmissionsPanel from './submissions-panel';
 
 import styles from './styles.module.scss';
+
+const AdmissionsPanel = nextDynamic(() => import('./admissions-panel'));
+const SubmissionsPanel = nextDynamic(() => import('./submissions-panel'));
+const HomePanel = nextDynamic(() => import('./home-panel'));
+const ContentPanel = nextDynamic(() => import('./content-panel'));
+const CohortRegistration = nextDynamic(() => import('./cohort-registration').then((mod) => mod.CohortRegistration));
 
 export const dynamic = 'force-dynamic';
 export const metadata: Metadata = { title: 'DND 관리자', robots: { index: false, follow: false } };
@@ -80,11 +83,20 @@ export default async function Admin({ searchParams }: Props) {
     );
   }
 
-  const data = await loadAdminWorkspace(query, session);
-  const { selected, active, invalid, canonicalHref, switcher, panel, pending } = data;
+  const shell = await loadAdminShell(query, session);
+  const { selected, active, invalid, canonicalHref, switcher } = shell;
+  const panelPromise = loadAdminPanelData(shell, session);
+  const pendingPromise = loadAdminPendingCount(shell, session);
+  const waitingCountPromise = shell.canUseSubmissions
+    ? shell.route.section === 'submissions'
+      ? panelPromise
+          .then((panel) => (panel?.section === 'submissions' ? panel.data.waitingCount : null))
+          .catch(() => null)
+      : pendingPromise.then((pending) => pending?.total ?? null).catch(() => null)
+    : undefined;
   const { groups, overviewHref, breadcrumb } = adminNavigation({
-    ...data,
-    waitingCount: panel?.section === 'submissions' ? panel.data.waitingCount : pending?.total,
+    ...shell,
+    waitingCountPromise,
   });
   return (
     <div className={`${styles.admin} ${styles.workspace}`} data-admin-workspace>
@@ -114,7 +126,15 @@ export default async function Admin({ searchParams }: Props) {
               )}
             </section>
           ) : (
-            <AdminWorkspace data={data} actorPermissions={session.permissions} create={query.id === 'new'} />
+            <Suspense key={canonicalHref} fallback={<AdminPanelSkeleton />}>
+              <AdminWorkspace
+                shell={shell}
+                panelPromise={panelPromise}
+                pendingPromise={pendingPromise}
+                actorPermissions={session.permissions}
+                create={query.id === 'new'}
+              />
+            </Suspense>
           )}
         </div>
       </section>
@@ -122,20 +142,49 @@ export default async function Admin({ searchParams }: Props) {
   );
 }
 
-function AdminWorkspace({
-  data,
+function AdminPanelSkeleton() {
+  return (
+    <div className={styles.panelSkeleton} role="status" aria-busy="true" aria-label="화면을 불러오는 중입니다">
+      <div className={styles.skeletonHeader}>
+        <div className={`${styles.skeletonLine} ${styles.skeletonTitle}`} />
+      </div>
+      <div className={styles.skeletonGrid}>
+        <div className={styles.skeletonCard}>
+          <div className={styles.skeletonLine} style={{ width: '45%' }} />
+          <div className={styles.skeletonLine} style={{ width: '80%' }} />
+        </div>
+        <div className={styles.skeletonCard}>
+          <div className={styles.skeletonLine} style={{ width: '55%' }} />
+          <div className={styles.skeletonLine} style={{ width: '70%' }} />
+        </div>
+        <div className={styles.skeletonCard}>
+          <div className={styles.skeletonLine} style={{ width: '50%' }} />
+          <div className={styles.skeletonLine} style={{ width: '75%' }} />
+        </div>
+      </div>
+    </div>
+  );
+}
+
+async function AdminWorkspace({
+  shell,
+  panelPromise,
+  pendingPromise,
   actorPermissions,
   create,
 }: {
-  data: Awaited<ReturnType<typeof loadAdminWorkspace>>;
+  shell: AdminShell;
+  panelPromise: ReturnType<typeof loadAdminPanelData>;
+  pendingPromise: ReturnType<typeof loadAdminPendingCount>;
   actorPermissions: Permission[];
   create: boolean;
 }) {
-  const { panel, selected, active, cohortNumber, kind, target, eventId, params, scheduleTab } = data;
+  const panel = await panelPromise;
+  const { selected, active, cohortNumber, kind, target, eventId, params, scheduleTab } = shell;
   if (!panel) return null;
   switch (panel.section) {
     case 'overview':
-      return <OverviewPanel cohort={selected} data={panel.data} waiting={data.pending} />;
+      return <OverviewPanel cohort={selected} data={panel.data} waiting={await pendingPromise} />;
     case 'admissions':
       return (
         <AdmissionsPanel
@@ -144,6 +193,9 @@ function AdminWorkspace({
           cohort={selected}
           initialTab={panel.tab}
           initialEventId={eventId}
+          initialCounts={panel.initialCounts}
+          initialDailyHistory={panel.initialDailyHistory}
+          initialOnboarding={panel.initialOnboarding}
         />
       );
     case 'submissions':
@@ -153,7 +205,7 @@ function AdminWorkspace({
           workspace={panel.data}
           cohortNumber={cohortNumber}
           target={target ? { id: target.id, kind, name: target.name, projectId: target.projectId } : undefined}
-          targetMismatch={data.targetMismatch}
+          targetMismatch={shell.targetMismatch}
         />
       );
     case 'weekly-notices':
@@ -162,9 +214,10 @@ function AdminWorkspace({
           tab={panel.tab}
           cohortId={selected?.id}
           cohortNumber={cohortNumber}
-          week={data.week}
-          hasAdmissions={data.hasAdmissions}
-          hasContent={data.hasContent}
+          week={shell.week}
+          hasAdmissions={shell.hasAdmissions}
+          hasContent={shell.hasContent}
+          initialData={panel.initialData}
         />
       );
     case 'cohorts':
@@ -177,7 +230,7 @@ function AdminWorkspace({
             eventId={eventId}
             tab={scheduleTab}
           />
-          {data.showRegistration && (
+          {shell.showRegistration && (
             <CohortRegistration
               returnHref={adminHref(
                 { ...params, modal: undefined },
@@ -193,13 +246,13 @@ function AdminWorkspace({
       return (
         panel.data && (
           <ContentPanel
-            key={`${kind}:${data.scoped ? cohortNumber : ''}`}
+            key={`${kind}:${shell.scoped ? cohortNumber : ''}`}
             kind={kind}
             rows={panel.data.rows}
-            cohortNumber={data.scoped ? cohortNumber : undefined}
+            cohortNumber={shell.scoped ? cohortNumber : undefined}
             initial={panel.data.initial ?? undefined}
             create={create}
-            submissionLinks={data.canUseSubmissions}
+            submissionLinks={shell.canUseSubmissions}
           />
         )
       );

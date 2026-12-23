@@ -8,6 +8,8 @@ import {
   organizerApplicationPageSize,
 } from '@/lib/cms/organizer-application-contract';
 
+import { adminGet, AdminRequestError } from './admin-request';
+
 import styles from './application-count-panel.module.scss';
 import adminStyles from './styles.module.scss';
 
@@ -45,18 +47,10 @@ export function OrganizerApplicationPanel() {
     async function load() {
       setBusy(true);
       try {
-        const response = await fetch('/api/admin/admissions/organizers?page=' + page, {
-          cache: 'no-store',
+        const result = await adminGet<OrganizerApplicationDashboard>('/api/admin/admissions/organizers?page=' + page, {
           signal: controller.signal,
+          fallbackMessage: '지원현황을 가져오지 못했습니다. 다시 조회해 주세요.',
         });
-        if (controller.signal.aborted) return;
-        if (response.status === 403) {
-          setData(undefined);
-          setError('모집 담당 권한이 필요합니다.');
-          return;
-        }
-        if (!response.ok) throw new Error();
-        const result: OrganizerApplicationDashboard = await response.json();
         if (controller.signal.aborted) return;
         const lastPage = Math.max(1, Math.ceil(result.total / organizerApplicationPageSize));
         if (page > lastPage) {
@@ -66,8 +60,14 @@ export function OrganizerApplicationPanel() {
         setData(result);
         setCheckedAt(Date.now());
         setError('');
-      } catch {
-        if (!controller.signal.aborted) setError('지원현황을 가져오지 못했습니다. 다시 조회해 주세요.');
+      } catch (failure) {
+        if (controller.signal.aborted) return;
+        if (failure instanceof AdminRequestError && failure.status === 403) {
+          setData(undefined);
+          setError('모집 담당 권한이 필요합니다.');
+        } else {
+          setError('지원현황을 가져오지 못했습니다. 다시 조회해 주세요.');
+        }
       } finally {
         if (!controller.signal.aborted) {
           setBusy(false);
