@@ -6,6 +6,7 @@ import { useEffect, useState } from 'react';
 import { mediaMax } from '@/lib/cms/content-contract';
 
 import { adminRequest } from './admin-request';
+import { pdfFingerprint, toWebp } from './media-preprocess';
 import { type S3Ticket, uploadToS3 } from './s3-upload';
 import { type SupabaseUploadTicket, uploadToSupabase } from './supabase-upload';
 
@@ -28,87 +29,6 @@ function useLocalFile() {
     (file?: File) => setSelected(file ? { file, url: URL.createObjectURL(file) } : undefined),
     url,
   ] as const;
-}
-
-async function toWebp(file: File, quality: number) {
-  if (!['image/png', 'image/jpeg', 'image/webp'].includes(file.type))
-    throw new Error('PNG·JPEG·WebP 이미지를 선택해 주세요.');
-  if (file.type === 'image/png') {
-    const bytes = new DataView(await file.arrayBuffer());
-    for (let offset = 8; offset + 12 <= bytes.byteLength; offset += bytes.getUint32(offset) + 12) {
-      const chunk = bytes.getUint32(offset + 4);
-      if (chunk === 0x6163544c) throw new Error('애니메이션은 프레임이 보존된 WebP로 선택해 주세요.');
-      if (chunk === 0x49444154) break;
-    }
-  }
-  const bitmap = await createImageBitmap(file, { imageOrientation: 'from-image' });
-  try {
-    if (file.type === 'image/webp') return file;
-    const canvas = document.createElement('canvas');
-    canvas.width = bitmap.width;
-    canvas.height = bitmap.height;
-    const context = canvas.getContext('2d');
-    if (!context) throw new Error('이미지를 변환할 수 없습니다.');
-    context.drawImage(bitmap, 0, 0);
-    let output = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/webp', quality));
-    if (output?.type !== 'image/webp') {
-      const { default: encode } = await import('@jsquash/webp/encode');
-      output = new Blob(
-        [await encode(context.getImageData(0, 0, bitmap.width, bitmap.height), { quality: quality * 100 })],
-        { type: 'image/webp' },
-      );
-    }
-    return new File([output], file.name.replace(/\.[^.]+$/, '.webp'), { type: 'image/webp' });
-  } finally {
-    bitmap.close();
-  }
-}
-
-async function pdfFingerprint(file: File, signal: AbortSignal) {
-  const { pdfjs } = await import('react-pdf');
-  pdfjs.GlobalWorkerOptions.workerSrc = new URL('pdfjs-dist/build/pdf.worker.min.mjs', import.meta.url).toString();
-  const data = new Uint8Array(await file.arrayBuffer());
-  signal.throwIfAborted();
-  const worker = pdfjs.getDocument({ data, isEvalSupported: false });
-  let destruction: Promise<void> | undefined;
-  const destroy = () => (destruction ??= worker.destroy());
-  const stop = () => {
-    void destroy().catch(() => undefined);
-  };
-  signal.addEventListener('abort', stop, { once: true });
-  try {
-    const document = await worker.promise;
-    const pages = [];
-    for (let number = 1; number <= document.numPages; number++) {
-      const page = await document.getPage(number);
-      const text = await page.getTextContent();
-      const annotations = await page.getAnnotations();
-      pages.push({
-        text: text.items
-          .flatMap((item) => ('str' in item ? [item.str] : []))
-          .join('')
-          .normalize('NFC')
-          .replace(/\s+/g, ''),
-        links: (
-          await Promise.all(
-            annotations
-              .filter((annotation) => annotation.subtype === 'Link')
-              .map(async ({ unsafeUrl, url, dest }) => {
-                const destination = typeof dest === 'string' ? await document.getDestination(dest) : dest;
-                const [target, ...position] = Array.isArray(destination) ? destination : [];
-                const pageIndex = target && typeof target === 'object' ? await document.getPageIndex(target) : target;
-                return JSON.stringify([unsafeUrl ?? url ?? null, pageIndex ?? null, position]);
-              }),
-          )
-        ).sort(),
-      });
-      page.cleanup();
-    }
-    return JSON.stringify(pages);
-  } finally {
-    signal.removeEventListener('abort', stop);
-    await destroy();
-  }
 }
 
 export default function MediaPanel({
