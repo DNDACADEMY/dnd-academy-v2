@@ -161,6 +161,13 @@
       color: var(--muted);
     }
   }
+
+  .quoteLine {
+    display: block;
+    margin: 0.2rem 0;
+    padding-left: 0.65rem;
+    border-left: 3px solid #9d8ca0;
+  }
 }
 
 .mentionWrap {

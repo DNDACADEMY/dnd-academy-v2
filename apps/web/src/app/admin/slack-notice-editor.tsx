@@ -1,6 +1,6 @@
 'use client';
 
-import { type FormEvent, useEffect, useMemo, useState } from 'react';
+import { type FormEvent, Fragment, type ReactNode, useEffect, useMemo, useState } from 'react';
 
 import type { SlackMeetingMember } from '@/lib/cms/regular-meeting-contract';
 import {
@@ -26,6 +26,44 @@ const dateFormat = new Intl.DateTimeFormat('ko-KR', {
   dateStyle: 'short',
   timeStyle: 'short',
 });
+
+function renderInlineBold(text: string): ReactNode[] {
+  const parts: ReactNode[] = [];
+  const pattern = /\*\*([^\n*](?:[^\n]*?[^\n*])?)\*\*|\*([^\s\n*](?:[^\n*]*?[^\s\n*])?)\*/g;
+  let lastIndex = 0;
+  let match: RegExpExecArray | null;
+  let key = 0;
+  while ((match = pattern.exec(text)) !== null) {
+    if (match.index > lastIndex) parts.push(text.slice(lastIndex, match.index));
+    const inner = (match[1] ?? match[2] ?? '').trim();
+    if (inner) parts.push(<strong key={key++}>{inner}</strong>);
+    else parts.push(match[0]);
+    lastIndex = match.index + match[0].length;
+  }
+  if (lastIndex < text.length) parts.push(text.slice(lastIndex));
+  return parts;
+}
+
+function renderSlackPreviewBody(text: string): ReactNode {
+  const lines = text.split('\n');
+  return lines.map((line, index) => {
+    const isQuote = line.startsWith('> ');
+    const content = renderInlineBold(isQuote ? line.slice(2) : line);
+    if (isQuote) {
+      return (
+        <span key={index} className={editorStyles.quoteLine}>
+          {content}
+        </span>
+      );
+    }
+    return (
+      <Fragment key={index}>
+        {content}
+        {index < lines.length - 1 ? '\n' : null}
+      </Fragment>
+    );
+  });
+}
 
 export async function noticeResult<T>(response: Response): Promise<T> {
   if (!response.ok) {
@@ -253,13 +291,12 @@ export default function SlackNoticeEditor<T extends SlackNotice>({
                 디디 <small>앱</small>
               </strong>
               <div>
-                <p>
-                  DND {cohort.ordinal}기 · {label}
-                </p>
-                <p>{title.trim() || '공지 제목'}</p>
-                <p className={editorStyles.body} data-empty={!body.trim()}>
-                  {body.trim() ? formatPreviewMentions(body.trim(), memberNames) : '입력한 본문이 여기에 표시됩니다.'}
-                </p>
+                <p>{title.trim() ? renderInlineBold(title.trim()) : '공지 제목'}</p>
+                <div className={editorStyles.body} data-empty={!body.trim()}>
+                  {body.trim()
+                    ? renderSlackPreviewBody(formatPreviewMentions(body.trim(), memberNames))
+                    : '입력한 본문이 여기에 표시됩니다.'}
+                </div>
               </div>
             </div>
           </section>
