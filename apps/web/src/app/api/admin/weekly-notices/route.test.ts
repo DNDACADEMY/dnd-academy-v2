@@ -121,7 +121,7 @@ it('선점한 버전만 선택한 채널로 발송하고 Slack 영수증을 저�
   expect((await POST(request('send'))).status).toBe(409);
   expect(postSlackMessage).toHaveBeenCalledExactlyOnceWith(
     channel.id,
-    'DND 16기 · 1주차 공지\n주간 공지 테스트\n\n팀별 일정 확인 부탁드립니다.',
+    '주간 공지 테스트\n\n팀별 일정 확인 부탁드립니다.',
   );
   expect(finishNoticeDelivery).toHaveBeenCalledWith(expect.objectContaining(target), 'send', 2, {
     outcome: 'sent',
@@ -172,7 +172,7 @@ it('선택한 한국 시각으로 Slack 메시지를 예약하고 예약 영수�
   );
   expect(scheduleSlackMessage).toHaveBeenCalledExactlyOnceWith(
     channel.id,
-    expect.stringContaining('DND 16기'),
+    expect.stringContaining('주간 공지 테스트'),
     expected,
     deliveryRef,
   );
@@ -278,11 +278,7 @@ it('발송된 공지의 기존 Slack 메시지를 수정하고 내용을 저장�
   );
 
   expect(response.status).toBe(200);
-  expect(updateSlackMessage).toHaveBeenCalledExactlyOnceWith(
-    channel.id,
-    sent.slack_ts,
-    'DND 16기 · 1주차 공지\n수정된 공지\n\n*볼드* 본문',
-  );
+  expect(updateSlackMessage).toHaveBeenCalledExactlyOnceWith(channel.id, sent.slack_ts, '수정된 공지\n\n*볼드* 본문');
   expect(updateSentNoticeContent).toHaveBeenCalledExactlyOnceWith(
     expect.objectContaining(target),
     'content-admin',
@@ -344,10 +340,7 @@ it('발송된 공지를 새 메시지로 다시 발송한다', async () => {
     '재발송 공지',
     '*다시* 발송',
   );
-  expect(postSlackMessage).toHaveBeenCalledExactlyOnceWith(
-    channel.id,
-    'DND 16기 · 1주차 공지\n재발송 공지\n\n*다시* 발송',
-  );
+  expect(postSlackMessage).toHaveBeenCalledExactlyOnceWith(channel.id, '재발송 공지\n\n*다시* 발송');
   expect(finishNoticeDelivery).toHaveBeenCalledExactlyOnceWith(expect.objectContaining(target), 'resend', 2, {
     outcome: 'sent',
     slackId: '1797920000.123456',

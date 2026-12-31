@@ -118,7 +118,7 @@ it('선점한 단독 공지 리비전을 예약하고 Slack 예약 ID를 저장�
   );
   expect(scheduleSlackMessage).toHaveBeenCalledExactlyOnceWith(
     channel.id,
-    'DND 16기 · 별도 공지\nOT & 준비물\n\n<자료>',
+    'OT & 준비물\n\n<자료>',
     scheduledAt / 1000,
     ref,
   );
