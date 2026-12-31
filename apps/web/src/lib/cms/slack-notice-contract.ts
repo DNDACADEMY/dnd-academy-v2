@@ -105,24 +105,53 @@ export type WeeklyNoticeWorkspace = {
   members?: SlackMeetingMember[] | null;
 };
 
-export function escapeSlackNoticeMrkdwn(value: string) {
+const WORD_CHAR = /[\p{L}\p{N}]/u;
+const ZERO_WIDTH_SPACE = '\u200B';
+
+function formatSlackBoldSegment(segment: string) {
+  return segment.replace(
+    /\*\*([^\n*](?:[^\n]*?[^\n*])?)\*\*|\*([^\s\n*](?:[^\n*]*?[^\s\n*])?)\*/g,
+    (match, doubleInner: string | undefined, singleInner: string | undefined, offset: number, full: string) => {
+      const inner = (doubleInner ?? singleInner ?? '').trim();
+      if (!inner) return match;
+      const prevChar = offset > 0 ? full[offset - 1] : '';
+      const nextChar = offset + match.length < full.length ? full[offset + match.length] : '';
+      const prefix = prevChar && WORD_CHAR.test(prevChar) ? ZERO_WIDTH_SPACE : '';
+      const suffix = nextChar && WORD_CHAR.test(nextChar) ? ZERO_WIDTH_SPACE : '';
+      return `${prefix}*${inner}*${suffix}`;
+    },
+  );
+}
+
+function normalizeSlackBold(value: string) {
   return value
+    .split(/(```[\s\S]*?```|`[^`\n]+`)/g)
+    .map((part, index) => (index % 2 === 1 ? part : formatSlackBoldSegment(part)))
+    .join('');
+}
+
+export function escapeSlackNoticeMrkdwn(value: string) {
+  const escaped = value
     .replaceAll('&', '&amp;')
     .replaceAll('<', '&lt;')
     .replaceAll('>', '&gt;')
     .replace(/&lt;(@[UW][A-Z0-9]{8,20}|!channel|!here)&gt;/g, '<$1>')
-    .replace(/(^|[\s([{"'•-])@(channel|here)(?=$|[\s.,!?:;)\]}"'])/g, '$1<!$2>');
+    .replace(/(^|[\s([{"'•-])@(channel|here)(?=$|[\s.,!?:;)\]}"'])/g, '$1<!$2>')
+    .replace(/^&gt;&gt;&gt; /gm, '>>> ')
+    .replace(/^&gt; /gm, '> ');
+  return normalizeSlackBold(escaped);
 }
 
 export function formatSlackNotice(
-  ordinal: number,
-  week: number | undefined,
+  _ordinal: number,
+  _week: number | undefined,
   title: string,
   body: string,
   _period?: WeeklyPeriod,
   plainText = false,
 ) {
   const safe = (value: string) => (plainText ? value : escapeSlackNoticeMrkdwn(value));
-  const label = week === undefined ? '별도 공지' : `${week}주차 공지`;
-  return `DND ${ordinal}기 · ${label}\n${safe(title)}\n\n${safe(body)}`;
+  const formattedTitle = safe(title.trim());
+  const formattedBody = safe(body);
+  return formattedTitle ? `${formattedTitle}\n\n${formattedBody}` : formattedBody;
 }
