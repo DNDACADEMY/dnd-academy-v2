@@ -43,7 +43,7 @@
     "clsx": "2.1.1",
     "dayjs": "1.11.23",
     "drizzle-orm": "0.45.4",
-    "motion": "14.14.0",
+    "motion": "15.0.2",
     "next": "16.4.6",
     "pdfjs-dist": "4.8.69",
     "postgres": "4.2.0",

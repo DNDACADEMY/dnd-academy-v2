@@ -47,7 +47,7 @@
     "@dnd-academy/core": "workspace:*",
     "clsx": "2.1.1",
     "countup.js": "2.10.1",
-    "motion": "14.14.0",
+    "motion": "15.0.2",
     "sanitize.css": "13.0.0"
   },
   "devDependencies": {
@@ -79,7 +79,7 @@
   },
   "peerDependencies": {
     "clsx": "2.1.1",
-    "motion": "14.14.0",
+    "motion": "15.0.2",
     "next": "^15 || ^16",
     "react": "^19",
     "react-dom": "^19",
